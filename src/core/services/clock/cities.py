@@ -1,6 +1,9 @@
 import json
 import logging
-from typing import ClassVar
+import os
+import tempfile
+from contextlib import suppress
+from typing import Any, ClassVar, cast
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -210,9 +213,18 @@ class SavedCities(QObject):
         if not path.exists():
             return
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            self.names = [name for name in data["cities"] if name in CITIES]
-            self.shown = data["shown"]
+            raw: Any = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data = cast(dict[str, Any], raw)
+                raw_cities = data.get("cities")
+                if isinstance(raw_cities, list):
+                    self.names = list(
+                        dict.fromkeys(
+                            name for name in cast(list[Any], raw_cities) if isinstance(name, str) and name in CITIES
+                        )
+                    )
+                raw_shown = data.get("shown")
+                self.shown = raw_shown if isinstance(raw_shown, str) and raw_shown in self.names else ""
         except (OSError, ValueError, KeyError, TypeError) as e:
             logging.warning("Could not read %s: %s", path, e)
 
@@ -234,8 +246,25 @@ class SavedCities(QObject):
     def _save(self) -> None:
         data = {"cities": self.names, "shown": self.shown}
         path = app_data_path(CITIES_FILE)
+        tmp_path: str | None = None
         try:
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=".cities.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                tmp_path = handle.name
+                json.dump(data, handle, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, path)
+            tmp_path = None
         except OSError as e:
             logging.error("Could not write %s: %s", path, e)
+        finally:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
         self.changed.emit()

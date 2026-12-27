@@ -523,3 +523,148 @@ def test_docs_cli_md_matches_live_help_text() -> None:
 
     walk(cli_mod.YASBC, cli_mod.YASBC.name)
     assert doc_map == live_map
+
+
+# ---------------------------------------------------------------------------
+# Upstream feature formal-verification fixes (ServerMonitor, Clock, Bar, OBS)
+# ---------------------------------------------------------------------------
+
+
+def test_server_monitor_continue_from_filters_removed_and_protects_shared_feed(qapp: QGuiApplication) -> None:
+    from core.services.server_monitor.servers import Server
+    from core.services.server_monitor.service import ServerCheckFeed, ServerSettings
+
+    s1 = Server("One", "http://127.0.0.1:1111", saved=True)
+    s2 = Server("Two", "http://127.0.0.1:2222", saved=True)
+    old = ServerCheckFeed(ServerSettings((s1, s2), True, False, 2, 60, 14, False, False))
+    old._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    old.statuses = {
+        s1.url: {
+            "url": s1.url,
+            "name": s1.name,
+            "status": "Offline",
+            "response_time": None,
+            "response_code": None,
+            "ssl": None,
+        },
+        s2.url: {
+            "url": s2.url,
+            "name": s2.name,
+            "status": "Online",
+            "response_time": 12,
+            "response_code": 200,
+            "ssl": None,
+        },
+    }
+
+    # Removed server S1 must not leak into new feed statuses
+    trimmed = ServerCheckFeed(ServerSettings((s2,), True, False, 2, 60, 14, False, False))
+    trimmed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    trimmed.continue_from(old)
+    trimmed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    assert set(trimmed.statuses.keys()) == {s2.url}
+
+    # Second widget joining an already-populated shared feed must not wipe fresh S2 status
+    old_only_s1 = ServerCheckFeed(ServerSettings((s1,), True, False, 2, 60, 14, False, False))
+    old_only_s1._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    old_only_s1.statuses = {s1.url: old.statuses[s1.url]}
+    shared = ServerCheckFeed(ServerSettings((s1, s2), True, False, 2, 60, 14, False, False))
+    shared._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    shared.statuses = dict(old.statuses)
+    shared.continue_from(old_only_s1)
+    shared._timer.stop()  # pyright: ignore[reportPrivateUsage]
+    assert set(shared.statuses.keys()) == {s1.url, s2.url}
+
+
+def test_saved_servers_and_cities_sanitize_and_persist_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.services.clock.cities import CITIES_FILE, SavedCities
+    from core.services.server_monitor.servers import SERVERS_FILE, SavedServers, Server
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    servers_path = tmp_path / "YASB" / SERVERS_FILE
+    servers_path.parent.mkdir(parents=True, exist_ok=True)
+    servers_path.write_text('{"not": "a list"}', encoding="utf-8")
+    ss = SavedServers()
+    assert ss.servers == []
+    item = Server("API", "http://127.0.0.1:9999", saved=True)
+    ss.save(Server("", "", saved=True), item)
+    ss.save(Server("", "", saved=True), item)
+    assert ss.servers == [item]
+
+    cities_path = tmp_path / "YASB" / CITIES_FILE
+    cities_path.parent.mkdir(parents=True, exist_ok=True)
+    cities_path.write_text('{"cities": ["Tokyo", "Tokyo", "Mars"], "shown": "London"}', encoding="utf-8")
+    sc = SavedCities()
+    assert sc.names == ["Tokyo"]
+    assert sc.shown == ""
+    sc.show("Tokyo")
+    sc2 = SavedCities()
+    assert sc2.names == ["Tokyo"] and sc2.shown == "Tokyo"
+
+
+def test_bar_widget_only_reload_rolls_back_config_on_failed_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from core.bar import manager as bar_mgr_mod
+
+    cfg1 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock"]}}}})
+    cfg2 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock", "Battery"]}}}})
+
+    def _fail_rebuild() -> bool:
+        return False
+
+    def _noop() -> None:
+        pass
+
+    def _fake_get_config(show_error_dialog: bool = False) -> YasbConfig:
+        _ = show_error_dialog
+        return cfg2
+
+    fake_bar = SimpleNamespace(name="top", config=cfg1.bars["top"], rebuild=_fail_rebuild)
+    mgr = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
+    mgr.config = cfg1
+    mgr.bars = [cast(Any, fake_bar)]
+    mgr._qml_timer = cast(Any, SimpleNamespace(stop=_noop))  # pyright: ignore[reportPrivateUsage]
+    mgr._changed_qml = set()  # pyright: ignore[reportPrivateUsage]
+    mgr._finish_loading = cast(Any, _noop)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(bar_mgr_mod, "get_config", _fake_get_config)
+    mgr.on_config_modified()
+    assert fake_bar.config == cfg1.bars["top"]
+
+
+def test_obs_special_inputs_reset_mute_on_source_change_and_guard_scenes() -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from core.services.obs.studio import ObsConnection, idle_state
+
+    def _noop(*_a: object, **_kw: object) -> None:
+        pass
+
+    def _false() -> bool:
+        return False
+
+    conn = ObsConnection.__new__(ObsConnection)
+    conn.state = idle_state()
+    conn.state["microphone"] = {"name": "Mic 1", "muted": True}
+    conn._poll = cast(Any, SimpleNamespace(isActive=_false, start=_noop, stop=_noop))  # pyright: ignore[reportPrivateUsage]
+    conn.request = cast(Any, _noop)
+    conn.changed = cast(Any, SimpleNamespace(emit=_noop))
+
+    conn._apply("GetSpecialInputs", {"mic1": "Mic 2"})  # pyright: ignore[reportPrivateUsage]
+    assert conn.state["microphone"] == {"name": "Mic 2", "muted": False}
+
+    conn.state["microphone"] = {"name": "Mic 2", "muted": True}
+    conn._apply("GetSpecialInputs", {"mic1": None})  # pyright: ignore[reportPrivateUsage]
+    assert conn.state["microphone"] == {"name": "", "muted": False}
+
+    conn._apply(  # pyright: ignore[reportPrivateUsage]
+        "GetSceneList",
+        {"scenes": ["bad", {"missing": 1}, {"sceneName": "Gaming"}], "currentProgramSceneName": "Gaming"},
+    )
+    assert conn.state["scenes"] == ["Gaming"]
+    assert conn.state["scene"] == "Gaming"

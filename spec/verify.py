@@ -51,12 +51,18 @@ COVERED_PATHS: tuple[str, ...] = (
     "src/core/cli/server.py",
     "src/core/app/controller.py",
     "src/core/app/single_instance.py",
+    "src/core/bar/manager.py",
+    "src/core/bar/window.py",
     "src/core/cloud/api.py",
     "src/core/cloud/session.py",
     "src/core/cloud/operations.py",
     "src/core/cloud/restore.py",
     "src/core/cloud/encryption/stream.py",
     "src/core/addons/operations.py",
+    "src/core/services/clock/cities.py",
+    "src/core/services/obs/studio.py",
+    "src/core/services/server_monitor/servers.py",
+    "src/core/services/server_monitor/service.py",
     "src/core/utils/file_store.py",
     "schema.json",
     "docs/CLI.md",
@@ -64,6 +70,8 @@ COVERED_PATHS: tuple[str, ...] = (
     "spec/addons_cache_swap/AddonsCacheSwap.tla",
     "spec/cli_ipc_failstop/CliIpcFailStop.tla",
     "spec/cloud_restore_atomicity/CloudRestoreAtomicity.tla",
+    "spec/server_monitor_feed_handoff/ServerMonitorFeedHandoff.tla",
+    "spec/bar_reload_obs_lifecycle/BarReloadObsLifecycle.tla",
 )
 
 
@@ -111,6 +119,25 @@ SPECS: tuple[SpecTarget, ...] = (
             ("CloudRestoreAtomicity_m_stream_verify.cfg", "NoCorruptConfig"),
             ("CloudRestoreAtomicity_m_swap_rollback.cfg", "NoCorruptConfig"),
             ("CloudRestoreAtomicity_m_transfer_401.cfg", "AuthFailureConsistentAcrossTransfers"),
+        ),
+    ),
+    SpecTarget(
+        folder="server_monitor_feed_handoff",
+        module="ServerMonitorFeedHandoff",
+        mutations=(
+            ("ServerMonitorFeedHandoff_m_filter_removed.cfg", "NoStaleRemovedStatus"),
+            ("ServerMonitorFeedHandoff_m_second_widget.cfg", "NoFreshResultClobbered"),
+            ("ServerMonitorFeedHandoff_m_worker_rollback.cfg", "NoLoadingStuckAfterWorkerCrash"),
+            ("ServerMonitorFeedHandoff_m_atomic_disk.cfg", "DiskAlwaysValidJson"),
+        ),
+    ),
+    SpecTarget(
+        folder="bar_reload_obs_lifecycle",
+        module="BarReloadObsLifecycle",
+        mutations=(
+            ("BarReloadObsLifecycle_m_bar_rollback.cfg", "BarConfigMatchesRenderedItem"),
+            ("BarReloadObsLifecycle_m_mute_reset.cfg", "NoStaleMuteOnChangedOrEmptySource"),
+            ("BarReloadObsLifecycle_m_obs_failed_resp.cfg", "FailedResponsePreservesRecording"),
         ),
     ),
 )
@@ -669,6 +696,69 @@ def cmd_verify_code() -> dict[str, Any]:
         "docs/CLI.md must match live help_text() output for every command",
     )
 
+    # --- ServerMonitorFeedHandoff & SavedCities guards ---
+    sm_continue_src = _find_func_source(
+        "src/core/services/server_monitor/service.py", "ServerCheckFeed", "continue_from"
+    )
+    check(
+        "G-SM-01-FILTER-REMOVED",
+        "ServerMonitorFeedHandoff",
+        "src/core/services/server_monitor/service.py",
+        "self.key.servers" in sm_continue_src
+        and "other.statuses" in sm_continue_src
+        and "dict(other.statuses)" not in sm_continue_src,
+        "ServerCheckFeed.continue_from must filter other.statuses to self.key.servers",
+    )
+    check(
+        "G-SM-02-GUARD-SHARED-HANDOFF",
+        "ServerMonitorFeedHandoff",
+        "src/core/services/server_monitor/service.py",
+        "self.loading" in sm_continue_src and "self.statuses" in sm_continue_src,
+        "ServerCheckFeed.continue_from must not overwrite an already-loading or populated shared feed",
+    )
+    servers_src = _read_text("src/core/services/server_monitor/servers.py")
+    check(
+        "G-SM-03-ATOMIC-SERVERS-JSON",
+        "ServerMonitorFeedHandoff",
+        "src/core/services/server_monitor/servers.py",
+        "isinstance(" in servers_src and "os.replace(" in servers_src and "tempfile" in servers_src,
+        "SavedServers must validate JSON list input, deduplicate entries, and save atomically via os.replace",
+    )
+    cities_src = _read_text("src/core/services/clock/cities.py")
+    check(
+        "G-CLK-01-ATOMIC-CITIES-JSON",
+        "ServerMonitorFeedHandoff",
+        "src/core/services/clock/cities.py",
+        "os.replace(" in cities_src and "tempfile" in cities_src and "if isinstance(" in cities_src,
+        "SavedCities must sanitize/deduplicate cities and shown on load and save atomically via os.replace",
+    )
+
+    # --- BarReloadObsLifecycle guards ---
+    bar_cfg_mod_src = _find_func_source("src/core/bar/manager.py", "BarManager", "on_config_modified")
+    check(
+        "G-BAR-01-REBUILD-ROLLBACK",
+        "BarReloadObsLifecycle",
+        "src/core/bar/manager.py",
+        "if not bar.rebuild():" in bar_cfg_mod_src and "previous_config" in bar_cfg_mod_src,
+        "BarManager.on_config_modified must roll back bar.config if bar.rebuild() returns False",
+    )
+    obs_apply_src = _find_func_source("src/core/services/obs/studio.py", "ObsConnection", "_apply")
+    obs_msg_src = _find_func_source("src/core/services/obs/studio.py", "ObsConnection", "_message")
+    check(
+        "G-OBS-01-RESET-MUTE-ON-SOURCE-CHANGE",
+        "BarReloadObsLifecycle",
+        "src/core/services/obs/studio.py",
+        '"muted": False' in obs_apply_src and "isinstance(raw_scenes, list)" in obs_apply_src,
+        "ObsConnection._apply must reset muted on source change/removal and guard malformed GetSceneList payloads",
+    )
+    check(
+        "G-OBS-02-REJECT-FAILED-RESP",
+        "BarReloadObsLifecycle",
+        "src/core/services/obs/studio.py",
+        'status_dict.get("result") is not True' in obs_msg_src and '"GetReplayBufferStatus"' in obs_msg_src,
+        "ObsConnection._message must reject failed OP_RESPONSE without wiping active recording state",
+    )
+
     all_ok = all(bool(g["passed"]) for g in guards)
     return {"gate": "verify-code", "passed": all_ok, "guards": guards}
 
@@ -1202,6 +1292,228 @@ def cmd_replay_bug() -> dict[str, Any]:
     except Exception as exc:
         record("REPLAY-IPC-01-EVENT-HANDLE-CLOSE", "CliIpcFailStop", False, f"exception: {exc}")
 
+    # REPLAY-SM-01: Removing a server must NOT leave its dead URL in new_feed.statuses via continue_from
+    try:
+        from core.services.server_monitor.servers import Server
+        from core.services.server_monitor.service import ServerCheckFeed, ServerSettings
+
+        s1 = Server("One", "http://127.0.0.1:1111", saved=True)
+        s2 = Server("Two", "http://127.0.0.1:2222", saved=True)
+        k12 = ServerSettings((s1, s2), True, False, 2, 60, 14, False, False)
+        k2 = ServerSettings((s2,), True, False, 2, 60, 14, False, False)
+        old_feed = ServerCheckFeed(k12)
+        old_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        old_feed.statuses = {
+            s1.url: {
+                "url": s1.url,
+                "name": s1.name,
+                "status": "Offline",
+                "response_time": None,
+                "response_code": None,
+                "ssl": None,
+            },
+            s2.url: {
+                "url": s2.url,
+                "name": s2.name,
+                "status": "Online",
+                "response_time": 10,
+                "response_code": 200,
+                "ssl": None,
+            },
+        }
+        new_feed = ServerCheckFeed(k2)
+        new_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        new_feed.continue_from(old_feed)
+        new_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        keys_after = set(new_feed.statuses.keys())
+        passed = keys_after == {s2.url}
+        record("REPLAY-SM-01-REMOVE-NO-STALE", "ServerMonitorFeedHandoff", passed, f"keys_after={sorted(keys_after)}")
+    except Exception as exc:
+        record("REPLAY-SM-01-REMOVE-NO-STALE", "ServerMonitorFeedHandoff", False, f"exception: {exc}")
+
+    # REPLAY-SM-02: Second widget joining an already-populated shared feed must NOT clobber fresh S2 status
+    try:
+        from core.services.server_monitor.servers import Server
+        from core.services.server_monitor.service import ServerCheckFeed, ServerSettings
+
+        s1 = Server("One", "http://127.0.0.1:1111", saved=True)
+        s2 = Server("Two", "http://127.0.0.1:2222", saved=True)
+        k1 = ServerSettings((s1,), True, False, 2, 60, 14, False, False)
+        k12 = ServerSettings((s1, s2), True, False, 2, 60, 14, False, False)
+        old_feed = ServerCheckFeed(k1)
+        old_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        old_feed.statuses = {
+            s1.url: {
+                "url": s1.url,
+                "name": s1.name,
+                "status": "Online",
+                "response_time": 5,
+                "response_code": 200,
+                "ssl": None,
+            },
+        }
+        shared_feed = ServerCheckFeed(k12)
+        shared_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        shared_feed.statuses = {
+            s1.url: {
+                "url": s1.url,
+                "name": s1.name,
+                "status": "Online",
+                "response_time": 5,
+                "response_code": 200,
+                "ssl": None,
+            },
+            s2.url: {
+                "url": s2.url,
+                "name": s2.name,
+                "status": "Online",
+                "response_time": 9,
+                "response_code": 200,
+                "ssl": None,
+            },
+        }
+        shared_feed.continue_from(old_feed)
+        shared_feed._timer.stop()  # pyright: ignore[reportPrivateUsage]
+        passed = s2.url in shared_feed.statuses
+        record(
+            "REPLAY-SM-02-SECOND-WIDGET-NO-CLOBBER",
+            "ServerMonitorFeedHandoff",
+            passed,
+            f"shared_keys={sorted(shared_feed.statuses.keys())}",
+        )
+    except Exception as exc:
+        record("REPLAY-SM-02-SECOND-WIDGET-NO-CLOBBER", "ServerMonitorFeedHandoff", False, f"exception: {exc}")
+
+    # REPLAY-SM-03: SavedServers rejects non-list JSON and deduplicates repeated saves
+    try:
+        from core.services.server_monitor.servers import SERVERS_FILE, SavedServers, Server
+
+        with tempfile.TemporaryDirectory() as td:
+            old_la = os.environ.get("LOCALAPPDATA")
+            os.environ["LOCALAPPDATA"] = td
+            try:
+                p = Path(td) / "YASB" / SERVERS_FILE
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('{"bogus": "dict"}', encoding="utf-8")
+                ss = SavedServers()
+                nonlist_ignored = ss.servers == []
+                srv_item = Server("Local", "http://127.0.0.1:9999", saved=True)
+                ss.save(Server("", "", saved=True), srv_item)
+                ss.save(Server("", "", saved=True), srv_item)
+                deduped = len(ss.servers) == 1
+                passed = nonlist_ignored and deduped
+                record(
+                    "REPLAY-SM-03-SERVERS-JSON-NONLIST-DEDUP",
+                    "ServerMonitorFeedHandoff",
+                    passed,
+                    f"nonlist_ignored={nonlist_ignored}, count_after_dup_save={len(ss.servers)}",
+                )
+            finally:
+                if old_la is None:
+                    os.environ.pop("LOCALAPPDATA", None)
+                else:
+                    os.environ["LOCALAPPDATA"] = old_la
+    except Exception as exc:
+        record("REPLAY-SM-03-SERVERS-JSON-NONLIST-DEDUP", "ServerMonitorFeedHandoff", False, f"exception: {exc}")
+
+    # REPLAY-CLK-01: SavedCities enforces shown in names (or "") and deduplicates cities on load
+    try:
+        from core.services.clock.cities import CITIES_FILE, SavedCities
+
+        with tempfile.TemporaryDirectory() as td:
+            old_la = os.environ.get("LOCALAPPDATA")
+            os.environ["LOCALAPPDATA"] = td
+            try:
+                p = Path(td) / "YASB" / CITIES_FILE
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('{"cities": ["Tokyo", "Tokyo", "NoSuchCity"], "shown": "London"}', encoding="utf-8")
+                sc = SavedCities()
+                passed = sc.names == ["Tokyo"] and sc.shown == ""
+                record(
+                    "REPLAY-CLK-01-CITIES-SHOWN-INVARIANT",
+                    "ServerMonitorFeedHandoff",
+                    passed,
+                    f"names={sc.names}, shown={sc.shown!r}",
+                )
+            finally:
+                if old_la is None:
+                    os.environ.pop("LOCALAPPDATA", None)
+                else:
+                    os.environ["LOCALAPPDATA"] = old_la
+    except Exception as exc:
+        record("REPLAY-CLK-01-CITIES-SHOWN-INVARIANT", "ServerMonitorFeedHandoff", False, f"exception: {exc}")
+
+    # REPLAY-BAR-01: BarManager widget-only reload rolls back bar.config when bar.rebuild() returns False
+    try:
+        from types import SimpleNamespace
+
+        from core.bar import manager as bar_mgr_mod
+        from core.validation.config import YasbConfig
+
+        cfg1 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock"]}}}})
+        cfg2 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock", "Battery"]}}}})
+        fake_bar = SimpleNamespace(name="top", config=cfg1.bars["top"], rebuild=lambda: False)
+        mgr = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
+        mgr.config = cfg1
+        mgr.bars = [cast(Any, fake_bar)]
+        mgr._qml_timer = cast(Any, SimpleNamespace(stop=lambda: None))  # pyright: ignore[reportPrivateUsage]
+        mgr._changed_qml = set()  # pyright: ignore[reportPrivateUsage]
+        mgr._finish_loading = cast(Any, lambda: None)  # pyright: ignore[reportPrivateUsage]
+        orig_get_cfg = bar_mgr_mod.get_config
+        bar_mgr_mod.get_config = lambda show_error_dialog=False: cfg2  # type: ignore[assignment]
+        try:
+            mgr.on_config_modified()
+        finally:
+            bar_mgr_mod.get_config = orig_get_cfg
+        passed = fake_bar.config == cfg1.bars["top"]
+        record(
+            "REPLAY-BAR-01-WIDGET-RELOAD-ROLLBACK",
+            "BarReloadObsLifecycle",
+            passed,
+            f"bar_widgets_after_fail={fake_bar.config.widgets}",
+        )
+    except Exception as exc:
+        record("REPLAY-BAR-01-WIDGET-RELOAD-ROLLBACK", "BarReloadObsLifecycle", False, f"exception: {exc}")
+
+    # REPLAY-OBS-01: ObsConnection resets stale muted flag on special input switch/removal and tolerates malformed scenes
+    try:
+        from types import SimpleNamespace
+
+        from core.services.obs.studio import ObsConnection, idle_state
+
+        def _noop_obs(*_a: object, **_kw: object) -> None:
+            pass
+
+        conn = ObsConnection.__new__(ObsConnection)
+        conn.state = idle_state()
+        conn.state["microphone"] = {"name": "Mic 1", "muted": True}
+        conn._poll = cast(Any, SimpleNamespace(isActive=lambda: False, start=_noop_obs, stop=_noop_obs))  # pyright: ignore[reportPrivateUsage]
+        conn.request = cast(Any, _noop_obs)
+        conn.changed = cast(Any, SimpleNamespace(emit=_noop_obs))
+        conn._apply("GetSpecialInputs", {"mic1": "Mic 2"})  # pyright: ignore[reportPrivateUsage]
+        mic2_unmuted = conn.state["microphone"] == {"name": "Mic 2", "muted": False}
+        conn.state["microphone"] = {"name": "Mic 2", "muted": True}
+        conn._apply("GetSpecialInputs", {"mic1": None})  # pyright: ignore[reportPrivateUsage]
+        empty_unmuted = conn.state["microphone"] == {"name": "", "muted": False}
+        malformed_ok = True
+        try:
+            conn._apply(  # pyright: ignore[reportPrivateUsage]
+                "GetSceneList",
+                {"scenes": ["not-a-dict", {"bad": 1}, {"sceneName": "Main"}], "currentProgramSceneName": "Main"},
+            )
+            malformed_ok = conn.state["scenes"] == ["Main"]
+        except Exception:
+            malformed_ok = False
+        passed = mic2_unmuted and empty_unmuted and malformed_ok
+        record(
+            "REPLAY-OBS-01-MUTE-RESET-AND-SCENES",
+            "BarReloadObsLifecycle",
+            passed,
+            f"mic2_unmuted={mic2_unmuted}, empty_unmuted={empty_unmuted}, malformed_ok={malformed_ok}",
+        )
+    except Exception as exc:
+        record("REPLAY-OBS-01-MUTE-RESET-AND-SCENES", "BarReloadObsLifecycle", False, f"exception: {exc}")
+
     all_ok = all(bool(r["passed"]) for r in replays)
     return {"gate": "replay-bug", "passed": all_ok, "replays": replays}
 
@@ -1410,6 +1722,107 @@ def cmd_e2e(evidence_dir: Path | None = None) -> dict[str, Any]:
                 "qml-engine-compile",
                 ok_qml,
                 f"status={comp.status().name}, errors={[e.toString() for e in comp.errors()]}",
+            )
+
+            # Drive 6: Clock SavedCities + TimeZones + compile upstream QML surfaces
+            old_la_e2e = os.environ.get("LOCALAPPDATA")
+            os.environ["LOCALAPPDATA"] = str(local_app)
+            from core.services.clock.cities import SavedCities
+            from core.services.clock.time_zones import TimeZones
+
+            old_sc_inst = SavedCities._instance  # pyright: ignore[reportPrivateUsage]
+            SavedCities._instance = None  # pyright: ignore[reportPrivateUsage]
+            try:
+                tz = TimeZones()
+                found = tz.findCities("tok")
+                tz.addCity("Tokyo")
+                tz.showCity("Tokyo")
+                SavedCities._instance = None  # pyright: ignore[reportPrivateUsage]
+                tz2 = TimeZones()
+                tz2_cities = cast(list[dict[str, str]], tz2.property("cities"))
+                reloaded_ok = [c["name"] for c in tz2_cities] == ["Tokyo"] and str(tz2.property("shownCity")) == "Tokyo"
+                tz2.removeCity("Tokyo")
+                tz2_after = cast(list[dict[str, str]], tz2.property("cities"))
+                removed_ok = tz2_after == [] and str(tz2.property("shownCity")) == ""
+                upstream_qmls = [
+                    Path(QML_IMPORT_PATH) / "Yasb" / "Common" / "AlertDialog.qml",
+                    Path(QML_IMPORT_PATH) / "Yasb" / "AppWindow" / "MenuBackground.qml",
+                    Path(QML_IMPORT_PATH) / "Yasb" / "Widgets" / "Clock" / "Clock.qml",
+                    Path(QML_IMPORT_PATH) / "Yasb" / "Widgets" / "ServerMonitor" / "ServerMonitor.qml",
+                    Path(QML_IMPORT_PATH) / "Yasb" / "Widgets" / "Obs" / "Obs.qml",
+                ]
+                qml_errs: list[str] = []
+                for qpath in upstream_qmls:
+                    qc = QQmlComponent(engine, QUrl.fromLocalFile(str(qpath)))
+                    if qc.status() != QQmlComponent.Status.Ready or qc.errors():
+                        qml_errs.extend(f"{qpath.name}: {e.toString()}" for e in qc.errors())
+                rec(
+                    "clock-cities-and-upstream-qml",
+                    bool(found) and reloaded_ok and removed_ok and not qml_errs,
+                    f"found={len(found)}, reloaded={reloaded_ok}, removed={removed_ok}, qml_errs={qml_errs}",
+                )
+            finally:
+                SavedCities._instance = old_sc_inst  # pyright: ignore[reportPrivateUsage]
+                if old_la_e2e is None:
+                    os.environ.pop("LOCALAPPDATA", None)
+                else:
+                    os.environ["LOCALAPPDATA"] = old_la_e2e
+
+            # Drive 7: BarManager _same_except_widgets diffing & widget-only hot-reload selection
+            from types import SimpleNamespace
+
+            from core.bar import manager as bar_mgr_mod
+            from core.validation.config import YasbConfig
+
+            c_base = YasbConfig.model_validate(
+                {
+                    "bars": {
+                        "top": {"widgets": {"left": ["Clock"]}},
+                        "side": {"edge": "left", "widgets": {"left": ["Battery"]}},
+                    }
+                }
+            )
+            c_widgets = YasbConfig.model_validate(
+                {
+                    "bars": {
+                        "top": {"widgets": {"left": ["Clock", "Obs"]}},
+                        "side": {"edge": "left", "widgets": {"left": ["Battery"]}},
+                    }
+                }
+            )
+            c_thick = YasbConfig.model_validate(
+                {
+                    "bars": {
+                        "top": {"thickness": 42, "widgets": {"left": ["Clock", "Obs"]}},
+                        "side": {"edge": "left", "widgets": {"left": ["Battery"]}},
+                    }
+                }
+            )
+            rebuilt_names: list[str] = []
+            b_top = SimpleNamespace(
+                name="top", config=c_base.bars["top"], rebuild=lambda: (rebuilt_names.append("top"), True)[1]
+            )
+            b_side = SimpleNamespace(
+                name="side", config=c_base.bars["side"], rebuild=lambda: (rebuilt_names.append("side"), True)[1]
+            )
+            bm = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
+            bm.config = c_base
+            bm.bars = [cast(Any, b_top), cast(Any, b_side)]
+            bm._qml_timer = cast(Any, SimpleNamespace(stop=lambda: None))  # pyright: ignore[reportPrivateUsage]
+            bm._changed_qml = set()  # pyright: ignore[reportPrivateUsage]
+            bm._finish_loading = cast(Any, lambda: None)  # pyright: ignore[reportPrivateUsage]
+            orig_gc = bar_mgr_mod.get_config
+            bar_mgr_mod.get_config = lambda show_error_dialog=False: c_widgets  # type: ignore[assignment]
+            try:
+                bm.on_config_modified()
+            finally:
+                bar_mgr_mod.get_config = orig_gc
+            same_w = bar_mgr_mod._same_except_widgets(c_base, c_widgets)  # pyright: ignore[reportPrivateUsage]
+            diff_t = not bar_mgr_mod._same_except_widgets(c_widgets, c_thick)  # pyright: ignore[reportPrivateUsage]
+            rec(
+                "bar-widget-only-hot-reload",
+                same_w and diff_t and rebuilt_names == ["top"],
+                f"same_except_widgets={same_w}, thickness_triggers_full={diff_t}, rebuilt={rebuilt_names}",
             )
         finally:
             sip.delete(engine)
@@ -1703,6 +2116,147 @@ def cmd_contract(evidence_dir: Path | None = None) -> dict[str, Any]:
             )
     except Exception as exc:
         rec("ntfs-atomic-swap-rollback-parity", False, f"exception: {exc}")
+
+    # Contract 4: Real QWebSocketServer (OBS-WS 5) + real loopback HTTP ServerMonitor CRUD/handoff parity
+    try:
+        from PyQt6.QtCore import QEventLoop, QTimer
+        from PyQt6.QtNetwork import QHostAddress
+        from PyQt6.QtWebSockets import QWebSocket, QWebSocketServer
+
+        from core.services.obs.studio import ObsConnection, ObsStudio
+        from core.services.server_monitor.servers import SavedServers
+        from core.services.server_monitor.service import ServerCheckFeed, ServerChecks
+
+        # 4a) Real loopback QWebSocketServer obs-websocket 5 handshake, replay buffer, scene list, and mute correlation
+        ws_server = QWebSocketServer("obs-contract", QWebSocketServer.SslMode.NonSecureMode)
+        assert ws_server.listen(QHostAddress(QHostAddress.SpecialAddress.LocalHost), 0)
+        ws_port = ws_server.serverPort()
+        ws_clients: list[QWebSocket] = []
+        ws_answers: dict[str, dict[str, Any]] = {
+            "GetSceneList": {
+                "currentProgramSceneName": "Main",
+                "scenes": [{"sceneName": "BRB"}, {"sceneName": "Main"}],
+            },
+            "GetSpecialInputs": {"mic1": "USB Mic", "desktop1": "Speakers"},
+            "GetInputMute": {"inputMuted": True},
+            "GetReplayBufferStatus": {"outputActive": True},
+        }
+
+        def _on_ws_conn() -> None:
+            client = ws_server.nextPendingConnection()
+            if client is None:
+                return
+            ws_clients.append(client)
+
+            def _on_msg(text: str) -> None:
+                msg = json.loads(text)
+                op, d = msg["op"], msg["d"]
+                if op == 1:
+                    client.sendTextMessage(json.dumps({"op": 2, "d": {"negotiatedRpcVersion": 1}}))
+                elif op == 6:
+                    kind = d["requestType"]
+                    client.sendTextMessage(
+                        json.dumps(
+                            {
+                                "op": 7,
+                                "d": {
+                                    "requestType": kind,
+                                    "requestId": d["requestId"],
+                                    "requestStatus": {"result": True, "code": 100},
+                                    "responseData": ws_answers.get(kind, {}),
+                                },
+                            }
+                        )
+                    )
+
+            client.textMessageReceived.connect(_on_msg)
+            client.sendTextMessage(json.dumps({"op": 0, "d": {"obsWebSocketVersion": "5.5.0", "rpcVersion": 1}}))
+
+        ws_server.newConnection.connect(_on_ws_conn)
+        orig_obs_feeds = dict(ObsConnection._feeds)  # pyright: ignore[reportPrivateUsage]
+        ObsConnection._feeds = {}  # pyright: ignore[reportPrivateUsage]
+        obs_studio = ObsStudio()
+        obs_studio.setProperty("host", "127.0.0.1")
+        obs_studio.setProperty("port", ws_port)
+        try:
+            loop = QEventLoop()
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and not (
+                obs_studio.property("connected") and obs_studio.property("microphone").get("muted") is True
+            ):
+                QTimer.singleShot(25, loop.quit)
+                loop.exec()
+            obs_ok = (
+                bool(obs_studio.property("connected"))
+                and obs_studio.property("scene") == "Main"
+                and obs_studio.property("scenes") == ["Main", "BRB"]
+                and obs_studio.property("replayBuffer") == {"available": True, "active": True}
+                and obs_studio.property("microphone") == {"name": "USB Mic", "muted": True}
+            )
+        finally:
+            obs_studio.deleteLater()
+            for c in ws_clients:
+                c.close()
+            ws_server.close()
+            ObsConnection._feeds = orig_obs_feeds  # pyright: ignore[reportPrivateUsage]
+
+        # 4b) Real loopback HTTP ServerMonitor + SavedServers CRUD & incremental check parity
+        class _SmOkHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        sm_srv, sm_port, _ = _run_http_server(_SmOkHandler)
+        old_la_c = os.environ.get("LOCALAPPDATA")
+        old_ss_inst = SavedServers._instance  # pyright: ignore[reportPrivateUsage]
+        old_sm_feeds = dict(ServerCheckFeed._feeds)  # pyright: ignore[reportPrivateUsage]
+        try:
+            with tempfile.TemporaryDirectory(prefix="yasb_sm_contract_") as td_sm:
+                os.environ["LOCALAPPDATA"] = td_sm
+                SavedServers._instance = None  # pyright: ignore[reportPrivateUsage]
+                ServerCheckFeed._feeds = {}  # pyright: ignore[reportPrivateUsage]
+                sc_obj = ServerChecks()
+                sc_obj.configure([], True, False, 3, 60, 14, False, False)
+                sc_obj.saveServer("", "", f"http://127.0.0.1:{sm_port}/health", "Health")
+                loop2 = QEventLoop()
+                deadline2 = time.monotonic() + 4.0
+                sm_results: list[dict[str, Any]] = []
+                while time.monotonic() < deadline2 and not sm_results:
+                    QTimer.singleShot(25, loop2.quit)
+                    loop2.exec()
+                    sm_results = cast(list[dict[str, Any]], sc_obj.property("results") or [])
+                sm_ok = (
+                    len(sm_results) == 1
+                    and sm_results[0]["name"] == "Health"
+                    and sm_results[0]["status"] == "Online"
+                    and sm_results[0]["response_code"] == 200
+                )
+                sc_obj.deleteLater()
+        finally:
+            sm_srv.shutdown()
+            sm_srv.server_close()
+            SavedServers._instance = old_ss_inst  # pyright: ignore[reportPrivateUsage]
+            ServerCheckFeed._feeds = old_sm_feeds  # pyright: ignore[reportPrivateUsage]
+            if old_la_c is None:
+                os.environ.pop("LOCALAPPDATA", None)
+            else:
+                os.environ["LOCALAPPDATA"] = old_la_c
+
+        rec(
+            "obs-ws-and-server-monitor-real-protocol",
+            obs_ok and sm_ok,
+            f"obs_ws5={obs_ok}, server_monitor_http={sm_ok}",
+        )
+    except Exception as exc:
+        rec("obs-ws-and-server-monitor-real-protocol", False, f"exception: {exc}")
 
     report: dict[str, Any] = {
         "gate": "contract",

@@ -94,7 +94,11 @@ class ServerCheckFeed(Feed[ServerSettings]):
 
     def continue_from(self, other: ServerCheckFeed) -> None:
         """Takes the results of the list before a change and checks only the rest."""
-        self.statuses, self.updated = dict(other.statuses), other.updated
+        if self.loading or self.statuses:
+            return
+        allowed = {server.url for server in self.key.servers}
+        self.statuses = {url: status for url, status in other.statuses.items() if url in allowed}
+        self.updated = other.updated
         rest = tuple(server for server in self.key.servers if server.url not in self.statuses)
         if rest:
             self._check_servers(rest)
