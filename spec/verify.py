@@ -2052,20 +2052,25 @@ def cmd_contract(evidence_dir: Path | None = None) -> dict[str, Any]:
             time.sleep(0.15)
 
             def roundtrip(pipe_name: str, payload: bytes) -> bytes:
-                h: int | None = INVALID_HANDLE_VALUE
-                for _ in range(30):
-                    h = CreateFile(pipe_name, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
-                    if h != INVALID_HANDLE_VALUE:
-                        break
+                for _attempt in range(5):
+                    h: int | None = INVALID_HANDLE_VALUE
+                    for _ in range(30):
+                        h = CreateFile(pipe_name, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
+                        if h != INVALID_HANDLE_VALUE:
+                            break
+                        time.sleep(0.05)
+                    if h is None or h == INVALID_HANDLE_VALUE:
+                        time.sleep(0.05)
+                        continue
+                    try:
+                        if WriteFile(h, payload):
+                            ok, resp = ReadFile(h, 4096)
+                            if ok and resp:
+                                return resp
+                    finally:
+                        CloseHandle(h)
                     time.sleep(0.05)
-                if h is None or h == INVALID_HANDLE_VALUE:
-                    return b""
-                try:
-                    WriteFile(h, payload)
-                    ok, resp = ReadFile(h, 4096)
-                    return resp if ok else b""
-                finally:
-                    CloseHandle(h)
+                return b""
 
             r_bad_utf8 = roundtrip(cli_pipe, b"\xff\xfe\xfd")
             r_unknown = roundtrip(cli_pipe, b"no-such-command")
