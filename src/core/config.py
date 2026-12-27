@@ -79,9 +79,13 @@ def read_config() -> YasbConfig:
         raise ConfigError(f"The file '{config_path}' could not be read.", str(e)) from None
     except YAMLError as e:
         raise ConfigError(f"The file '{config_path}' is not valid YAML.", str(e)) from None
+    if config is None:
+        raise ConfigError(f"The file '{config_path}' is empty.")
+    if not isinstance(config, dict):
+        raise ConfigError(f"The file '{config_path}' must contain a YAML mapping.")
     try:
-        config = parse_env(config or {})
-        return YasbConfig(**cast(dict[str, Any], config if isinstance(config, dict) else {}))
+        config = parse_env(config)
+        return YasbConfig(**cast(dict[str, Any], config))
     except ValidationError as e:
         raise ConfigError(
             f"The file '{config_path}' contains validation error(s).", format_pydantic_errors_to_yaml(e)

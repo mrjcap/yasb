@@ -1,8 +1,12 @@
+import inspect
 import logging
 import os
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, QRect, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QGuiApplication, QScreen
 from PyQt6.QtQml import QQmlComponent, QQmlEngine
@@ -42,7 +46,6 @@ class BarManager(QObject):
         self._qml_timer.setSingleShot(True)
         self._qml_timer.setInterval(QML_RELOAD_DELAY_MS)
         self._qml_timer.timeout.connect(self._reload_changed_qml)
-        self.qml_changed.connect(self._on_qml_changed)
 
         self._page_out_timer = QTimer(self)
         self._page_out_timer.setSingleShot(True)
@@ -53,11 +56,9 @@ class BarManager(QObject):
         if not isinstance(app, QGuiApplication):
             raise RuntimeError("BarManager requires a running QGuiApplication")
         self._app = app
+        self._shutting_down = False
+        self._reload_signals_connected = False
         self._app.aboutToQuit.connect(self.shutdown)
-        self._app.screenAdded.connect(self.on_screens_update)
-        self._app.screenRemoved.connect(self.on_screens_update)
-        self._app.primaryScreenChanged.connect(self._on_primary_screen_changed)
-        self.config_modified.connect(self.on_config_modified)
 
         # Qt keeps a QScreen per display device, so when Windows hands the devices to other monitors,
         # QScreens only change geometry and keep the old monitor name
@@ -66,21 +67,52 @@ class BarManager(QObject):
         self._monitor_timer.setSingleShot(True)
         self._monitor_timer.setInterval(MONITOR_CHECK_DELAY_MS)
         self._monitor_timer.timeout.connect(self._check_monitors)
-        self._screens = self._app.screens()
+        self._screens: list[QScreen] = []
+        self._connect_reload_signals()
+
+    def _connect_reload_signals(self) -> None:
+        if self._shutting_down or self._reload_signals_connected or sip.isdeleted(self):
+            return
+        self._app.screenAdded.connect(self.on_screens_update)
+        self._app.screenRemoved.connect(self.on_screens_update)
+        self._app.primaryScreenChanged.connect(self._on_primary_screen_changed)
+        self.config_modified.connect(self.on_config_modified)
+        self.qml_changed.connect(self._on_qml_changed)
+        self._screens = list(self._app.screens())
         for screen in self._screens:
-            screen.geometryChanged.connect(self._on_screen_geometry_changed)
+            with suppress(TypeError, RuntimeError):
+                screen.geometryChanged.connect(self._on_screen_geometry_changed)
+        self._reload_signals_connected = True
 
     def _disconnect_reload_signals(self) -> None:
         self._monitor_timer.stop()
+        self._qml_timer.stop()
+        self._changed_qml.clear()
         for screen in self._screens:
             with suppress(TypeError, RuntimeError):
                 screen.geometryChanged.disconnect(self._on_screen_geometry_changed)
         self._screens = []
-        with suppress(TypeError):
-            self._app.screenAdded.disconnect(self.on_screens_update)
-            self._app.screenRemoved.disconnect(self.on_screens_update)
-            self._app.primaryScreenChanged.disconnect(self._on_primary_screen_changed)
-            self.config_modified.disconnect(self.on_config_modified)
+        if self._reload_signals_connected:
+            with suppress(TypeError, RuntimeError):
+                self._app.screenAdded.disconnect(self.on_screens_update)
+            with suppress(TypeError, RuntimeError):
+                self._app.screenRemoved.disconnect(self.on_screens_update)
+            with suppress(TypeError, RuntimeError):
+                self._app.primaryScreenChanged.disconnect(self._on_primary_screen_changed)
+            with suppress(TypeError, RuntimeError):
+                self.config_modified.disconnect(self.on_config_modified)
+            with suppress(TypeError, RuntimeError):
+                self.qml_changed.disconnect(self._on_qml_changed)
+            self._reload_signals_connected = False
+
+    def _refresh_monitors(self) -> None:
+        if current := display_monitors():
+            self._monitors = {**self._monitors, **current}
+
+    def _request_reload(self, msg: str) -> None:
+        self._disconnect_reload_signals()
+        if _call_reload_application(msg, self._connect_reload_signals) is False:
+            self._connect_reload_signals()
 
     @pyqtSlot()
     def on_config_modified(self) -> None:
@@ -91,16 +123,24 @@ class BarManager(QObject):
             return
         if config is None or config == self.config:
             return
+        self._qml_timer.stop()
+        self._changed_qml.clear()
         self.config = config
         logging.info("Configuration updated, reloading the bars.")
-        self.close_bars()
-        self.initialize_bars()
+        old_bars = self.bars
+        self.bars = []
+        self.hotkeys.stop()
+        for bar in old_bars:
+            bar.remove_app_bar()
+        try:
+            self.initialize_bars()
+        finally:
+            self._close_bar_list(old_bars)
 
     @pyqtSlot(QScreen)
     def on_screens_update(self, _screen: QScreen) -> None:
         logging.info("Screens updated. Re-initialising all bars.")
-        self._disconnect_reload_signals()
-        reload_application("Reloading Application because of screen update.")
+        self._request_reload("Reloading Application because of screen update.")
 
     @pyqtSlot(QScreen)
     def _on_primary_screen_changed(self, screen: QScreen) -> None:
@@ -114,16 +154,28 @@ class BarManager(QObject):
     @staticmethod
     def _moved_monitors(before: dict[str, str], after: dict[str, str]) -> set[str]:
         """Track active display devices, omitting any newly connected or disconnected monitors."""
-        devices = {monitor: device for device, monitor in after.items()}
-        return {monitor for device, monitor in before.items() if devices.get(monitor, device) != device}
+        moved = {before[device] for device in before.keys() & after.keys() if before[device] != after[device]}
+        before_devices: dict[str, set[str]] = {}
+        after_devices: dict[str, set[str]] = {}
+        for device, monitor in before.items():
+            before_devices.setdefault(monitor, set()).add(device)
+        for device, monitor in after.items():
+            after_devices.setdefault(monitor, set()).add(device)
+        for monitor, old_devices in before_devices.items():
+            new_devices = after_devices.get(monitor)
+            if new_devices and (old_devices - new_devices) and (new_devices - old_devices):
+                moved.add(monitor)
+        return moved
 
     def _check_monitors(self) -> None:
-        moved = self._moved_monitors(self._monitors, display_monitors())
+        current = display_monitors()
+        moved = self._moved_monitors(self._monitors, current)
         if not moved:
+            if current:
+                self._monitors = {**self._monitors, **current}
             return
         logging.info("Monitors changed display devices, re-initialising all bars: %s", ", ".join(sorted(moved)))
-        self._disconnect_reload_signals()
-        reload_application("Reloading Application because monitors changed display devices.")
+        self._request_reload("Reloading Application because monitors changed display devices.")
 
     @pyqtSlot(str)
     def _on_qml_changed(self, path: str) -> None:
@@ -156,6 +208,7 @@ class BarManager(QObject):
     def _reload_changed_qml(self) -> None:
         paths = [Path(path) for path in self._changed_qml]
         self._changed_qml.clear()
+        previous = {path_key(path): (path, self.revisions.accepted(path)) for path in paths}
         changed: set[str] = set()
         failed: list[str] = []
         for path in paths:
@@ -169,9 +222,20 @@ class BarManager(QObject):
                 self.revisions.accept(path)
             changed.add(path_key(path))
         rebuilt = False
+        rejected_layouts: set[str] = set()
+        accepted_layouts: set[str] = set()
         for bar in self.bars:
-            if (bar.uses(changed) or bar.widget_files_changed()) and bar.reload_qml(changed):
-                rebuilt = True
+            if bar.uses(changed) or bar.widget_files_changed():
+                bar_key = path_key(bar.bar_file)
+                if bar.reload_qml(changed):
+                    rebuilt = True
+                    accepted_layouts.add(bar_key)
+                elif bar_key in changed:
+                    rejected_layouts.add(bar_key)
+        for key in rejected_layouts - accepted_layouts:
+            if key in previous:
+                path, revision = previous[key]
+                self.revisions.restore(path, revision)
         # The hotkeys belong to the widgets, which only a rebuilt bar replaces
         if rebuilt:
             self.hotkeys.restart(self.bars)
@@ -212,6 +276,7 @@ class BarManager(QObject):
         return screen
 
     def initialize_bars(self) -> None:
+        self._refresh_monitors()
         bars = {name: bar for name, bar in self.config.bars.items() if bar.enabled}
         screens = QGuiApplication.screens()
         explicit = {
@@ -239,18 +304,37 @@ class BarManager(QObject):
 
     @pyqtSlot()
     def shutdown(self) -> None:
+        self._shutting_down = True
         self._disconnect_reload_signals()
         self._qml_timer.stop()
         self._page_out_timer.stop()
         self.close_bars()
 
-    def close_bars(self) -> None:
-        self.hotkeys.stop()
-        for bar in self.bars:
+    def _close_bar_list(self, bars: list[BarWindow]) -> None:
+        for bar in bars:
             bar.close()
-        self.bars.clear()
+            with suppress(TypeError):
+                if not sip.isdeleted(bar):
+                    bar.deleteLater()
         # The bars' QML items must be deleted while their engine still exists
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+    def close_bars(self) -> None:
+        self.hotkeys.stop()
+        old_bars = self.bars
+        self.bars = []
+        self._close_bar_list(old_bars)
+
+
+def _call_reload_application(msg: str, on_abort: Callable[[], None]) -> bool | None:
+    func: Callable[..., Any] = reload_application
+    try:
+        params = inspect.signature(func).parameters
+    except TypeError, ValueError:
+        return func(msg)
+    if "on_abort" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return func(msg, on_abort=on_abort)
+    return func(msg)
 
 
 def _page_out_idle_memory() -> None:

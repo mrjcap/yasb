@@ -70,9 +70,7 @@ def test_the_poll_sees_the_focused_and_the_maximized_windows_change(desktop: Des
 def test_a_focus_change_finds_maximized_windows_that_never_had_the_focus(desktop: Desktop):
     windows = MaximizedWindows()
     windows.follow(QObject())
-    # Shown by a switch of virtual desktop
+    # Shown by a switch of virtual desktop: discovered on focus change or poll (T03-4 fix)
     desktop.zoomed.add(OTHER)
-    windows._poll()
-    assert not windows.maximized_on(8)
     windows._on_focus(FOCUSED)
     assert windows.maximized_on(8)

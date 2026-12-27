@@ -1,6 +1,9 @@
+import contextlib
 import ctypes
 import logging
 import sys
+import threading
+import time
 import uuid
 import weakref
 from ctypes import COMError, wintypes
@@ -27,12 +30,15 @@ from winrt.windows.foundation import AsyncStatus, IAsyncAction, Size
 from winrt.windows.system import DispatcherQueue, DispatcherQueueController
 from winrt.windows.system.interop import create_dispatcher_queue_controller
 from winrt.windows.ui.composition import (
+    CompositionBackdropBrush,
     CompositionDrawingSurface,
     CompositionGraphicsDevice,
     CompositionRoundedRectangleGeometry,
     Compositor,
+    ContainerVisual,
     SpriteVisual,
 )
+from winrt.windows.ui.composition.desktop import DesktopWindowTarget
 from winrt.windows.ui.composition.interop import create_desktop_window_target
 
 from core.utils.win32.bindings.d3d11 import (
@@ -121,48 +127,75 @@ def compositor() -> Compositor:
     return _compositor
 
 
+_SHUTDOWN_TIMEOUT_MS = 2000
+# DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_RESET, D2DERR_RECREATE_TARGET
+_DEVICE_LOST_HRESULTS: frozenset[int] = frozenset({0x887A0005, 0x887A0006, 0x887A0007, 0x8899000C})
+_SUPPORTED_SURFACE_FORMATS: frozenset[QImage.Format] = frozenset(
+    {
+        QImage.Format.Format_RGB32,
+        QImage.Format.Format_ARGB32,
+        QImage.Format.Format_ARGB32_Premultiplied,
+    }
+)
+
+
 def drawing_surface(image: QImage) -> CompositionDrawingSurface:
     """A surface of the shared compositor holding image, which has 32 bits per pixel with blue first in memory,
     such as Format_RGB32, for a surface brush."""
+    global _direct3d
     width, height = image.width(), image.height()
+    if image.isNull() or width <= 0 or height <= 0:
+        raise ValueError("Drawing surface image must have positive dimensions")
+    if image.format() not in _SUPPORTED_SURFACE_FORMATS:
+        raise ValueError(f"Drawing surface requires a 32bpp BGRA QImage format, got {image.format()}")
     # Typed with the DirectX enums of a projection YASB does not install
     surface = _graphics_device().create_drawing_surface(  # pyright: ignore[reportUnknownMemberType]
         Size(width, height),
         _BGRA_PIXELS,
         _ALPHA_IGNORED,
     )
-    interop = _com_interface(surface, ICompositionDrawingSurfaceInterop)
     try:
-        texture, offset = interop.BeginDraw(None, IID_ID3D11Texture2D)
-    except COMError:
-        # The Direct3D device is lost, as after a GPU reset or a driver update: Microsoft's composition interop
-        # docs have the app give the graphics device a new one and draw again
-        logging.warning("Composition lost its Direct3D device, drawing with a new one", exc_info=True)
-        _com_interface(_graphics_device(), ICompositionGraphicsDeviceInterop).SetRenderingDevice(_new_direct3d())
-        texture, offset = interop.BeginDraw(None, IID_ID3D11Texture2D)
-    try:
-        bits = image.constBits()
-        assert bits is not None and _direct3d is not None
-        box = D3D11_BOX(offset.x, offset.y, 0, offset.x + width, offset.y + height, 1)
-        UpdateSubresource(_direct3d[1], texture, box, int(bits), image.bytesPerLine())
-    finally:
-        interop.EndDraw()
+        interop = _com_interface(surface, ICompositionDrawingSurfaceInterop)
+        try:
+            texture, offset = interop.BeginDraw(None, IID_ID3D11Texture2D)
+        except COMError as error:
+            if (error.hresult & 0xFFFFFFFF) not in _DEVICE_LOST_HRESULTS:
+                raise
+            # The Direct3D device is lost, as after a GPU reset or a driver update: Microsoft's composition interop
+            # docs have the app give the graphics device a new one and draw again
+            logging.warning("Composition lost its Direct3D device, drawing with a new one", exc_info=True)
+            pair = _new_direct3d()
+            _com_interface(_graphics_device(), ICompositionGraphicsDeviceInterop).SetRenderingDevice(pair[0])
+            _direct3d = pair
+            texture, offset = interop.BeginDraw(None, IID_ID3D11Texture2D)
+        try:
+            bits = image.constBits()
+            assert bits is not None and _direct3d is not None
+            box = D3D11_BOX(offset.x, offset.y, 0, offset.x + width, offset.y + height, 1)
+            UpdateSubresource(_direct3d[1], texture, box, int(bits), image.bytesPerLine())
+        finally:
+            interop.EndDraw()
+    except Exception:
+        with contextlib.suppress(OSError):
+            surface.close()
+        raise
     return surface
 
 
 def _graphics_device() -> CompositionGraphicsDevice:
-    global _graphics
+    global _graphics, _direct3d
+    shared = compositor()
     if _graphics is None:
-        interop = _com_interface(compositor(), ICompositorInterop)
-        _graphics = _winrt_object(interop.CreateGraphicsDevice(_new_direct3d()), CompositionGraphicsDevice)
+        interop = _com_interface(shared, ICompositorInterop)
+        pair = _new_direct3d()
+        _graphics = _winrt_object(interop.CreateGraphicsDevice(pair[0]), CompositionGraphicsDevice)
+        _direct3d = pair
     return _graphics
 
 
-def _new_direct3d() -> comtypes.IUnknown:
-    """A new Direct3D device for the graphics device, whose immediate context uploads the pixels."""
-    global _direct3d
-    _direct3d = D3D11CreateDevice()
-    return _direct3d[0]
+def _new_direct3d() -> tuple[comtypes.IUnknown, comtypes.IUnknown]:
+    """A new Direct3D device and its immediate context, which uploads pixels to drawing surfaces."""
+    return D3D11CreateDevice()
 
 
 def _com_interface[T: comtypes.IUnknown](obj: Object, interface: type[T]) -> T:
@@ -184,22 +217,28 @@ def _winrt_object[T: Object](interface: comtypes.IUnknown, kind: type[T]) -> T:
 def shutdown_composition() -> None:
     """After all bars close, finish the shared runtime; safe when never initialized."""
     global _compositor, _dispatcher_queue, _graphics, _direct3d, _shutting_down
-    if _shutting_down or (_compositor is None and _dispatcher_queue is None):
+    if _shutting_down or (
+        _compositor is None and _dispatcher_queue is None and _graphics is None and _direct3d is None and not _backdrops
+    ):
         return
     app = QCoreApplication.instance()
     if app is None or QThread.currentThread() != app.thread():
         raise RuntimeError("The bar compositor must shut down on the Qt application thread")
-    # QML destroys popup windows of widgets only with its engine, after this
-    for backdrop in list(_backdrops):
-        backdrop.close()
     _shutting_down = True
+    for backdrop in list(_backdrops):
+        try:
+            backdrop.close()
+        except OSError:
+            logging.exception("Could not close a backdrop window during shutdown")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
     if _graphics is not None:
         try:
             _graphics.close()
         except OSError:
             logging.exception("Could not close the composition graphics device")
         finally:
-            _graphics = _direct3d = None
+            _graphics = None
+    _direct3d = None
     if _compositor is not None:
         try:
             _compositor.close()
@@ -207,25 +246,76 @@ def shutdown_composition() -> None:
             logging.exception("Could not close the shared bar compositor")
         finally:
             _compositor = None
-    try:
-        if _dispatcher_queue is not None:
+    if _dispatcher_queue is not None:
+        loop: QEventLoop | None = None
+        callback_lock = threading.Lock()
+        done_waiting = False
+        try:
             # A current-thread queue cannot finish shutdown if we block its message
             # pump. A short nested Qt loop also works from aboutToQuit.
             operation = _dispatcher_queue.shutdown_queue_async()
             loop = QEventLoop()
+            timed_out = False
 
             def completed(_operation: IAsyncAction, _status: AsyncStatus) -> None:
-                # Completion can arrive before exec() or on another thread. Posting
-                # quit avoids both a lost wakeup and direct cross-thread loop access.
-                QMetaObject.invokeMethod(loop, "quit", Qt.ConnectionType.QueuedConnection)
+                # Completion can arrive before exec(), after timeout, or on a WinRT
+                # threadpool thread concurrently with main-thread exit. Guard loop
+                # access so a late callback never touches a dead or out-of-scope loop.
+                with callback_lock:
+                    if done_waiting or loop is None or sip.isdeleted(loop):
+                        return
+                    try:
+                        QMetaObject.invokeMethod(loop, "quit", Qt.ConnectionType.QueuedConnection)
+                    except RuntimeError:
+                        pass
+
+            def on_timeout() -> None:
+                nonlocal timed_out
+                timed_out = True
+                if loop is not None and not sip.isdeleted(loop):
+                    loop.quit()
 
             operation.completed = completed
             if operation.status == AsyncStatus.STARTED:
-                loop.exec()
-            operation.get_results()
+                flags = QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+                deadline = time.monotonic() + _SHUTDOWN_TIMEOUT_MS / 1000.0
+                timeout = QTimer()
+                timeout.setSingleShot(True)
+                timeout.timeout.connect(on_timeout)
+                timeout.start(_SHUTDOWN_TIMEOUT_MS)
+                try:
+                    # Re-enter while still STARTED so a stale queued app.exit() cannot abort wait early.
+                    # If Qt's quitNow flag is set, loop.exec() returns -1 without pumping, so fall back to processEvents.
+                    while operation.status == AsyncStatus.STARTED and not timed_out:
+                        remaining_ms = int((deadline - time.monotonic()) * 1000)
+                        if remaining_ms <= 0:
+                            timed_out = True
+                            break
+                        if loop.exec(flags) == -1:
+                            while operation.status == AsyncStatus.STARTED and not timed_out:
+                                remaining_ms = int((deadline - time.monotonic()) * 1000)
+                                if remaining_ms <= 0:
+                                    timed_out = True
+                                    break
+                                QCoreApplication.processEvents(flags, min(remaining_ms, 50))
+                                if operation.status == AsyncStatus.STARTED and not timed_out:
+                                    time.sleep(0.005)
+                finally:
+                    timeout.stop()
+            if operation.status != AsyncStatus.STARTED:
+                operation.get_results()
+            else:
+                logging.warning("Timed out waiting for bar dispatcher queue shutdown")
+        except OSError:
+            logging.exception("Could not shut down the bar dispatcher queue")
+        finally:
+            with callback_lock:
+                done_waiting = True
+                dead_loop = loop
+                loop = None
+            if dead_loop is not None and not sip.isdeleted(dead_loop):
+                sip.delete(dead_loop)
             _dispatcher_queue = None
-    except OSError:
-        logging.exception("Could not shut down the bar dispatcher queue")
 
 
 # DWMWA_USE_HOSTBACKDROPBRUSH, which the blur behind bars and popups needs, is there from Windows 11 (build 22000) on
@@ -255,23 +345,27 @@ class BackdropWindow(QObject):
         self._update_timer = QTimer(self)
         self._update_timer.setSingleShot(True)
         self._update_timer.timeout.connect(self._update)
-        self.hwnd = CreateWindowEx(
-            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
-            _window_class(),
-            None,
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            GetModuleHandle(None),
-            None,
-        )
-        if not self.hwnd:
-            raise ctypes.WinError(GetLastError())
+        self.hwnd = 0
+        brush: CompositionBackdropBrush | None = None
+        root: ContainerVisual | None = None
+        target: DesktopWindowTarget | None = None
         try:
+            self.hwnd = CreateWindowEx(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                _window_class(),
+                None,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                GetModuleHandle(None),
+                None,
+            )
+            if not self.hwnd:
+                raise ctypes.WinError(GetLastError())
             # A layered, transparent window passes mouse input through even in its visual gaps.
             if not user32.SetLayeredWindowAttributes(self.hwnd, 0, 255, LWA_ALPHA):
                 raise ctypes.WinError(GetLastError())
@@ -281,15 +375,33 @@ class BackdropWindow(QObject):
             )
             if result:
                 raise OSError(f"Enabling host backdrop brushes failed: {result & 0xFFFFFFFF:#010x}")
-            self._brush = compositor().create_host_backdrop_brush()
-            self._root = compositor().create_container_visual()
-            self._root.clip = compositor().create_inset_clip()
-            self._root.opacity = window.opacity()
-            self._target = create_desktop_window_target(compositor(), self.hwnd)
-            self._target.root = self._root
+            shared = compositor()
+            brush = shared.create_host_backdrop_brush()
+            root = shared.create_container_visual()
+            root.clip = shared.create_inset_clip()
+            root.opacity = window.opacity()
+            target = create_desktop_window_target(shared, self.hwnd)
+            target.root = root
+            self._brush = brush
+            self._root = root
+            self._target = target
         except Exception:
             self.closed = True
-            DestroyWindow(self.hwnd)
+            if target is not None:
+                with contextlib.suppress(OSError):
+                    target.root = None  # pyright: ignore[reportAttributeAccessIssue]
+                with contextlib.suppress(OSError):
+                    target.close()
+            if root is not None:
+                with contextlib.suppress(OSError):
+                    root.close()
+            if brush is not None:
+                with contextlib.suppress(OSError):
+                    brush.close()
+            if self.hwnd:
+                DestroyWindow(self.hwnd)
+                self.hwnd = 0
+            self.setParent(None)
             self.deleteLater()
             raise
         window_message(WM_WINDOWPOSCHANGED, self._window_pos_changed)
@@ -319,7 +431,7 @@ class BackdropWindow(QObject):
         self._sync_geometry()
         try:
             self._render_shapes()
-        except OSError, ValueError:
+        except OSError, ValueError, RuntimeError:
             logging.exception("Could not update the bar backdrop")
 
     def _render_shapes(self) -> None:
@@ -357,8 +469,9 @@ class BackdropWindow(QObject):
             self._root.size = (area.width() * scale, area.height() * scale)
             shapes = self._shapes
         while len(self._visuals) > len(shapes):
-            sprite, _ = self._visuals.pop()
+            sprite, geometry = self._visuals.pop()
             self._root.children.remove(sprite)
+            self._close_visual(sprite, geometry)
         for index, (rect, radius) in enumerate(shapes):
             if index == len(self._visuals):
                 sprite = compositor().create_sprite_visual()
@@ -376,6 +489,20 @@ class BackdropWindow(QObject):
             geometry.corner_radius = (corner, corner)
         self._last_render = key
 
+    @staticmethod
+    def _close_visual(sprite: SpriteVisual, geometry: CompositionRoundedRectangleGeometry) -> None:
+        clip = None
+        with contextlib.suppress(OSError, AttributeError):
+            clip = sprite.clip
+            sprite.clip = None  # pyright: ignore[reportAttributeAccessIssue]
+        if clip is not None:
+            with contextlib.suppress(OSError):
+                clip.close()
+        with contextlib.suppress(OSError):
+            geometry.close()
+        with contextlib.suppress(OSError):
+            sprite.close()
+
     def close(self) -> None:
         if self.closed:
             return
@@ -386,13 +513,30 @@ class BackdropWindow(QObject):
             self._window.removeEventFilter(self)
         remove_window_message(WM_WINDOWPOSCHANGED, self._window_pos_changed)
         try:
-            # The WinRT setter accepts null, although the projection's stub does not.
-            self._target.root = None  # pyright: ignore[reportAttributeAccessIssue]
-            self._target.close()
-            self._root.children.remove_all()
+            try:
+                # The WinRT setter accepts null, although the projection's stub does not.
+                self._target.root = None  # pyright: ignore[reportAttributeAccessIssue]
+            except OSError:
+                logging.exception("Could not detach the backdrop target root")
+            try:
+                self._target.close()
+            except OSError:
+                logging.exception("Could not close the backdrop window target")
+            try:
+                self._root.children.remove_all()
+            except OSError:
+                logging.exception("Could not clear backdrop visuals")
+            for sprite, geometry in self._visuals:
+                self._close_visual(sprite, geometry)
             self._visuals.clear()
-            self._root.close()
-            self._brush.close()
+            try:
+                self._root.close()
+            except OSError:
+                logging.exception("Could not close the backdrop root visual")
+            try:
+                self._brush.close()
+            except OSError:
+                logging.exception("Could not close the backdrop brush")
         finally:
             DestroyWindow(self.hwnd)
             self.deleteLater()
@@ -445,7 +589,10 @@ class BackdropWindow(QObject):
 
     def set_opacity(self, opacity: float) -> None:
         if not self.closed:
-            self._root.opacity = opacity
+            try:
+                self._root.opacity = opacity
+            except OSError:
+                logging.exception("Could not update the backdrop opacity")
 
 
 @cache

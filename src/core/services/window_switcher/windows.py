@@ -56,14 +56,24 @@ class WindowList(QObject):
     # Whether this window, or a window it owns such as a dialog, is the one in front
     @pyqtSlot(int, result="bool")
     def inFront(self, hwnd: int) -> bool:
-        return is_owner_root_active(hwnd)
+        base, _ = resolve_base_and_focus(hwnd)
+        return is_owner_root_active(base)
 
     # Brings a window to the front, restoring it when minimized, then the dialog it last showed, if any
     @pyqtSlot(int)
     def switchTo(self, hwnd: int) -> None:
         if IsWindow(hwnd):
+            global _switch_gen
+            _switch_gen += 1
+            gen = _switch_gen
+
+            def _run() -> None:
+                if gen != _switch_gen or not IsWindow(hwnd):
+                    return
+                _switch(hwnd)
+
             # After the popup asking for it has started to close
-            QTimer.singleShot(0, lambda: _switch(hwnd))
+            QTimer.singleShot(0, _run)
 
     # Asks a window to close, as its close button does
     @pyqtSlot(int)
@@ -82,16 +92,33 @@ class WindowList(QObject):
         force_foreground_focus(int(window.winId()))
 
 
+_switch_gen = 0
+
+
 def _switch(hwnd: int) -> None:
+    if not IsWindow(hwnd):
+        return
+    global _switch_gen
+    _switch_gen += 1
+    gen = _switch_gen
     base, focus = resolve_base_and_focus(hwnd)
+    if not IsWindow(base):
+        return
     if IsIconic(base) or IsIconic(hwnd):
         restore_window(base)
-        if base != hwnd:
+        if base != hwnd and IsWindow(hwnd):
             restore_window(hwnd)
     else:
         show_window(base)
-        if base != hwnd:
+        if base != hwnd and IsWindow(hwnd):
             show_window(hwnd)
     set_foreground(base)
+    target = focus or base
+
+    def _refocus() -> None:
+        if gen != _switch_gen or not IsWindow(target):
+            return
+        set_foreground(target)
+
     # Some apps take the focus only once restored
-    QTimer.singleShot(0, lambda: set_foreground(focus or base))
+    QTimer.singleShot(0, _refocus)

@@ -4,12 +4,13 @@ import ctypes as ct
 import itertools
 import logging
 import threading
+from contextlib import suppress
 from ctypes import byref
 from dataclasses import dataclass
 from typing import override
 from uuid import UUID
 
-from PyQt6.QtCore import QCoreApplication, QObject, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, QSize, Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage
 from PyQt6.QtQuick import QQuickImageProvider
 
@@ -354,12 +355,17 @@ class SystrayIcons(QObject):
             _images.pop(icon.id, None)
         self.iconRemoved.emit(icon)
 
+    @pyqtSlot()
     def _stop(self) -> None:
         """Stop the Win32 message loop thread before the app quits"""
+        with suppress(TypeError, RuntimeError):
+            self._client.update_icons.disconnect(self._refresh_timer.start)
+        self._refresh_timer.stop()
+        self._check_timer.stop()
         try:
             self._client.destroy()
             if self._thread.isRunning():
-                self._thread.wait(3000)
+                self._thread.wait(5000)
         except Exception as e:
             logger.warning("Error during thread cleanup: %s", e)
         SystrayIcons._instance = None

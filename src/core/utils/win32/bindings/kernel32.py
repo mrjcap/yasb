@@ -64,6 +64,15 @@ kernel32.QueryFullProcessImageNameW.restype = BOOL
 kernel32.CloseHandle.argtypes = [HANDLE]
 kernel32.CloseHandle.restype = BOOL
 
+kernel32.CreateJobObjectW.argtypes = [LPVOID, LPCWSTR]
+kernel32.CreateJobObjectW.restype = HANDLE
+
+kernel32.SetInformationJobObject.argtypes = [HANDLE, c_int, LPVOID, DWORD]
+kernel32.SetInformationJobObject.restype = BOOL
+
+kernel32.AssignProcessToJobObject.argtypes = [HANDLE, HANDLE]
+kernel32.AssignProcessToJobObject.restype = BOOL
+
 kernel32.CreateNamedPipeW.argtypes = [
     LPCWSTR,
     DWORD,
@@ -851,3 +860,27 @@ def GlobalUnlock(hMem: int) -> bool:
 
 def GlobalFree(hMem: int) -> int | None:
     return kernel32.GlobalFree(hMem)
+
+
+def CreateJobObject(lpJobAttributes: int | None = None, lpName: str | None = None) -> int | None:
+    return kernel32.CreateJobObjectW(lpJobAttributes, lpName)
+
+
+def SetInformationJobObject(
+    hJob: int,
+    JobObjectInformationClass: int,
+    lpJobObjectInformation: CArgObject,
+    cbJobObjectInformationLength: int,
+) -> bool:
+    return bool(
+        kernel32.SetInformationJobObject(
+            hJob,
+            JobObjectInformationClass,
+            lpJobObjectInformation,
+            cbJobObjectInformationLength,
+        )
+    )
+
+
+def AssignProcessToJobObject(hJob: int, hProcess: int) -> bool:
+    return bool(kernel32.AssignProcessToJobObject(hJob, hProcess))

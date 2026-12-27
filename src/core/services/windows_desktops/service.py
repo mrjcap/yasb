@@ -1,13 +1,15 @@
 import ctypes
 import logging
 import os
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from ctypes import COMError, wintypes
 from dataclasses import dataclass
 from functools import partial
-from typing import override
+from typing import Any, override
 
+from comtypes import COINIT_APARTMENTTHREADED
 from PyQt6.QtCore import (
     QCoreApplication,
     QObject,
@@ -22,16 +24,19 @@ from core.services.windows_desktops.com import (
     DesktopInfo,
     VirtualDesktopError,
     get_api,
+    set_thread_com_initialized,
 )
 from core.services.windows_desktops.interfaces import VirtualDesktopUnsupportedError
 from core.services.windows_desktops.notification import DesktopEvent, DesktopNotificationListener
+from core.utils.win32.bindings.ole32 import CoUninitialize, ole32
 from core.utils.win32.bindings.user32 import (
     GetClassName,
     GetForegroundWindow,
     GetWindowThreadProcessId,
     RegisterWindowMessage,
 )
-from core.utils.win32.window_messages import window_message
+from core.utils.win32.constants import RPC_E_CHANGED_MODE
+from core.utils.win32.window_messages import remove_window_message, window_message
 
 logger = logging.getLogger("windows_desktop_service")
 
@@ -80,11 +85,24 @@ def _is_own_window(hwnd: int) -> bool:
 
 
 class _ServiceThread(QThread):
+    def __init__(self, api: Any) -> None:
+        super().__init__()
+        self._api = api
+
     @override
     def run(self) -> None:
         # Running the loop from Python keeps one Python thread state, so the
         # per-thread COM objects in com.py survive between jobs.
-        self.exec()
+        hr: int = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+        if hr >= 0 or hr == RPC_E_CHANGED_MODE:
+            set_thread_com_initialized(True)
+        try:
+            self.exec()
+        finally:
+            self._api.reset()
+            set_thread_com_initialized(False)
+            if hr >= 0:
+                CoUninitialize()
 
 
 @dataclass(frozen=True)
@@ -139,6 +157,7 @@ class WindowsDesktopService(QObject):
         WindowsDesktopService._init_done = True
 
         self._api = get_api()
+        self._state_lock = threading.Lock()
         self._widgets: list[QObject] = []
         self._timer: QTimer | None = None
         self._listener: DesktopNotificationListener | None = None
@@ -168,7 +187,7 @@ class WindowsDesktopService(QObject):
         self._last_count = 0
         self._last_number = 0
 
-        self._thread = _ServiceThread()
+        self._thread = _ServiceThread(self._api)
         self._thread.setObjectName("yasb-windows-desktops")
         self.moveToThread(self._thread)
         self._thread.start()
@@ -204,7 +223,9 @@ class WindowsDesktopService(QObject):
         except Exception:
             logger.warning("Virtual desktop call failed", exc_info=True)
 
+    @pyqtSlot()
     def _stop_thread(self) -> None:
+        remove_window_message(WM_TASKBARCREATED, self._on_taskbar_created)
         try:
             self._call_in_thread(self._stop_listening, SHUTDOWN_WAIT_MS / 1000)
         except TimeoutError:
@@ -218,9 +239,18 @@ class WindowsDesktopService(QObject):
         self._refresh_populated()
 
     def _reload_desktops(self) -> None:
-        desktops = self._api.list_desktops()
+        desktops = list(self._api.list_desktops())
         current_guid = self._api.current_guid()
-        self._desktops, self._current_guid = desktops, current_guid
+        with self._state_lock:
+            self._desktops = desktops
+            self._current_guid = current_guid
+
+    @staticmethod
+    def _number_for_guid(desktops: list[DesktopInfo], guid: str | None) -> int:
+        number = next((d.number for d in desktops if d.guid == guid), 0)
+        if not number:
+            raise VirtualDesktopError(f"Current desktop {guid} is not in the desktop list")
+        return number
 
     def _current_number(self) -> int:
         """The current desktop's 1-based position.
@@ -228,11 +258,10 @@ class WindowsDesktopService(QObject):
         Raises if the current desktop is not in the snapshot, so callers skip
         the update rather than broadcasting a position no button can match.
         """
-        guid = self._current_guid
-        number = next((d.number for d in self._desktops if d.guid == guid), 0)
-        if not number:
-            raise VirtualDesktopError(f"Current desktop {guid} is not in the desktop list")
-        return number
+        with self._state_lock:
+            desktops = self._desktops
+            guid = self._current_guid
+        return self._number_for_guid(desktops, guid)
 
     def _refresh_populated(self) -> None:
         try:
@@ -240,13 +269,17 @@ class WindowsDesktopService(QObject):
         except SHELL_UNAVAILABLE:
             logger.warning("Could not read which desktops have windows", exc_info=True)
             return
-        if populated != self._populated:
+        with self._state_lock:
+            if populated == self._populated:
+                return
             self._populated = populated
-            self.populated_changed.emit()
+        self.populated_changed.emit()
 
     def _resolve(self, number: int) -> DesktopInfo:
         """Find a desktop by its 1-based position."""
-        desktop = next((d for d in self._desktops if d.number == number), None)
+        with self._state_lock:
+            desktops = self._desktops
+        desktop = next((d for d in desktops if d.number == number), None)
         if desktop is None:
             raise VirtualDesktopError(f"No desktop at position {number}")
         return desktop
@@ -301,17 +334,18 @@ class WindowsDesktopService(QObject):
             return
 
         if current_changed:
-            self._last_number = number
             self.desktop_changed.emit({"index": number})
 
-        if current_changed or set_changed:
-            self._refresh_state(update_buttons=update_buttons)
+        self._refresh_state(update_buttons=update_buttons)
 
     def _refresh_state(self, update_buttons: bool = False) -> None:
         """Emit `desktops_updated` when the desktop set or selection moved."""
         try:
-            count = len(self._desktops)
-            number = self._current_number()
+            with self._state_lock:
+                desktops = self._desktops
+                guid = self._current_guid
+            count = len(desktops)
+            number = self._number_for_guid(desktops, guid)
         except SHELL_UNAVAILABLE:
             logger.warning("Failed to refresh virtual desktop state", exc_info=True)
             return
@@ -331,7 +365,9 @@ class WindowsDesktopService(QObject):
             self._listener = DesktopNotificationListener(self._com_event.emit, self._api)
 
         # Fall back to polling only if the shell will not push to us.
-        if not self._listener.active and not self._listener.start():
+        if self._listener.active or self._listener.start():
+            self._stop_polling()
+        else:
             self._start_polling()
 
     def _start_polling(self) -> None:
@@ -343,14 +379,22 @@ class WindowsDesktopService(QObject):
         self._timer.timeout.connect(self._poll)
         self._timer.start()
 
+    def _stop_polling(self) -> None:
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
+
     def _on_taskbar_created(self, *_: int) -> None:
         # Broadcast to every top-level window, so one restart arrives once per bar.
-        if not self._shell_check_queued:
+        with self._state_lock:
+            if self._shell_check_queued:
+                return
             self._shell_check_queued = True
-            self._run_in_thread(self._check_shell)
+        self._run_in_thread(self._check_shell)
 
     def _check_shell(self) -> None:
-        self._shell_check_queued = False
+        with self._state_lock:
+            self._shell_check_queued = False
         if self._listener is None:
             return
         try:
@@ -360,9 +404,11 @@ class WindowsDesktopService(QObject):
             pass
 
         logger.info("Explorer restarted, reconnecting to the virtual desktop service")
+        self._listener.stop()
         self._api.reset()
         self._listener = DesktopNotificationListener(self._com_event.emit, self._api)
-        if self._timer is None and self._listener.start():
+        if self._listener.start():
+            self._stop_polling()
             self.notify_desktops_updated(update_buttons=True)
         else:
             self._start_polling()
@@ -380,9 +426,7 @@ class WindowsDesktopService(QObject):
         if self._listener is not None:
             self._listener.stop()
             self._listener = None
-        if self._timer:
-            self._timer.stop()
-            self._timer = None
+        self._stop_polling()
 
     def _poll(self):
         try:
@@ -398,9 +442,7 @@ class WindowsDesktopService(QObject):
         # would leave us polling for the rest of the session.
         if self._listener is not None and not self._listener.active and self._listener.start():
             logger.info("Virtual desktop notifications registered, stopping the polling fallback")
-            if self._timer:
-                self._timer.stop()
-                self._timer = None
+            self._stop_polling()
 
         if number != self._last_number:
             self._refresh_populated()
@@ -417,8 +459,11 @@ class WindowsDesktopService(QObject):
     def _force_refresh(self, update_buttons: bool) -> None:
         try:
             self._reload_desktops()
-            number = self._current_number()
-            self._last_count = len(self._desktops)
+            with self._state_lock:
+                desktops = self._desktops
+                guid = self._current_guid
+            number = self._number_for_guid(desktops, guid)
+            self._last_count = len(desktops)
         except SHELL_UNAVAILABLE:
             logger.warning("Failed to read state for forced refresh", exc_info=True)
             number = self._last_number
@@ -428,12 +473,17 @@ class WindowsDesktopService(QObject):
     @staticmethod
     def get_desktops() -> list[DesktopInfo]:
         """Every desktop, or an empty list while the shell is unreachable."""
-        return WindowsDesktopService()._desktops
+        service = WindowsDesktopService()
+        with service._state_lock:
+            return list(service._desktops)
 
     @staticmethod
     def get_populated_desktops() -> set[int]:
         service = WindowsDesktopService()
-        return {d.number for d in service._desktops if d.guid in service._populated}
+        with service._state_lock:
+            desktops = service._desktops
+            populated = service._populated
+        return {d.number for d in desktops if d.guid in populated}
 
     @staticmethod
     def get_current_desktop() -> DesktopInfo:
@@ -444,7 +494,13 @@ class WindowsDesktopService(QObject):
         """
         service = WindowsDesktopService()
         try:
-            return service._resolve(service._current_number())
+            with service._state_lock:
+                desktops = service._desktops
+                guid = service._current_guid
+            desktop = next((d for d in desktops if d.guid == guid), None)
+            if desktop is None:
+                raise VirtualDesktopError(f"Current desktop {guid} is not in the desktop list")
+            return desktop
         except SHELL_UNAVAILABLE:
             logger.warning("Could not read the current desktop", exc_info=True)
             return DesktopInfo(number=0, guid="", name="")
@@ -473,9 +529,14 @@ class WindowsDesktopService(QObject):
     @staticmethod
     def remove_desktop(number: int):
         service = WindowsDesktopService()
-        if len(service._desktops) < 2:
+        with service._state_lock:
+            desktops = service._desktops
+        if len(desktops) < 2:
             return
-        service._run_in_thread(partial(service._api.remove, service._resolve(number).guid))
+        desktop = next((d for d in desktops if d.number == number), None)
+        if desktop is None:
+            raise VirtualDesktopError(f"No desktop at position {number}")
+        service._run_in_thread(partial(service._api.remove, desktop.guid))
 
     @staticmethod
     def rename_desktop(number: int, name: str):

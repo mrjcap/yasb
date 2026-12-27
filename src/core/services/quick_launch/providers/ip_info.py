@@ -3,9 +3,11 @@ import json
 import logging
 import socket
 import subprocess
+import threading
+import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, cast
 
 from PyQt6.QtGui import QGuiApplication
 
@@ -16,6 +18,14 @@ from core.services.quick_launch.base_provider import (
     ProviderResult,
 )
 from core.services.quick_launch.providers.resources.icons import ICON_IP_INFO
+
+_IPCONFIG_CACHE_TTL = 30.0
+_PUBLIC_CACHE_TTL = 60.0
+_PUBLIC_ERROR_TTL = 15.0
+_DNS_CACHE_TTL = 30.0
+_DNS_CACHE_MAX = 64
+_DNS_DEBOUNCE_SECONDS = 0.15
+_PUBLIC_IP_URL = "https://ipinfo.io/json"
 
 _TOOLS: dict[str, dict[str, str]] = {
     "info": {
@@ -112,6 +122,55 @@ class IpInfoProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._shutdown = False
+        self._ipconfig_cache: tuple[float, list[dict[str, str]]] | None = None
+        self._ipconfig_fetching_gen: int | None = None
+        self._public_cache: tuple[float, float, list[ProviderResult]] | None = None
+        self._public_fetching_gen: int | None = None
+        self._dns_cache: dict[str, tuple[float, list[ProviderResult]]] = {}
+        self._dns_inflight: tuple[str, int] | None = None
+        self._dns_gen = 0
+        self._dns_cancel = threading.Event()
+        self._connect_about_to_quit()
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._ipconfig_cache = None
+            self._ipconfig_fetching_gen = None
+            self._public_fetching_gen = None
+            self._dns_cache.clear()
+            self._dns_inflight = None
+            self._dns_gen += 1
+            self._dns_cancel.set()
+            self._dns_cancel = threading.Event()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown = True
+            self._generation += 1
+            self._ipconfig_cache = None
+            self._ipconfig_fetching_gen = None
+            self._public_cache = None
+            self._public_fetching_gen = None
+            self._dns_cache.clear()
+            self._dns_inflight = None
+            self._dns_gen += 1
+            self._dns_cancel.set()
+        super().shutdown()
+
+    def _emit_refresh(self) -> None:
+        with self._lock:
+            if self._shutdown:
+                return
+            cb = self.request_refresh
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
 
     def match(self, text: str) -> bool:
         if self.prefix:
@@ -120,6 +179,10 @@ class IpInfoProvider(BaseProvider):
         return True
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query = self.get_query_text(text).strip()
         parts = query.split(None, 1)
 
@@ -139,6 +202,8 @@ class IpInfoProvider(BaseProvider):
         }.get(tool_key)
 
         if handler:
+            if cancel_event and cancel_event.is_set():
+                return []
             return handler(arg)
 
         filtered = self._filter_tools(query)
@@ -217,8 +282,51 @@ class IpInfoProvider(BaseProvider):
             action_data={"copy": copy_text},
         )
 
+    def _get_cached_ipconfig(self) -> list[dict[str, str]] | None:
+        """Return cached ipconfig adapters if fresh, otherwise trigger a background refresh."""
+        now = time.monotonic()
+        gen_to_fetch: int | None = None
+        with self._lock:
+            if self._shutdown:
+                return []
+            if self._ipconfig_cache is not None:
+                ts, adapters = self._ipconfig_cache
+                if (now - ts) < _IPCONFIG_CACHE_TTL:
+                    return [dict(a) for a in adapters]
+            if self._ipconfig_fetching_gen != self._generation:
+                self._ipconfig_fetching_gen = self._generation
+                gen_to_fetch = self._generation
+
+        if gen_to_fetch is not None:
+
+            def _do_fetch() -> None:
+                adapters = _parse_ipconfig()
+                should_refresh = False
+                with self._lock:
+                    if not self._shutdown and gen_to_fetch == self._generation:
+                        self._ipconfig_cache = (time.monotonic(), adapters)
+                        should_refresh = True
+                    if self._ipconfig_fetching_gen == gen_to_fetch:
+                        self._ipconfig_fetching_gen = None
+                if should_refresh:
+                    self._emit_refresh()
+
+            threading.Thread(target=_do_fetch, daemon=True).start()
+
+        return None
+
     def _info_results(self, arg: str) -> list[ProviderResult]:
-        adapters = _parse_ipconfig()
+        adapters = self._get_cached_ipconfig()
+        if adapters is None:
+            return [
+                ProviderResult(
+                    title="Loading network interfaces...",
+                    description="Reading local adapters",
+                    icon_path=ICON_IP_INFO,
+                    provider=self.name,
+                    is_loading=True,
+                )
+            ]
         if not adapters:
             return [self._make_result("No network interfaces found", "Could not read ipconfig output", "")]
 
@@ -255,52 +363,99 @@ class IpInfoProvider(BaseProvider):
 
         return results
 
-    def _public_results(self, arg: str) -> list[ProviderResult]:
+    def _fetch_public_ip(self) -> tuple[bool, list[ProviderResult]]:
         results: list[ProviderResult] = []
         try:
             req = urllib.request.Request(
-                "http://ip-api.com/json/?fields=query,isp,org,city,regionName,country,timezone,as",
+                _PUBLIC_IP_URL,
                 headers={"User-Agent": "yasb-quick-launch/1.0"},
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
                 data = json.loads(resp.read().decode("utf-8"))
 
-            ip = data.get("query", "Unknown")
+            ip = str(data.get("query") or data.get("ip") or "Unknown")
             results.append(self._make_result(f"Public IP: {ip}", "Click to copy", ip))
 
-            isp = data.get("isp", "")
+            raw_conn = data.get("connection")
+            conn: dict[str, Any] = cast(dict[str, Any], raw_conn) if isinstance(raw_conn, dict) else {}
+            isp = str(data.get("isp") or conn.get("isp") or "")
             if isp:
                 results.append(self._make_result(f"ISP: {isp}", "Click to copy", isp))
 
-            org = data.get("org", "")
+            org = str(data.get("org") or conn.get("org") or "")
             if org and org != isp:
                 results.append(self._make_result(f"Organization: {org}", "Click to copy", org))
 
-            city = data.get("city", "")
-            region = data.get("regionName", "")
-            country = data.get("country", "")
+            city = str(data.get("city") or "")
+            region = str(data.get("regionName") or data.get("region") or "")
+            country = str(data.get("country") or "")
             location_parts = [p for p in [city, region, country] if p]
             if location_parts:
                 loc = ", ".join(location_parts)
                 results.append(self._make_result(f"Location: {loc}", "Click to copy", loc))
 
-            tz = data.get("timezone", "")
+            tz_raw = data.get("timezone")
+            tz = str(cast(dict[str, Any], tz_raw).get("id") or "") if isinstance(tz_raw, dict) else str(tz_raw or "")
             if tz:
                 results.append(self._make_result(f"Timezone: {tz}", "Click to copy", tz))
 
-            asn = data.get("as", "")
+            conn_asn = conn.get("asn")
+            asn = str(data.get("as") or (f"AS{conn_asn}" if conn_asn else ""))
             if asn:
                 results.append(self._make_result(f"AS: {asn}", "Click to copy", asn))
+
+            return True, results
 
         except urllib.error.URLError as e:
             reason = getattr(e, "reason", str(e))
             logging.warning("IP Info: failed to fetch public IP: %s", reason)
             results.append(self._make_result("Could not fetch public IP", "Check your internet connection", ""))
+            return False, results
         except Exception as e:
             logging.warning("IP Info: unexpected error fetching public IP: %s", e)
             results.append(self._make_result("Could not fetch public IP", str(e), ""))
+            return False, results
 
-        return results
+    def _public_results(self, arg: str) -> list[ProviderResult]:
+        now = time.monotonic()
+        gen_to_fetch: int | None = None
+        with self._lock:
+            if self._shutdown:
+                return []
+            if self._public_cache is not None:
+                ts, ttl, cached = self._public_cache
+                if (now - ts) < ttl:
+                    return list(cached)
+            if self._public_fetching_gen != self._generation:
+                self._public_fetching_gen = self._generation
+                gen_to_fetch = self._generation
+
+        if gen_to_fetch is not None:
+
+            def _do_fetch() -> None:
+                ok, results = self._fetch_public_ip()
+                ttl = _PUBLIC_CACHE_TTL if ok else _PUBLIC_ERROR_TTL
+                should_refresh = False
+                with self._lock:
+                    if not self._shutdown and gen_to_fetch == self._generation:
+                        self._public_cache = (time.monotonic(), ttl, results)
+                        should_refresh = True
+                    if self._public_fetching_gen == gen_to_fetch:
+                        self._public_fetching_gen = None
+                if should_refresh:
+                    self._emit_refresh()
+
+            threading.Thread(target=_do_fetch, daemon=True).start()
+
+        return [
+            ProviderResult(
+                title="Fetching public IP...",
+                description="Querying external IP service",
+                icon_path=ICON_IP_INFO,
+                provider=self.name,
+                is_loading=True,
+            )
+        ]
 
     def _calc_results(self, arg: str) -> list[ProviderResult]:
         if not arg:
@@ -357,18 +512,16 @@ class IpInfoProvider(BaseProvider):
         )
 
         if isinstance(network, ipaddress.IPv4Network) and network.prefixlen < 31:
-            hosts = list(network.hosts())
-            if hosts:
-                first = str(hosts[0])
-                last = str(hosts[-1])
-                range_str = f"{first} - {last}"
-                results.append(
-                    self._make_result(
-                        f"Host Range: {range_str}",
-                        "Click to copy",
-                        range_str,
-                    )
+            first = str(network.network_address + 1)
+            last = str(network.broadcast_address - 1)
+            range_str = f"{first} - {last}"
+            results.append(
+                self._make_result(
+                    f"Host Range: {range_str}",
+                    "Click to copy",
+                    range_str,
                 )
+            )
 
         results.append(
             self._make_result(
@@ -444,13 +597,8 @@ class IpInfoProvider(BaseProvider):
 
         return results
 
-    def _dns_results(self, arg: str) -> list[ProviderResult]:
-        if not arg:
-            return [self._make_result("Type a hostname after 'dns'", "e.g. ip dns google.com", "")]
-
-        hostname = arg.strip()
+    def _resolve_dns_sync(self, hostname: str) -> list[ProviderResult]:
         results: list[ProviderResult] = []
-
         try:
             addr_infos = socket.getaddrinfo(hostname, None)
             seen: set[str] = set()
@@ -489,8 +637,79 @@ class IpInfoProvider(BaseProvider):
 
         return results
 
+    def _dns_results(self, arg: str) -> list[ProviderResult]:
+        if not arg:
+            return [self._make_result("Type a hostname after 'dns'", "e.g. ip dns google.com", "")]
+
+        hostname = arg.strip()
+        now = time.monotonic()
+        should_spawn = False
+        with self._lock:
+            if self._shutdown:
+                return []
+            cached = self._dns_cache.get(hostname)
+            if cached is not None and (now - cached[0]) < _DNS_CACHE_TTL:
+                return list(cached[1])
+            if self._dns_inflight is None or self._dns_inflight[0] != hostname:
+                self._dns_cancel.set()
+                cancel_evt = threading.Event()
+                self._dns_cancel = cancel_evt
+                self._dns_gen += 1
+                dns_gen = self._dns_gen
+                gen = self._generation
+                self._dns_inflight = (hostname, dns_gen)
+                should_spawn = True
+            else:
+                cancel_evt = self._dns_cancel
+                dns_gen = self._dns_inflight[1]
+                gen = self._generation
+
+        if should_spawn:
+
+            def _do_dns() -> None:
+                if cancel_evt.wait(_DNS_DEBOUNCE_SECONDS):
+                    return
+                with self._lock:
+                    if self._shutdown or cancel_evt.is_set() or gen != self._generation:
+                        return
+                results = self._resolve_dns_sync(hostname)
+                should_refresh = False
+                with self._lock:
+                    if not self._shutdown and gen == self._generation:
+                        if len(self._dns_cache) >= _DNS_CACHE_MAX:
+                            oldest = min(self._dns_cache, key=lambda k: self._dns_cache[k][0])
+                            self._dns_cache.pop(oldest, None)
+                        self._dns_cache[hostname] = (time.monotonic(), results)
+                        if self._dns_inflight == (hostname, dns_gen):
+                            self._dns_inflight = None
+                            should_refresh = True
+                if should_refresh:
+                    self._emit_refresh()
+
+            threading.Thread(target=_do_dns, daemon=True).start()
+
+        return [
+            ProviderResult(
+                title=f"Resolving {hostname}...",
+                description="Performing DNS lookup",
+                icon_path=ICON_IP_INFO,
+                provider=self.name,
+                is_loading=True,
+            )
+        ]
+
     def _mac_results(self, arg: str) -> list[ProviderResult]:
-        adapters = _parse_ipconfig()
+        adapters = self._get_cached_ipconfig()
+        if adapters is None:
+            return [
+                ProviderResult(
+                    title="Loading network adapters...",
+                    description="Reading MAC addresses",
+                    icon_path=ICON_IP_INFO,
+                    provider=self.name,
+                    is_loading=True,
+                )
+            ]
         mac_adapters = [a for a in adapters if a.get("mac")]
 
         if not mac_adapters:

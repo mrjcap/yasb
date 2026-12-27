@@ -14,6 +14,7 @@ logger = logging.getLogger("server_monitor")
 
 _DER_EXPLICIT_VERSION = 0xA0
 _DER_UTC_TIME = 0x17
+_DER_GENERALIZED_TIME = 0x18
 _EXPLICIT_SCHEME = re.compile(r"^[a-z][a-z\d+.-]*://", re.IGNORECASE)
 
 
@@ -65,8 +66,16 @@ def _cert_not_after(der: bytes) -> datetime:
     _, pos, _ = _read_tlv(der, pos)
     _, _, pos = _read_tlv(der, pos)
     tag, start, end = _read_tlv(der, pos)
-    fmt = "%y%m%d%H%M%SZ" if tag == _DER_UTC_TIME else "%Y%m%d%H%M%SZ"
-    return datetime.strptime(der[start:end].decode("ascii"), fmt).replace(tzinfo=UTC)
+    raw = der[start:end].decode("ascii")
+    if tag == _DER_UTC_TIME:
+        if len(raw) != 13 or not raw.endswith("Z") or not raw[:12].isdigit():
+            raise ValueError(f"Invalid UTCTime value: {raw!r}")
+        # RFC 5280 Section 4.1.2.5.1: years >= 50 map to 19YY, < 50 map to 20YY
+        century = "19" if int(raw[:2]) >= 50 else "20"
+        return datetime.strptime(f"{century}{raw}", "%Y%m%d%H%M%SZ").replace(tzinfo=UTC)
+    if tag == _DER_GENERALIZED_TIME:
+        return datetime.strptime(raw, "%Y%m%d%H%M%SZ").replace(tzinfo=UTC)
+    raise ValueError(f"Unexpected X.509 time tag: 0x{tag:02x}")
 
 
 def check_server(name: str, server: str, ssl_verify: bool, ssl_check: bool, timeout: int) -> ServerStatus:
@@ -90,10 +99,10 @@ def check_server(name: str, server: str, ssl_verify: bool, ssl_check: bool, time
         start = perf_counter()
         try:
             with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-                code, final_url = response.getcode(), response.geturl()
+                code = response.getcode()
         except urllib.error.HTTPError as response:
             with response:
-                code, final_url = response.code, response.url
+                code = response.code
     except (OSError, ValueError, http.client.HTTPException) as exc:
         logger.warning("Server '%s' is unreachable: %s", url, exc)
         return result
@@ -105,16 +114,17 @@ def check_server(name: str, server: str, ssl_verify: bool, ssl_check: bool, time
     if code < 500:
         result["status"] = "Online"
         if ssl_check and target.scheme == "https":
-            result["ssl"] = _check_ssl_expiry(final_url, context, timeout)
+            result["ssl"] = _check_ssl_expiry(url, context, timeout)
     return result
 
 
 def _check_ssl_expiry(url: str, context: ssl.SSLContext, timeout: int) -> int | None:
     try:
         target = urlsplit(url)
-        if target.scheme != "https" or not target.hostname:
+        if target.scheme != "https" or not target.hostname or target.port == 0:
             return None
-        with socket.create_connection((target.hostname, target.port or 443), timeout=timeout) as sock:
+        port = 443 if target.port is None else target.port
+        with socket.create_connection((target.hostname, port), timeout=timeout) as sock:
             with context.wrap_socket(sock, server_hostname=target.hostname) as ssock:
                 der = ssock.getpeercert(binary_form=True)
         if der:

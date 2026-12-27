@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from typing import Any, cast
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtQml import QJSValue
 from PyQt6.QtQuick import QQuickItem
@@ -42,8 +43,22 @@ class WidgetHotkeys(QObject):
         self._bars: list[BarWindow] = []
         self._dispatcher = HotkeyDispatcher()
         self._listener: HotkeyListener | None = None
+        self._events = EventService()
+        self._registered = False
         self._hotkey.connect(self._run)
-        EventService().register_event("handle_widget_hotkey", self._hotkey)
+        self._register()
+        events, signal = self._events, self._hotkey
+        self.destroyed.connect(lambda *_: events.unregister_event("handle_widget_hotkey", signal))
+
+    def _register(self) -> None:
+        if not self._registered:
+            self._events.register_event("handle_widget_hotkey", self._hotkey)
+            self._registered = True
+
+    def _unregister(self) -> None:
+        if self._registered:
+            self._events.unregister_event("handle_widget_hotkey", self._hotkey)
+            self._registered = False
 
     def bindings(self, bars: list[BarWindow]) -> list[HotkeyBinding]:
         bindings: dict[tuple[int, int], HotkeyBinding] = {}
@@ -62,6 +77,7 @@ class WidgetHotkeys(QObject):
         self.stop()
         self._bars = bars
         if bindings := self.bindings(bars):
+            self._register()
             self._listener = HotkeyListener(bindings, self._dispatcher, {bar.target_screen.name() for bar in bars})
             self._listener.start()
 
@@ -70,11 +86,17 @@ class WidgetHotkeys(QObject):
             self._listener.stop()
             self._listener.wait(1000)
             self._listener = None
+        self._bars = []
+        self._unregister()
 
     def _run(self, keys: str, screen_name: str) -> None:
+        if sip.isdeleted(self):
+            return
         pressed = parse_hotkey(keys)
-        for bar in self._bars:
-            if bar.item is None or bar.target_screen.name() != screen_name:
+        for bar in list(self._bars):
+            if sip.isdeleted(bar) or bar.item is None or sip.isdeleted(bar.item):
+                continue
+            if bar.target_screen.name() != screen_name:
                 continue
             for hotkey in widget_hotkeys(bar.item):
                 if parse_hotkey(str(hotkey.property("keys"))) == pressed:

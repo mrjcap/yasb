@@ -1,10 +1,10 @@
 import ctypes
 import logging
 import winreg
-from typing import Literal
+from typing import Any, Literal
 
-from core.utils.win32.bindings.user32 import SendNotifyMessage
-from core.utils.win32.constants import HWND_BROADCAST, WM_SETTINGCHANGE
+from core.utils.win32.bindings.user32 import SendMessageTimeoutW
+from core.utils.win32.constants import HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE
 from core.utils.win32.registry_keys import PERSONALIZE_KEY
 
 ThemeMode = Literal["light", "dark"]
@@ -26,11 +26,20 @@ class ThemeService:
 
     @staticmethod
     def _broadcast_setting_change() -> bool:
-        """Broadcast WM_SETTINGCHANGE asynchronously to all top-level windows."""
+        """Broadcast WM_SETTINGCHANGE to all top-level windows with a hang-safe timeout."""
         try:
             area = ctypes.create_unicode_buffer("ImmersiveColorSet")
-            result = SendNotifyMessage(HWND_BROADCAST, WM_SETTINGCHANGE, 0, ctypes.addressof(area))
-            return bool(result)
+            result = ctypes.c_size_t()
+            sent = SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                0,
+                ctypes.addressof(area),
+                SMTO_ABORTIFHUNG,
+                1000,
+                ctypes.byref(result),
+            )
+            return bool(sent)
         except Exception as exc:
             logging.error("Failed to broadcast setting change: %s", exc)
             return False
@@ -40,9 +49,26 @@ class ThemeService:
         """Set Windows system theme mode."""
         value = 1 if mode == "light" else 0
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY, access=winreg.KEY_SET_VALUE) as key:
+            access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY, access=access) as key:
+                previous_apps: tuple[Any, int] | None = None
+                try:
+                    previous_apps = winreg.QueryValueEx(key, "AppsUseLightTheme")
+                except FileNotFoundError:
+                    previous_apps = None
+
                 winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, value)
-                winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, value)
+                try:
+                    winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, value)
+                except Exception:
+                    try:
+                        if previous_apps is not None:
+                            winreg.SetValueEx(key, "AppsUseLightTheme", 0, previous_apps[1], previous_apps[0])
+                        else:
+                            winreg.DeleteValue(key, "AppsUseLightTheme")
+                    except OSError as rollback_exc:
+                        logging.error("Failed to roll back AppsUseLightTheme: %s", rollback_exc)
+                    raise
 
             if not cls._broadcast_setting_change():
                 logging.warning("Theme set to %s but broadcast notification failed.", mode)

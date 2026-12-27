@@ -185,7 +185,7 @@ Item {
         objectName: "popup"
         title: qsTr("Power Plans")
         width: Math.min(powerPlan.settings.popupWidth, powerPlan.Screen.width - 32)
-        height: Math.min(popupContent.implicitHeight, powerPlan.Screen.desktopAvailableHeight - 40)
+        height: Math.min(popupContent.implicitHeight, Math.min(powerPlan.Screen.height, powerPlan.Screen.desktopAvailableHeight) - 40)
         anchor: powerPlan
         font: powerPlan.settings.popupFont
         theme: powerPlan.theme

@@ -2,10 +2,15 @@
 
 import atexit
 import logging
+import threading
+import weakref
+from collections.abc import Callable
 from ctypes import (
     POINTER,
     cast,
+    sizeof,
 )
+from ctypes.wintypes import HANDLE, HWND, LPCWSTR
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -21,6 +26,7 @@ from core.utils.win32.bindings.user32 import (
     DestroyWindow,
     GetCursorPos,
     IsWindow,
+    KillTimer,
     PostMessage,
     PostQuitMessage,
     RegisterWindowMessage,
@@ -28,6 +34,7 @@ from core.utils.win32.bindings.user32 import (
     SetProp,
     SetTimer,
     SetWindowPos,
+    user32,
 )
 from core.utils.win32.constants import (
     HWND_TOPMOST,
@@ -58,6 +65,13 @@ logger = logging.getLogger("systray_widget")
 
 WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated")
 
+user32.RemovePropW.argtypes = [HWND, LPCWSTR]
+user32.RemovePropW.restype = HANDLE
+
+
+def RemoveProp(hwnd: int, lpString: str) -> int | None:
+    return user32.RemovePropW(hwnd, lpString)
+
 
 class SystrayMonitor(QObject):
     """Main class to handle systray message interception and forwarding"""
@@ -70,38 +84,89 @@ class SystrayMonitor(QObject):
         super().__init__(parent)
         self.hwnd: int = 0
         self.real_tray_hwnd: int = 0
+        self.tray_monitor_window: NativeWindowEx | None = None
         self._is_destroyed: bool = False
+        self._lifecycle_lock = threading.Lock()
+        self._atexit_callback: Callable[[], None] | None = None
+
+        monitor_ref = weakref.ref(self)
+
+        def _cleanup_from_ref() -> None:
+            monitor = monitor_ref()
+            if monitor is not None:
+                monitor.destroy()
 
         try:
-            self.destroyed.connect(lambda: setattr(self, "_is_destroyed", True))
+            self.destroyed.connect(_cleanup_from_ref)
         except Exception:
             pass
-        atexit.register(self.destroy)
+        self._atexit_callback = _cleanup_from_ref
+        atexit.register(_cleanup_from_ref)
 
     def run(self):
+        with self._lifecycle_lock:
+            if self._is_destroyed:
+                return
         # Create native win32 window
-        self.tray_monitor_window = NativeWindowEx(self._window_proc, "Shell_TrayWnd")
-        self.hwnd = self.tray_monitor_window.hwnd
+        window = NativeWindowEx(self._window_proc, "Shell_TrayWnd")
+        hwnd = window.hwnd
+        if not hwnd:
+            window.unregister_class()
+            return
+        aborted = False
+        with self._lifecycle_lock:
+            if self._is_destroyed:
+                aborted = True
+            else:
+                self.tray_monitor_window = window
+                self.hwnd = hwnd
+        if aborted:
+            window.hwnd = 0
+            DestroyWindow(hwnd)
+            window.unregister_class()
+            return
 
-        # Set the window as the foreground window
-        SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        try:
+            # Set the window as the foreground window
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
-        # Set a timer to keep the window as a foreground window to keep receiving messages
-        SetTimer(self.hwnd, 1, 100, None)
+            # Set a timer to keep the window as a foreground window to keep receiving messages
+            SetTimer(hwnd, 1, 100, None)
 
-        self.update_icons.emit()
-        self.tray_monitor_window.start_message_loop()
+            if self._is_destroyed:
+                return
+
+            self.update_icons.emit()
+
+            if self._is_destroyed:
+                return
+
+            window.start_message_loop()
+        finally:
+            with self._lifecycle_lock:
+                self.tray_monitor_window = None
+                self.hwnd = 0
+                window.hwnd = 0
+            if IsWindow(hwnd):
+                DestroyWindow(hwnd)
+            window.unregister_class()
 
     def __del__(self):
         """Ensure proper cleanup"""
-        self.destroy()
+        if hasattr(self, "_lifecycle_lock"):
+            self.destroy()
 
     def destroy(self):
         """Clean up window and unregister class"""
-        self._is_destroyed = True
-        if getattr(self, "tray_monitor_window", None):
+        with self._lifecycle_lock:
+            self._is_destroyed = True
+            window = self.tray_monitor_window
+            callback, self._atexit_callback = self._atexit_callback, None
+        if callback is not None:
+            atexit.unregister(callback)
+        if window is not None:
             try:
-                self.tray_monitor_window.destroy()
+                window.destroy()
             except Exception:
                 pass
 
@@ -118,9 +183,13 @@ class SystrayMonitor(QObject):
             DestroyWindow(hwnd)
             return 0
         elif uMsg == WM_DESTROY:
+            KillTimer(hwnd, 1)
+            RemoveProp(hwnd, "TaskbandHWND")
             PostQuitMessage(0)
             return 0
         if self._is_destroyed:
+            if uMsg == WM_COPYDATA:
+                return self.forward_message(hwnd, uMsg, wParam, lParam)
             return DefWindowProc(hwnd, uMsg, wParam, lParam)
         if uMsg == WM_TASKBARCREATED:
             self.set_taskbar_list_hwnd()
@@ -139,10 +208,14 @@ class SystrayMonitor(QObject):
 
     def handle_copy_data(self, hwnd: int, uMsg: int, wParam: int, lParam: int) -> int:
         """Handles the WM_COPYDATA message"""
+        if not lParam:
+            return 0
         copy_data = cast(lParam, POINTER(COPYDATASTRUCT)).contents
         if copy_data.cbData == 0:
             return 0
         if copy_data.dwData == 1:
+            if not copy_data.lpData or copy_data.cbData < sizeof(SHELLTRAYDATA):
+                return self.forward_message(hwnd, uMsg, wParam, lParam)
             tray_message = cast(copy_data.lpData, POINTER(SHELLTRAYDATA)).contents
             icon_data: NOTIFYICONDATA = tray_message.icon_data
             if tray_message.message_type in {NIM_ADD, NIM_MODIFY, NIM_SETVERSION}:
@@ -152,7 +225,7 @@ class SystrayMonitor(QObject):
                     try:
                         self.icon_modified.emit(validated_data)
                     except RuntimeError:
-                        return 0
+                        return self.forward_message(hwnd, uMsg, wParam, lParam)
             elif tray_message.message_type == NIM_DELETE:
                 if not self._is_destroyed:
                     try:
@@ -164,9 +237,11 @@ class SystrayMonitor(QObject):
                             )
                         )
                     except RuntimeError:
-                        return 0
+                        return self.forward_message(hwnd, uMsg, wParam, lParam)
             return self.forward_message(hwnd, uMsg, wParam, lParam)
-        elif copy_data.dwData == 3 and copy_data.lpData:
+        elif copy_data.dwData == 3:
+            if not copy_data.lpData or copy_data.cbData < sizeof(WINNOTIFYICONIDENTIFIER):
+                return 0
             icon_identifier = cast(copy_data.lpData, POINTER(WINNOTIFYICONIDENTIFIER)).contents
             cursor_pos = GetCursorPos()
             left = cursor_pos[0]

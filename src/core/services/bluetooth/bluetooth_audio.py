@@ -180,19 +180,27 @@ def set_audio_connection(
     cancel: threading.Event | None = None,
 ) -> str | None:
     """None = done; else error reason. Disconnect always oneshots."""
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
     current = audio_is_connected(device_name)
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
     if current is None:
         return "not_audio_device"
     if connect and current is True:
         return None
 
     controls = _ks_controls(address, device_name)
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
     if not controls:
         return "no_ks_controls"
 
     prop = KSPROPERTY_ONESHOT_RECONNECT if connect else KSPROPERTY_ONESHOT_DISCONNECT
     sent = False
     for ks in controls:
+        if cancel is not None and cancel.is_set():
+            return "cancelled"
         if _oneshot(ks, prop):
             sent = True
     if not sent:

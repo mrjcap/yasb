@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated")
 # ABN_POSCHANGED can be sent rapidly; debounce actual reclaim
 RECLAIM_DELAY_MS = 100
+# Async SendNotifyMessage(HWND_BROADCAST, TaskbarCreated) can arrive after a 0ms Qt tick
+SUPPRESS_GRACE_MS = 500
 
 EXCLUDED_WINDOW_CLASSES = {
     "Progman",
@@ -42,6 +44,7 @@ class AppBarManager:
     _installed: bool
     _reregister_pending: bool
     _reclaim_timer: QTimer
+    _unsuppress_timer: QTimer
     _suppressed: bool
 
     def __new__(cls):
@@ -55,6 +58,10 @@ class AppBarManager:
             instance._reclaim_timer.setSingleShot(True)
             instance._reclaim_timer.setInterval(RECLAIM_DELAY_MS)
             instance._reclaim_timer.timeout.connect(instance._reclaim)
+            instance._unsuppress_timer = QTimer()
+            instance._unsuppress_timer.setSingleShot(True)
+            instance._unsuppress_timer.setInterval(SUPPRESS_GRACE_MS)
+            instance._unsuppress_timer.timeout.connect(instance._finish_unsuppress)
             instance._suppressed = False
             cls._instance = instance
         return cls._instance
@@ -73,9 +80,13 @@ class AppBarManager:
 
     def suppress(self) -> None:
         """Ignore YASB's TaskbarCreated broadcast until unsuppress()."""
+        self._unsuppress_timer.stop()
         self._suppressed = True
 
     def unsuppress(self) -> None:
+        self._unsuppress_timer.start()
+
+    def _finish_unsuppress(self) -> None:
         self._suppressed = False
 
     def _taskbar_created(self, *_: int) -> None:
@@ -102,7 +113,9 @@ class AppBarManager:
         bars = [
             bar
             for bar in self._bars.values()
-            if (bar.config.reserve_space or bar.hide_on_fullscreen) and not bar.autohide_enabled
+            if (bar.config.reserve_space or bar.hide_on_fullscreen)
+            and not bar.autohide_enabled
+            and not bar.is_cli_hidden
         ]
         if not bars:
             return
@@ -111,6 +124,7 @@ class AppBarManager:
             try:
                 bar.remove_app_bar()
                 bar.update_app_bar()
+                self._intended_visible[bar.hwnd] = True
             except Exception as e:
                 logging.error("Failed to re-register bar %s: %s", bar.bar_id, e)
 

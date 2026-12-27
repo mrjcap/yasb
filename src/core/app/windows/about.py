@@ -118,7 +118,11 @@ class About(QObject):
             except Exception:
                 # check_for_updates logs why
                 failed = True
-            self._checked.emit(release, failed)
+            try:
+                self._checked.emit(release, failed)
+            except RuntimeError:
+                # YASB exited first
+                pass
 
         threading.Thread(target=check, daemon=True, name="AboutUpdateCheck").start()
 

@@ -55,6 +55,7 @@ PopupWindow {
     // The window peek shows, and the one it waits to show while the pointer settles on a preview
     property int peeking: 0
     property int peekPending: 0
+    property int peekRetryCount: 0
     property real reveal: 0
     property real blend: 1
     property string outgoingKey: ""
@@ -62,6 +63,38 @@ PopupWindow {
     property size reservedSize
     // Waiting for a frame without the cards before hiding
     property bool hiding: false
+    property bool _destroyed: false
+
+    Component.onDestruction: {
+        _destroyed = true
+        previewShow.stop()
+        previewHide.stop()
+        peekOn.stop()
+        peekOff.stop()
+        peekRetry.stop()
+        hideFallback.stop()
+        previewAnimation.stop()
+        switchAnimation.stop()
+        previewPending = null
+        peekPending = 0
+        hiding = false
+        if (peeking !== 0) {
+            peeking = 0
+            peekRetryCount = 0
+            backend?.peek(0, [previewWindow, barWindow])
+        }
+        previewWindow.hide()
+    }
+
+    onAllowedChanged: {
+        if (!allowed)
+            dismiss()
+    }
+
+    onPeekChanged: {
+        if (!peek)
+            stopPeek()
+    }
 
     function hoverButton(button: Item, entered: bool) {
         if (entered) {
@@ -73,29 +106,36 @@ PopupWindow {
             if (clicked === button)
                 clicked = null
         }
-        if (!allowed)
+        if (!allowed) {
+            previewShow.stop()
+            previewPending = null
+            if (previewWindow.visible && !previewWindow.hiding)
+                previewHide.restart()
             return
+        }
         if (entered && hoveredRunning && clicked !== button) {
             previewHide.stop()
             previewPending = button
             // Moving between buttons while previews show switches without the hover delay.
-            if (previewWindow.visible)
+            if (previewWindow.visible && !previewWindow.hiding && previewWindow.previewKey !== "")
                 showPreview()
             else
                 previewShow.restart()
         } else if (hovered === null || !hoveredRunning) {
             previewShow.stop()
-            if (previewWindow.visible)
+            if (previewWindow.visible && !previewWindow.hiding)
                 previewHide.restart()
         }
     }
 
     function showPreview() {
         const button = previewPending
-        if (!button || !pendingRunning || button !== hovered)
+        if (_destroyed || !allowed || !button || !pendingRunning || button !== hovered)
             return
         const start = button.mapToGlobal(0, 0)
         const screen = host.Screen
+        if (!screen)
+            return
         previewAnchor = Qt.rect(start.x, start.y, button.width, button.height)
         // This screen; desktopAvailableHeight would be the height of all screens together
         previewArea = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
@@ -127,6 +167,17 @@ PopupWindow {
         previewShow.stop()
         previewHide.stop()
         previewPending = null
+        if (_destroyed) {
+            peekOn.stop()
+            peekOff.stop()
+            peekRetry.stop()
+            hideFallback.stop()
+            previewAnimation.stop()
+            switchAnimation.stop()
+            hiding = false
+            previewWindow.hide()
+            return
+        }
         stopPeek()
         previewAnimation.stop()
         previewWindow.reveal = 0
@@ -143,7 +194,7 @@ PopupWindow {
     }
 
     function finishHiding() {
-        if (!hiding)
+        if (_destroyed || !hiding)
             return
         hiding = false
         hideFallback.stop()
@@ -152,17 +203,21 @@ PopupWindow {
 
     // Peeks at a window once the pointer rests on its preview, and moves straight to another while peeking
     function peekCard(hwnd: int, entered: bool) {
-        if (!peek || !backend.peekAvailable)
-            return
         if (!entered) {
             if (hwnd === peekPending) {
                 peekOn.stop()
                 peekPending = 0
             }
-            if (hwnd === peeking)
+            if (hwnd === peeking && !hiding && !_destroyed)
                 peekOff.restart()
-        } else if (peeking !== 0) {
+            return
+        }
+        if (!peek || !backend.peekAvailable || hiding || !allowed)
+            return
+        if (peeking !== 0) {
             peekOff.stop()
+            peekRetry.stop()
+            peekRetryCount = 0
             setPeek(hwnd)
         } else {
             peekOff.stop()
@@ -172,16 +227,25 @@ PopupWindow {
     }
 
     function setPeek(hwnd: int) {
-        if (hwnd === peeking)
+        if (_destroyed || hwnd === peeking)
             return
         // The first window is the one DWM should keep above the app during Peek.
-        backend.peek(hwnd, [previewWindow, barWindow])
-        peeking = hwnd
+        const ok = backend.peek(hwnd, [previewWindow, barWindow])
+        if (ok) {
+            peeking = hwnd
+            peekRetry.stop()
+            peekRetryCount = 0
+        } else if (hwnd === 0 && peeking !== 0 && peekRetryCount < 5) {
+            // Keep peeking non-zero so subsequent stopPeek() calls and bounded retry can clear DWM Peek.
+            peekRetryCount += 1
+            peekRetry.restart()
+        }
     }
 
     function stopPeek() {
         peekOn.stop()
         peekOff.stop()
+        peekRetry.stop()
         peekPending = 0
         setPeek(0)
     }
@@ -213,9 +277,11 @@ PopupWindow {
 
         interval: 400
         onTriggered: {
-            if (previewWindow.visible)
-                previewWindow.setPeek(previewWindow.peekPending)
+            const target = previewWindow.peekPending
             previewWindow.peekPending = 0
+            if (target !== 0 && previewWindow.visible && !previewWindow.hiding && previewWindow.peek
+                    && previewWindow.allowed && previewWindow.windows.some(w => w.hwnd === target))
+                previewWindow.setPeek(target)
         }
     }
 
@@ -225,6 +291,16 @@ PopupWindow {
 
         interval: 60
         onTriggered: previewWindow.setPeek(0)
+    }
+
+    Timer {
+        id: peekRetry
+
+        interval: 100
+        onTriggered: {
+            if (previewWindow.peeking !== 0)
+                previewWindow.setPeek(0)
+        }
     }
 
     // Hides the window even when no frame comes, such as while the bar is hidden
@@ -243,6 +319,17 @@ PopupWindow {
         function onVisibleChanged() {
             if (!previewWindow.host.Window.window?.visible)
                 previewWindow.dismiss()
+        }
+    }
+
+    Connections {
+        target: previewWindow.backend
+
+        function onPeekInterrupted() {
+            peekOff.stop()
+            peekRetry.stop()
+            previewWindow.peekRetryCount = 0
+            previewWindow.peeking = 0
         }
     }
 
@@ -277,7 +364,7 @@ PopupWindow {
             return
         switchAnimation.stop()
         const animated = key !== "" && previewWindow.animation && previewWindow.animationDuration > 0
-        if (visible && animated) {
+        if (visible && !hiding && previewWindow.previewKey !== "" && animated) {
             previewWindow.stopPeek()
             fromSize = Qt.size(surface.width, surface.height)
             reservedSize = Qt.size(width, height)
@@ -310,6 +397,8 @@ PopupWindow {
     }
 
     function revealCards() {
+        if (_destroyed || previewWindow.previewKey === "" || !previewWindow.allowed)
+            return
         if (visible && previewAnimation.to === 1 && !hiding)
             return
         // A preview asked for again before the window hid keeps it
@@ -322,11 +411,17 @@ PopupWindow {
 
     // Hides the previews once their app has no windows left, unless one came back meanwhile
     function dismissIfEmpty() {
-        if (visible && windows.length === 0)
+        if (!_destroyed && visible && windows.length === 0)
             dismiss()
     }
 
     onWindowsChanged: {
+        if (peekPending !== 0 && !windows.some(w => w.hwnd === peekPending)) {
+            peekOn.stop()
+            peekPending = 0
+        }
+        if (peeking !== 0 && !windows.some(w => w.hwnd === peeking))
+            stopPeek()
         // Qt drops the call if the preview is destroyed first, as when the bar closes
         if (visible && windows.length === 0)
             Qt.callLater(previewWindow.dismissIfEmpty)
@@ -407,9 +502,11 @@ PopupWindow {
 
             onHoveredChanged: {
                 if (hovered) {
+                    if (previewWindow.hiding || previewWindow.previewKey === "" || !previewWindow.allowed)
+                        return
                     previewHide.stop()
                     previewWindow.revealCards()
-                } else {
+                } else if (previewWindow.visible && !previewWindow.hiding) {
                     previewHide.restart()
                 }
             }
@@ -537,6 +634,11 @@ PopupWindow {
                         }
                     }
 
+                    Component.onDestruction: {
+                        if (previewWindow)
+                            previewWindow.peekCard(card.hwnd, false)
+                    }
+
                     HoverHandler {
                         id: cardHover
 
@@ -549,10 +651,12 @@ PopupWindow {
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                         onTapped: (point, mouseButton) => {
                             if (mouseButton === Qt.MiddleButton || closeButton.hovered) {
-                                previewWindow.backend.close(card.hwnd)
+                                if (card.hwnd === previewWindow.peekPending || card.hwnd === previewWindow.peeking)
+                                    previewWindow.stopPeek()
+                                previewWindow.backend.close(card.hwnd, card.info?.pid ?? 0)
                             } else {
                                 previewWindow.dismiss()
-                                previewWindow.backend.focus(card.hwnd)
+                                previewWindow.backend.focus(card.hwnd, card.info?.pid ?? 0)
                             }
                         }
                     }

@@ -146,7 +146,10 @@ Item {
     Keys.onReturnPressed: togglePopup()
     Keys.onSpacePressed: togglePopup()
 
-    Component.onDestruction: popup.hide()
+    Component.onDestruction: {
+        autoLightTimer.stop()
+        popup.hide()
+    }
 
     DisplayBrightness {
         id: control
@@ -156,6 +159,8 @@ Item {
     }
 
     Timer {
+        id: autoLightTimer
+
         interval: 60000
         repeat: true
         triggeredOnStart: true

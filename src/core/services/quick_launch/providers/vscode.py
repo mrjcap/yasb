@@ -1,9 +1,11 @@
+import contextlib
 import json
 import logging
 import os
 import sqlite3
 import urllib.parse
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from core.services.quick_launch.base_provider import (
@@ -108,32 +110,43 @@ class VSCodeProvider(BaseProvider):
             state_storage_path = get_state_db_path()
         self._state_file_path = state_storage_path
 
-    def _get_recents(self) -> list[dict[str, Any]]:
+    def _get_recents(self, cancel_event: Event | None = None) -> list[dict[str, Any]]:
+        if cancel_event and cancel_event.is_set():
+            return []
         if not os.path.exists(self._state_file_path):
             return []
 
         try:
-            uri = f"file:{self._state_file_path}?mode=ro"
-            conn = sqlite3.connect(uri, uri=True)
-            cursor = conn.cursor()
-            cursor.execute("SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'")
-            row = cursor.fetchone()
-            conn.close()
+            uri = Path(os.path.abspath(self._state_file_path)).as_uri() + "?mode=ro"
+            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as conn:
+                if cancel_event is not None:
+                    conn.set_progress_handler(lambda: 1 if cancel_event.is_set() else 0, 100)
+                cursor = conn.cursor()
+                cursor.execute("SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'")
+                row = cursor.fetchone()
+
+            if cancel_event and cancel_event.is_set():
+                return []
 
             if row and row[0]:
                 data = json.loads(row[0])
                 if "entries" in data:
                     return data["entries"]
         except Exception as e:
-            logging.error("Failed to read VSCode recents: %s", e)
+            if not (cancel_event and cancel_event.is_set()):
+                logging.error("Failed to read VSCode recents: %s", e)
 
         return []
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         query = self.get_query_text(text).lower()
         cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
 
-        recents = self._get_recents()
+        recents = self._get_recents(cancel_event=cancel_event)
+        if cancel_event and cancel_event.is_set():
+            return []
         results: list[ProviderResult] = []
 
         scored_items: list[tuple[float, bool, str, str, Path, str]] = []

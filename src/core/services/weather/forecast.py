@@ -4,8 +4,9 @@ import time
 from datetime import date, datetime
 from typing import Any, ClassVar, cast
 
+from PyQt6 import sip
 from PyQt6.QtCore import QDateTime, QLocale, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
-from PyQt6.QtNetwork import QNetworkAccessManager
+from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply
 
 from core.services.weather import location as places
 from core.services.weather.api import (
@@ -115,6 +116,35 @@ def covers(data: dict[str, Any]) -> bool:
         series = data.get(part)
         if not isinstance(series, dict) or any(field not in series for field in names.values()):
             return False
+    return True
+
+
+def _abort_network_reply(reply: Any) -> None:
+    if reply is None:
+        return
+    if isinstance(reply, QObject) and sip.isdeleted(reply):
+        return
+    cast(QNetworkReply, reply).abort()
+
+
+def _is_valid_forecast(data: dict[str, Any]) -> bool:
+    """Whether an Open-Meteo payload has all required fields and valid non-empty time series."""
+    if not covers(data) or forecast_days(data) <= 0:
+        return False
+    current_time = cast(dict[str, Any], data["current"]).get("time")
+    hourly_time = cast(dict[str, Any], data["hourly"]).get("time")
+    daily_time = cast(dict[str, Any], data["daily"]).get("time")
+    if not isinstance(current_time, str) or not current_time:
+        return False
+    if not isinstance(hourly_time, list) or not all(isinstance(t, str) for t in cast(list[Any], hourly_time)):
+        return False
+    if not isinstance(daily_time, list) or not all(isinstance(d, str) for d in cast(list[Any], daily_time)):
+        return False
+    try:
+        for day in cast(list[str], daily_time):
+            date.fromisoformat(day)
+    except ValueError:
+        return False
     return True
 
 
@@ -261,18 +291,31 @@ class ForecastFeed(QObject):
         self.error = ""
         self._users = 0
         self._request = 0
+        self._reply: QNetworkReply | None = None
         self._network = QNetworkAccessManager(self)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.fetch)
         if self.location is None:
             return
-        cached, fetched_at, units = places.load_weather_cache(self.location_id)
-        if cached is not None and units == self.units and forecast_days(cached) >= self.days and covers(cached):
+        cached, fetched_at, units = places.load_weather_cache(self.location_id, units=self.units, min_days=self.days)
+        if (
+            cached is not None
+            and units == self.units
+            and forecast_days(cached) >= self.days
+            and _is_valid_forecast(cached)
+        ):
             self.data, self.fetched_at = cached, fetched_at
         # The first fetch waits for the bar, and for the cached forecast to be due
         age = int(time.time() * 1000) - self.fetched_at
         self._timer.start(max(0, min(self.interval - age, self.interval)))
+
+    def _abort_reply(self) -> None:
+        reply, self._reply = self._reply, None
+        _abort_network_reply(reply)
+
+    def _current_location(self) -> dict[str, Any] | None:
+        return self.location
 
     @classmethod
     def join(cls, key: FeedKey, user: QObject) -> ForecastFeed:
@@ -293,8 +336,9 @@ class ForecastFeed(QObject):
             return
         if type(self)._feeds.get(self.key) is self:
             del type(self)._feeds[self.key]
-        # An answer still on its way is dropped
+        # An answer still on its way is dropped and its network request aborted
         self._request += 1
+        self._abort_reply()
         self._timer.stop()
         self.deleteLater()
 
@@ -312,35 +356,46 @@ class ForecastFeed(QObject):
         location = places.load_location(location_id)
         moved = location is None or before is None or any(before[f] != location[f] for f in places.COORDINATES)
         for feed in list(cls._feeds.values()):
-            if feed.location_id != location_id:
+            if feed.location_id != location_id or feed._users <= 0 or sip.isdeleted(feed):
                 continue
             feed.location = location
             if moved:
-                # An answer for the old place is dropped
+                # An answer for the old place is dropped and aborted
                 feed._request += 1
+                feed._abort_reply()
                 feed._timer.stop()
                 feed.data, feed.fetched_at, feed.loading, feed.error = None, 0, False, ""
+                if location is not None:
+                    # fetch() sets loading=True and emits changed once (avoiding double-emit UI flicker)
+                    feed.fetch()
+                    continue
             feed.changed.emit()
-            if moved:
-                feed.fetch()
 
     @pyqtSlot()
     def fetch(self) -> None:
-        if self.location is None:
+        if self.location is None or self._users <= 0 or sip.isdeleted(self):
             return
         self._timer.stop()
         self._request += 1
+        self._abort_reply()
         request = self._request
         self.loading = True
         self.changed.emit()
-        url = forecast_url(self.location["latitude"], self.location["longitude"], self.units, self.days)
-        get_json(self._network, url, lambda data, error: self._receive(request, data, error))
+        # Re-check liveness after changed.emit(): a re-entrant slot may have evicted or moved this feed
+        location = self._current_location()
+        if location is None or self._users <= 0 or request != self._request or sip.isdeleted(self):
+            return
+        url = forecast_url(location["latitude"], location["longitude"], self.units, self.days)
+        reply = get_json(self._network, url, lambda data, error: self._receive(request, data, error))
+        if request == self._request and self.loading:
+            self._reply = reply
 
     def _receive(self, request: int, data: Any, error: str) -> None:
-        if request != self._request:
+        if request != self._request or self._users <= 0 or sip.isdeleted(self):
             return
+        self._reply = None
         forecast = cast(dict[str, Any], data) if isinstance(data, dict) else {}
-        if not error and not all(isinstance(forecast.get(part), dict) for part in ("current", "daily", "hourly")):
+        if not error and not _is_valid_forecast(forecast):
             error = "Open-Meteo sent an incomplete forecast."
         if error:
             # The last forecast stays until one comes
@@ -402,6 +457,7 @@ class WeatherForecast(QObject):
         self._searching = False
         self._search_error = ""
         self._search_request = 0
+        self._search_reply: QNetworkReply | None = None
         self._network: QNetworkAccessManager | None = None
 
         # Open-Meteo is searched once typing pauses
@@ -516,6 +572,15 @@ class WeatherForecast(QObject):
     def searchError(self) -> str:
         return self._search_error
 
+    def _flush_join(self) -> None:
+        if self._join_timer.isActive():
+            self._join_timer.stop()
+            self._join()
+
+    def _abort_search_reply(self) -> None:
+        reply, self._search_reply = self._search_reply, None
+        _abort_network_reply(reply)
+
     def _join(self) -> None:
         settings = self._settings
         key: FeedKey = (
@@ -529,6 +594,7 @@ class WeatherForecast(QObject):
         if self._feed is not None:
             self._feed.changed.disconnect(self._publish)
             self._feed.leave(self)
+            self._feed = None
         self._feed = ForecastFeed.join(key, self)
         self._feed.changed.connect(self._publish)
         self._publish()
@@ -556,6 +622,7 @@ class WeatherForecast(QObject):
 
     @pyqtSlot()
     def refresh(self) -> None:
+        self._flush_join()
         if self._feed is not None:
             self._feed.fetch()
 
@@ -564,19 +631,22 @@ class WeatherForecast(QObject):
     @pyqtSlot("QVariantMap")
     def setLocation(self, place: dict[str, Any]) -> None:
         if places.has_coordinates(place):
+            self._flush_join()
             ForecastFeed.move(self._settings["locationId"], place)
 
     # Forgets the place here and in every widget with this location id
     @pyqtSlot()
     def clearLocation(self) -> None:
+        self._flush_join()
         ForecastFeed.move(self._settings["locationId"], None)
 
     # Searches for places once typing pauses: a name, narrowed by a region after a comma as in "Paris, Texas"
     @pyqtSlot(str)
     def search(self, text: str) -> None:
         self._query = text.strip()
-        # Answers to what was typed before are dropped
+        # Answers to what was typed before are dropped and aborted
         self._search_request += 1
+        self._abort_search_reply()
         if len(self._query.partition(",")[0].strip()) < MIN_LETTERS:
             self._search_timer.stop()
             self._set_search([], False, "")
@@ -587,19 +657,23 @@ class WeatherForecast(QObject):
     def _send_search(self) -> None:
         if self._network is None:
             self._network = QNetworkAccessManager(self)
+        self._abort_search_reply()
         request = self._search_request
         name, _, region = self._query.partition(",")
         folded = fold(region.strip())
         language = QLocale.system().name().partition("_")[0].lower() or "en"
-        get_json(
+        reply = get_json(
             self._network,
             search_url(name.strip(), SEARCH_COUNT, language),
             lambda data, error: self._receive_search(request, folded, data, error),
         )
+        if request == self._search_request and self._searching:
+            self._search_reply = reply
 
     def _receive_search(self, request: int, region: str, data: Any, error: str) -> None:
         if request != self._search_request:
             return
+        self._search_reply = None
         results: Any = cast(dict[str, Any], data).get("results") if isinstance(data, dict) else None
         found: list[dict[str, Any]] = []
         for item in cast(list[Any], results) if isinstance(results, list) else []:

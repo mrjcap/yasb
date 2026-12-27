@@ -3,6 +3,7 @@
 import glob
 import logging
 import os
+import traceback
 import winreg
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -65,24 +66,37 @@ def _or_empty[T](read: Callable[[], list[T]], what: str) -> list[T]:
         return []
 
 
+def _read_all_apps_com() -> list[StartApp]:
+    apps: list[StartApp] = []
+    for item in create_dispatch("Shell.Application").NameSpace(APPS_FOLDER).Items():
+        app_id = str(item.Path or "")
+        store = "!" in app_id
+        apps.append(
+            StartApp(
+                id=app_id,
+                name=str(item.Name or ""),
+                target="" if store else str(item.ExtendedProperty("System.Link.TargetParsingPath") or ""),
+                arguments="" if store else str(item.ExtendedProperty("System.Link.Arguments") or ""),
+            )
+        )
+    return apps
+
+
 def _read_all_apps() -> list[StartApp]:
     initialized = CoInitialize()
+    error: BaseException | None = None
+    apps: list[StartApp] = []
     try:
-        apps: list[StartApp] = []
-        for item in create_dispatch("Shell.Application").NameSpace(APPS_FOLDER).Items():
-            app_id = str(item.Path or "")
-            store = "!" in app_id
-            apps.append(
-                StartApp(
-                    id=app_id,
-                    name=str(item.Name or ""),
-                    target="" if store else str(item.ExtendedProperty("System.Link.TargetParsingPath") or ""),
-                    arguments="" if store else str(item.ExtendedProperty("System.Link.Arguments") or ""),
-                )
-            )
+        apps = _read_all_apps_com()
+    except BaseException as exc:
+        # Release IDispatch proxies held in inner traceback frames before CoUninitialize().
+        traceback.clear_frames(exc.__traceback__)
+        error = exc
     finally:
         if initialized >= 0:
             CoUninitialize()
+    if error is not None:
+        raise error
     return sorted(apps, key=lambda app: app.name.casefold())
 
 

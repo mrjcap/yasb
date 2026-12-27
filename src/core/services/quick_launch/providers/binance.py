@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -12,7 +13,8 @@ from PyQt6.QtGui import QGuiApplication
 from core.services.quick_launch.base_provider import BaseProvider, ProviderResult
 from core.services.quick_launch.providers.resources.icons import ICON_BINANCE
 
-_CACHE_MAX_AGE = 30  # seconds
+_CACHE_MAX_AGE = 30.0  # seconds
+_ERROR_RETRY_AGE = 5.0  # seconds
 
 
 class BinanceProvider(BaseProvider):
@@ -25,15 +27,28 @@ class BinanceProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._shutdown = False
         self._pairs: list[str] = [p.upper() for p in self.config.get("pairs", ["BTC/USDT"])]
         self._round: int = self.config.get("round", 2)
         self._prices: dict[str, float] = {}
-        self._cache_timestamp: float = 0
+        self._cache_timestamp: float | None = None
+        self._error_timestamp: float | None = None
         self._fetch_attempted: bool = False
         self._is_fetching: bool = False
         self._error_msg: str | None = None
         self._open_url: bool = self.config.get("open_url", False)
         self._domain: str = self.config.get("domain", "api-gcp.binance.com")
+        self._connect_about_to_quit()
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._error_timestamp = None
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown = True
+        super().shutdown()
 
     def match(self, text: str) -> bool:
         if self.prefix:
@@ -41,11 +56,15 @@ class BinanceProvider(BaseProvider):
         return True
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query = self.get_query_text(text).strip().upper()
 
-        prices = self._get_prices()
+        prices, is_fetching, error_msg = self._get_prices_snapshot()
         if prices is None:
-            if self._is_fetching:
+            if is_fetching:
                 return [
                     ProviderResult(
                         title="Loading crypto prices...",
@@ -57,8 +76,8 @@ class BinanceProvider(BaseProvider):
                 ]
             else:
                 desc = "Could not fetch prices from Binance"
-                if self._error_msg:
-                    desc = f"API Error: {self._error_msg}"
+                if error_msg:
+                    desc = f"API Error: {error_msg}"
                 return [
                     ProviderResult(
                         title="Crypto prices unavailable",
@@ -177,35 +196,74 @@ class BinanceProvider(BaseProvider):
         return quantity, symbol.upper()
 
     def _get_prices(self) -> dict[str, float] | None:
-        if self._prices and (time.time() - self._cache_timestamp) < _CACHE_MAX_AGE:
-            return self._prices
+        prices, _, _ = self._get_prices_snapshot()
+        return prices
 
-        if not self._is_fetching and (
-            not self._fetch_attempted or (time.time() - self._cache_timestamp) >= _CACHE_MAX_AGE
-        ):
-            self._fetch_attempted = True
-            self._is_fetching = True
+    def _get_prices_snapshot(self) -> tuple[dict[str, float] | None, bool, str | None]:
+        now = time.monotonic()
+        should_spawn = False
+        with self._lock:
+            if self._shutdown:
+                return (dict(self._prices) if self._prices else None), False, self._error_msg
 
-            def fetch_and_notify():
+            cache_fresh = (
+                bool(self._prices)
+                and self._cache_timestamp is not None
+                and (now - self._cache_timestamp) < _CACHE_MAX_AGE
+            )
+            if cache_fresh:
+                return dict(self._prices), False, None
+
+            error_cooling_down = self._error_timestamp is not None and (now - self._error_timestamp) < _ERROR_RETRY_AGE
+            if not self._is_fetching and not error_cooling_down:
+                self._fetch_attempted = True
+                self._is_fetching = True
+                should_spawn = True
+
+            prices_copy = dict(self._prices) if self._prices else None
+            is_fetching = self._is_fetching
+            error_msg = self._error_msg
+
+        if should_spawn:
+
+            def fetch_and_notify() -> None:
+                fresh: dict[str, float] | None = None
+                unexpected_err: str | None = None
                 try:
                     fresh = self._fetch_prices()
-                    if fresh:
-                        self._prices = fresh
+                except Exception as e:
+                    logging.warning("Binance fetch failed unexpectedly: %s", e)
+                    unexpected_err = str(e)
                 finally:
-                    self._cache_timestamp = time.time()
-                    self._is_fetching = False
+                    done_at = time.monotonic()
+                    with self._lock:
+                        if not self._shutdown:
+                            if fresh:
+                                self._prices = fresh
+                                self._cache_timestamp = done_at
+                                self._error_msg = None
+                                self._error_timestamp = None
+                            else:
+                                if unexpected_err is not None:
+                                    self._error_msg = unexpected_err
+                                self._error_timestamp = done_at
+                        self._is_fetching = False
+                        refresh_cb = None if self._shutdown else self.request_refresh
 
-                if self.request_refresh:
-                    try:
-                        self.request_refresh()
-                    except Exception as e:
-                        logging.warning("Failed to request refresh: %s", e)
-
-            import threading
+                    if refresh_cb:
+                        try:
+                            refresh_cb()
+                        except Exception as e:
+                            logging.warning("Failed to request refresh: %s", e)
 
             threading.Thread(target=fetch_and_notify, daemon=True).start()
 
-        return self._prices or None
+        return prices_copy, is_fetching, error_msg
+
+    def _set_error(self, msg: str | None) -> None:
+        with self._lock:
+            if not self._shutdown:
+                self._error_msg = msg
 
     def _fetch_prices(self) -> dict[str, float] | None:
         try:
@@ -220,41 +278,41 @@ class BinanceProvider(BaseProvider):
                 price = entry.get("price")
                 if symbol and price:
                     prices[symbol] = float(price)
-            self._error_msg = None
+            self._set_error(None)
             return prices if prices else None
 
         except urllib.error.HTTPError as e:
             if e.code == 429:
-                self._error_msg = "Rate limit reached. Please wait a moment."
+                self._set_error("Rate limit reached. Please wait a moment.")
             elif e.code == 403:
-                self._error_msg = "Access denied. Your IP might be blocked."
+                self._set_error("Access denied. Your IP might be blocked.")
             elif e.code == 418:
-                self._error_msg = "IP banned due to rate limit violations."
+                self._set_error("IP banned due to rate limit violations.")
             elif e.code == 404:
-                self._error_msg = "Not found. Please verify the domain in the configuration file."
+                self._set_error("Not found. Please verify the domain in the configuration file.")
             elif e.code >= 500:
-                self._error_msg = f"Binance server error ({e.code})."
+                self._set_error(f"Binance server error ({e.code}).")
             else:
                 try:
                     data = json.loads(e.read().decode())
                     msg = data.get("msg")
-                    self._error_msg = msg if msg else f"Request failed (Status {e.code})"
+                    self._set_error(msg if msg else f"Request failed (Status {e.code})")
                 except Exception:
-                    self._error_msg = f"HTTP Error {e.code}"
+                    self._set_error(f"HTTP Error {e.code}")
             return None
 
         except urllib.error.URLError as e:
             reason_str = str(e.reason).lower()
             if "getaddrinfo" in reason_str or "not known" in reason_str:
-                self._error_msg = (
+                self._set_error(
                     "DNS lookup failed. Check your connection and verify the domain in the configuration file."
                 )
             elif "timed out" in reason_str or "timeout" in reason_str:
-                self._error_msg = "Connection timed out. Try again later."
+                self._set_error("Connection timed out. Try again later.")
             elif "ssl" in reason_str or "handshake" in reason_str:
-                self._error_msg = "SSL error. Check your system clock or network."
+                self._set_error("SSL error. Check your system clock or network.")
             elif "refused" in reason_str:
-                self._error_msg = "Connection refused. Server might be down."
+                self._set_error("Connection refused. Server might be down.")
             else:
                 clean_reason = str(e.reason)
                 if clean_reason.startswith("[Errno"):
@@ -262,5 +320,18 @@ class BinanceProvider(BaseProvider):
                         clean_reason = clean_reason.split("]", 1)[1].strip().capitalize()
                     except IndexError, AttributeError:
                         pass
-                self._error_msg = f"Network Error: {clean_reason}"
+                self._set_error(f"Network Error: {clean_reason}")
+            return None
+
+        except TimeoutError:
+            self._set_error("Connection timed out. Try again later.")
+            return None
+
+        except json.JSONDecodeError:
+            self._set_error("Invalid response from Binance API.")
+            return None
+
+        except Exception as e:
+            logging.warning("Binance unexpected error: %s", e)
+            self._set_error(f"Unexpected error: {e}")
             return None

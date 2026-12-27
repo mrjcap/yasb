@@ -25,8 +25,8 @@ class Notifier(QObject):
         except Exception:
             logging.exception("Could not show the toast %r", title)
 
-    @pyqtSlot()
-    @pyqtSlot(str)
+    @pyqtSlot(result="bool")
+    @pyqtSlot(str, result="bool")
     def playSound(self, source: str = "") -> bool:
         """Plays a WAV file, given as a path or file URL, or YASB's notification sound when none is given."""
         url = QUrl(source)
@@ -43,4 +43,7 @@ class Notifier(QObject):
 
     @pyqtSlot()
     def stopSound(self) -> None:
-        winsound.PlaySound(None, 0)
+        try:
+            winsound.PlaySound(None, 0)
+        except RuntimeError:
+            logging.warning("Could not stop the sound")

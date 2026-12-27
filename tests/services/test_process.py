@@ -141,7 +141,7 @@ def test_a_finished_run_deletes_its_signals_on_the_gui_thread(make: Callable[...
         process.run()
         until(lambda: finished)
         wait(50)
-        assert not [obj for obj in gc.get_objects() if isinstance(obj, process_module._RunSignals)]
+        assert not [obj for obj in gc.get_objects() if type(obj) is process_module._RunSignals]
     finally:
         gc.enable()
 

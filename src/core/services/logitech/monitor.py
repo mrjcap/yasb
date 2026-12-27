@@ -107,9 +107,10 @@ class LogitechMonitor(QObject):
     def refresh(self) -> None:
         if self._loading:
             return
+        if self._manager.refresh() is False:
+            return
         self._since.start()
         self._set_loading(True)
-        self._manager.refresh()
 
     def _on_refresh_finished(self) -> None:
         # Also sent for another instance's refresh

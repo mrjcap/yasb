@@ -1,5 +1,7 @@
 import logging
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,6 +12,9 @@ from core.services.quick_launch.providers.resources.icons import ICON_PORT
 from core.utils.icons.service import ProcessIcon
 from core.utils.process import terminate_process
 from core.utils.win32.bindings.kernel32 import snapshot_processes
+
+_NETSTAT_TIMEOUT = 5.0
+_SNAPSHOT_TTL = 2.0
 
 
 @dataclass(frozen=True)
@@ -44,29 +49,28 @@ def _parse_host_port(endpoint: str) -> tuple[str, int | None]:
     return endpoint, None
 
 
-def _read_netstat() -> list[_NetstatEntry]:
-    """Parse `netstat -ano` output."""
+def _read_netstat(timeout: float = _NETSTAT_TIMEOUT) -> list[_NetstatEntry]:
+    """Parse `netstat -ano` output with a bounded timeout."""
 
     try:
-        out = subprocess.check_output(
+        proc = subprocess.run(
             ["netstat", "-ano"],
+            capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=timeout,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-    except Exception:
-        # Fallback to default encoding
-        try:
-            out = subprocess.check_output(
-                ["netstat", "-ano"],
-                text=True,
-                errors="replace",
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-        except Exception as e:
-            logging.warning("Port Viewer: netstat failed: %s", e)
+        if proc.returncode != 0 and not proc.stdout:
             return []
+        out = proc.stdout
+    except subprocess.TimeoutExpired:
+        logging.warning("Port Viewer: netstat timed out after %.1fs", timeout)
+        return []
+    except Exception as e:
+        logging.warning("Port Viewer: netstat failed: %s", e)
+        return []
 
     entries: list[_NetstatEntry] = []
     for raw in out.splitlines():
@@ -129,8 +133,24 @@ class PortViewerProvider(BaseProvider):
         super().__init__(config)
         self._tcp_listening_only: bool = bool(self.config.get("tcp_listening_only", True))
         self._include_established: bool = bool(self.config.get("include_established", False))
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._cached_pids: dict[int, str] | None = None
+        self._cached_entries: list[_NetstatEntry] | None = None
+        self._cache_time: float = 0.0
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._cached_pids = None
+            self._cached_entries = None
+            self._cache_time = 0.0
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query_raw = self.get_query_text(text)
         query = query_raw.strip()
         if not query:
@@ -184,13 +204,48 @@ class PortViewerProvider(BaseProvider):
         if tokens_lower:
             name_filter = " ".join(tokens_lower).strip()
 
-        try:
-            pid_to_name = {process.pid: process.exe for process in snapshot_processes()}
-        except Exception as e:
-            logging.warning("Port Viewer: process enumeration failed: %s", e)
-            pid_to_name = {}
+        now = time.monotonic()
+        with self._lock:
+            gen = self._generation
+            if (
+                self._cached_entries is not None
+                and self._cached_pids is not None
+                and (now - self._cache_time) < _SNAPSHOT_TTL
+            ):
+                pid_to_name = dict(self._cached_pids)
+                entries: list[_NetstatEntry] | None = list(self._cached_entries)
+            else:
+                pid_to_name = {}
+                entries = None
 
-        entries = _read_netstat()
+        if entries is None:
+            if cancel_event and cancel_event.is_set():
+                return []
+            try:
+                pid_to_name = {process.pid: process.exe for process in snapshot_processes()}
+            except Exception as e:
+                logging.warning("Port Viewer: process enumeration failed: %s", e)
+                pid_to_name = {}
+
+            if cancel_event and cancel_event.is_set():
+                return []
+
+            entries = _read_netstat()
+            if cancel_event and cancel_event.is_set():
+                return []
+
+            if entries:
+                with self._lock:
+                    if gen != self._generation:
+                        return []
+                    self._cached_pids = dict(pid_to_name)
+                    self._cached_entries = list(entries)
+                    self._cache_time = time.monotonic()
+            else:
+                with self._lock:
+                    if gen != self._generation:
+                        return []
+
         if not entries:
             return [
                 ProviderResult(
@@ -204,6 +259,8 @@ class PortViewerProvider(BaseProvider):
         results: list[ProviderResult] = []
 
         for e in entries:
+            if cancel_event and cancel_event.is_set():
+                return []
             if proto != "all" and e.protocol != proto:
                 continue
 
@@ -324,6 +381,11 @@ class PortViewerProvider(BaseProvider):
                 ok = terminate_process(int(pid))
                 if ok:
                     logging.info("Port Viewer: terminated PID %s", pid)
+                    with self._lock:
+                        self._generation += 1
+                        self._cached_pids = None
+                        self._cached_entries = None
+                        self._cache_time = 0.0
                 else:
                     logging.warning("Port Viewer: failed to terminate PID %s", pid)
             except Exception as e:

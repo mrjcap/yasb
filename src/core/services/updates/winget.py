@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import threading
+import unicodedata
 from typing import Any
 
 from core.services.updates.terminal import open_terminal, quote
@@ -19,12 +20,20 @@ from core.utils.win32.constants import (
     EXTENDED_STARTUPINFO_PRESENT,
     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
     STARTF_USESTDHANDLES,
+    WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 )
 from core.utils.win32.structs import COORD, PROCESS_INFORMATION, STARTUPINFOEXW
 
 NAME = "Winget"
 CHECK_COMMAND = "winget upgrade --include-unknown --accept-source-agreements --disable-interactivity"
 TIMEOUT_S = 120
+# WinGet non-zero exit codes that represent "no upgradable packages found" rather than a tool failure
+_WINGET_OK_EXIT_CODES = frozenset({0, 0x8A150014, 0x8A15002B})
+
+if hasattr(kernel32, "GetExitCodeProcess") and getattr(kernel32.GetExitCodeProcess, "argtypes", None) is None:
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.wintypes.HANDLE, ctypes.POINTER(ctypes.wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
 
 # The VT escape sequences the pseudo-console writes
 _ESCAPES = re.compile(
@@ -59,20 +68,35 @@ def _capture(command: str, timeout_s: int = TIMEOUT_S, columns: int = 500) -> st
 
     size = ctypes.c_size_t()
     kernel32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+    if size.value == 0:
+        kernel32.ClosePseudoConsole(console)
+        kernel32.CloseHandle(out_read)
+        kernel32.CloseHandle(in_write)
+        return None
     attributes = (ctypes.c_byte * size.value)()
-    kernel32.InitializeProcThreadAttributeList(ctypes.byref(attributes), 1, 0, ctypes.byref(size))
-    kernel32.UpdateProcThreadAttribute(
+    if not kernel32.InitializeProcThreadAttributeList(ctypes.byref(attributes), 1, 0, ctypes.byref(size)):
+        kernel32.ClosePseudoConsole(console)
+        kernel32.CloseHandle(out_read)
+        kernel32.CloseHandle(in_write)
+        return None
+    if not kernel32.UpdateProcThreadAttribute(
         ctypes.byref(attributes), 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, ctypes.sizeof(handle), None, None
-    )
+    ):
+        kernel32.DeleteProcThreadAttributeList(ctypes.byref(attributes))
+        kernel32.ClosePseudoConsole(console)
+        kernel32.CloseHandle(out_read)
+        kernel32.CloseHandle(in_write)
+        return None
     startup = STARTUPINFOEXW(lpAttributeList=ctypes.addressof(attributes))
     startup.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
     # No standard handles of YASB's own, or winget writes to them instead of the pseudo-console when YASB's are
     # redirected
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES
 
+    command_buffer = ctypes.create_unicode_buffer(command)
     process = PROCESS_INFORMATION()
     if not kernel32.CreateProcessW(
-        None, command, None, None, False, EXTENDED_STARTUPINFO_PRESENT, None, None, ctypes.byref(startup),
+        None, command_buffer, None, None, False, EXTENDED_STARTUPINFO_PRESENT, None, None, ctypes.byref(startup),
         ctypes.byref(process),
     ):  # fmt: skip
         kernel32.ClosePseudoConsole(console)
@@ -90,16 +114,55 @@ def _capture(command: str, timeout_s: int = TIMEOUT_S, columns: int = 500) -> st
             chunks.append(buffer.raw[: count.value])
 
     reader = threading.Thread(target=read, daemon=True)
-    reader.start()
-    kernel32.WaitForSingleObject(process.hProcess, timeout_s * 1000)
+    reader_started = False
+    process_done = False
+    timed_out = False
+    wait_failed = False
+    exit_code = ctypes.wintypes.DWORD(0)
+    exit_code_ok = True
+    reader_stuck = False
+    try:
+        reader.start()
+        reader_started = True
+        wait_result = kernel32.WaitForSingleObject(process.hProcess, timeout_s * 1000)
+        timed_out = wait_result == WAIT_TIMEOUT
+        wait_failed = wait_result != WAIT_OBJECT_0
+        if wait_failed:
+            kernel32.TerminateProcess(process.hProcess, 1)
+            kernel32.WaitForSingleObject(process.hProcess, 5000)
+        else:
+            get_exit_code = getattr(kernel32, "GetExitCodeProcess", None)
+            if get_exit_code is not None:
+                exit_code_ok = bool(get_exit_code(process.hProcess, ctypes.byref(exit_code)))
+        process_done = True
+    finally:
+        if not process_done:
+            kernel32.TerminateProcess(process.hProcess, 1)
+            kernel32.WaitForSingleObject(process.hProcess, 5000)
+        kernel32.CloseHandle(process.hProcess)
+        kernel32.CloseHandle(process.hThread)
+        kernel32.ClosePseudoConsole(console)
+        kernel32.CloseHandle(in_write)
+        if reader_started:
+            reader.join(timeout=5)
+            if reader.is_alive():
+                kernel32.CancelIoEx(out_read, None)
+                reader.join(timeout=5)
+            reader_stuck = reader.is_alive()
+        if not reader_stuck:
+            kernel32.CloseHandle(out_read)
+        kernel32.DeleteProcThreadAttributeList(ctypes.byref(attributes))
 
-    kernel32.CloseHandle(process.hProcess)
-    kernel32.CloseHandle(process.hThread)
-    kernel32.ClosePseudoConsole(console)
-    kernel32.CloseHandle(in_write)
-    reader.join(timeout=5)
-    kernel32.CloseHandle(out_read)
-    kernel32.DeleteProcThreadAttributeList(ctypes.byref(attributes))
+    if timed_out:
+        raise RuntimeError("winget timed out")
+    if wait_failed:
+        raise RuntimeError("Could not wait for winget.")
+    if not exit_code_ok:
+        raise RuntimeError("Could not read winget exit code.")
+    if exit_code.value not in _WINGET_OK_EXIT_CODES:
+        raise RuntimeError(f"winget failed (exit code 0x{exit_code.value:08X}).")
+    if reader_stuck:
+        raise RuntimeError("winget output stream did not close.")
 
     text = _ESCAPES.sub("", b"".join(chunks).decode("utf-8", errors="replace"))
     # A carriage return writes over the line from its start, as the progress spinner does
@@ -113,19 +176,42 @@ def _capture(command: str, timeout_s: int = TIMEOUT_S, columns: int = 500) -> st
     return "\n".join(lines)
 
 
-def _column_starts(header: str) -> list[int]:
-    """Where each word of the header starts; winget's column titles are single words in every language."""
-    return [index for index, char in enumerate(header) if char != " " and (index == 0 or header[index - 1] == " ")]
-
-
-def _wide_shift(line: str, id_start: int) -> int:
-    """How far a name with wide characters, such as CJK ones, pushes the rest of the line to the left."""
-    if id_start <= 0 or id_start >= len(line):
+def _char_width(char: str) -> int:
+    if unicodedata.combining(char):
         return 0
-    shift = 0
-    while id_start - shift - 1 >= 0 and shift <= id_start - 5 and line[id_start - shift - 1] != " ":
-        shift += 1
-    return shift
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def _display_width(text: str) -> int:
+    return sum(_char_width(char) for char in text)
+
+
+def _column_starts(header: str) -> list[int]:
+    """Where each word of the header starts, in terminal display columns."""
+    starts: list[int] = []
+    column = 0
+    prev_space = True
+    for char in header:
+        if char != " " and prev_space:
+            starts.append(column)
+        prev_space = char == " "
+        column += _char_width(char)
+    return starts
+
+
+def _slice_columns(line: str, starts: list[int]) -> list[str]:
+    """Slices a table row using terminal display-cell offsets so wide CJK names never shift later columns."""
+    cells: list[tuple[int, str]] = []
+    column = 0
+    for char in line:
+        cells.append((column, char))
+        column += _char_width(char)
+    values: list[str] = []
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else None
+        raw = "".join(char for pos, char in cells if pos >= start and (end is None or pos < end)).strip()
+        values.append(raw)
+    return values
 
 
 def parse_table(output: str) -> list[dict[str, str]]:
@@ -139,9 +225,16 @@ def parse_table(output: str) -> list[dict[str, str]]:
     if separator <= 0:
         return []
     header = lines[separator - 1]
+    sep_width = _display_width(lines[separator])
     # The pseudo-console can put the spinner before the header; the columns are at its end
-    if len(header) > len(lines[separator]) > 0:
-        header = header[len(header) - len(lines[separator]) :]
+    if _display_width(header) > sep_width > 0:
+        excess = _display_width(header) - sep_width
+        trimmed = 0
+        cut = 0
+        while cut < len(header) and trimmed < excess:
+            trimmed += _char_width(header[cut])
+            cut += 1
+        header = header[cut:]
     starts = _column_starts(header)
     if len(starts) < 4:
         return []
@@ -150,17 +243,13 @@ def parse_table(output: str) -> list[dict[str, str]]:
 
     packages: list[dict[str, str]] = []
     for line in lines[separator + 1 :]:
-        if not line.strip() or line.strip().startswith("-") or len(line) <= starts[1]:
+        if not line.strip() or line.strip().startswith("-") or _display_width(line) <= starts[1]:
             continue
-        shift = _wide_shift(line, starts[1])
+        columns = _slice_columns(line, starts)
         row: dict[str, str] = {}
         for index, field in enumerate(fields):
-            start = max(0, starts[index] - shift)
-            if index + 1 < len(fields):
-                value = line[start : starts[index + 1] - shift].strip()
-            else:
-                rest = line[start:].strip()
-                value = rest.split(" ")[0] if rest else ""
+            raw = columns[index]
+            value = (raw.split(" ")[0] if raw else "") if index + 1 == len(fields) else raw
             # winget ends a value it had to cut with an ellipsis
             row[field] = value.removesuffix("...")
         if row["name"] and row["id"] and " " not in row["id"] and any(c.isdigit() for c in row["availableVersion"]):
@@ -177,13 +266,20 @@ def check() -> dict[str, Any]:
     return {"updates": parse_table(output)}
 
 
+def _validate_package_id(package: str) -> str:
+    if not package or package.startswith("-") or any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in package):
+        raise ValueError(f"Invalid winget package id: {package!r}")
+    return package
+
+
 def install(ids: list[str]) -> subprocess.Popen[bytes]:
     """Upgrades these packages, by id, in a terminal of their own."""
     commands: list[str] = []
     for package in ids:
-        commands.append(f"Write-Host {quote('>> Upgrading ' + package)} -ForegroundColor Cyan")
+        valid_id = _validate_package_id(package)
+        commands.append(f"Write-Host {quote('>> Upgrading ' + valid_id)} -ForegroundColor Cyan")
         commands.append(
-            f"winget upgrade --id {quote(package)} --exact --accept-source-agreements --accept-package-agreements "
+            f"winget upgrade --id {quote(valid_id)} --exact --accept-source-agreements --accept-package-agreements "
             "--disable-interactivity"
         )
     return open_terminal("YASB: winget updates", commands)

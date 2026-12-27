@@ -17,7 +17,12 @@ TitleBarWindow {
     searchVisible: cloud.page === "backups"
     searchPlaceholder: qsTr("Search backups")
     searchMaximumLength: 20
-    onSearchTextChanged: searchDelay.restart()
+    onSearchTextChanged: {
+        if (window.signedIn)
+            searchDelay.restart()
+        else
+            searchDelay.stop()
+    }
     titleBarItems: [
         Account {
             visible: window.signedIn
@@ -31,6 +36,8 @@ TitleBarWindow {
     }
 
     Component.onCompleted: {
+        if (!screen)
+            return
         // desktopAvailable spans every screen, so it is cut to the screen the window opens on
         width = fit(Math.min(screen.width, screen.desktopAvailableWidth), 0.75, minimumWidth, 1200)
         height = fit(Math.min(screen.height, screen.desktopAvailableHeight), 0.8, minimumHeight, 800)
@@ -38,13 +45,21 @@ TitleBarWindow {
         y = screen.virtualY + (screen.height - height) / 2
     }
 
-    onClosing: cloud.shutdown()
+    onClosing: {
+        searchDelay.stop()
+        cloud.shutdown()
+    }
+
+    Component.onDestruction: searchDelay.stop()
 
     Timer {
         id: searchDelay
 
         interval: 300
-        onTriggered: window.cloud.search(window.searchText)
+        onTriggered: {
+            if (window.signedIn)
+                window.cloud.search(window.searchText)
+        }
     }
 
     RowLayout {

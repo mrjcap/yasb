@@ -140,9 +140,9 @@ class GlazewmClient(QObject):
         self._websocket.sendTextMessage("command focus --prev-active-workspace")
 
     def connect(self):
+        self._closed = False
         if self._websocket.state() != QAbstractSocket.SocketState.UnconnectedState:
             return
-        self._closed = False
         # Started first, so an open() that fails at once stops it again
         self._connect_timer.start()
         self._websocket.open(self._uri)
@@ -158,11 +158,15 @@ class GlazewmClient(QObject):
         self._websocket.abort()
 
     def _query(self) -> None:
+        if self._closed or not self.connected:
+            return
         for message in self.initial_messages:
             if message in QueryType:
                 self._websocket.sendTextMessage(message)
 
     def _on_connected(self) -> None:
+        if self._closed or not self.connected:
+            return
         logger.info("Connected to %s", self._uri.toString())
         for message in self.initial_messages:
             self._websocket.sendTextMessage(message)
@@ -174,6 +178,8 @@ class GlazewmClient(QObject):
         connected = state == QAbstractSocket.SocketState.ConnectedState
         if connected or state == QAbstractSocket.SocketState.UnconnectedState:
             self._connect_timer.stop()
+        if self._closed and connected:
+            return
         if not connected:
             self._query_timer.stop()
             self.monitors = None
@@ -196,6 +202,8 @@ class GlazewmClient(QObject):
         self._reconnect_timer.start()
 
     def _handle_message(self, message: str):
+        if self._closed or not self.connected:
+            return
         try:
             response = json.loads(message)
         except json.JSONDecodeError:

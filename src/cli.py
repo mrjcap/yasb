@@ -2,6 +2,7 @@ import os
 import sys
 lazy import datetime
 lazy import shutil
+lazy import ssl
 lazy import subprocess
 lazy import tempfile
 lazy import textwrap
@@ -13,6 +14,7 @@ lazy from typing import NoReturn
 lazy from urllib.error import URLError
 lazy from urllib.request import urlopen
 
+lazy import certifi
 lazy from PyQt6.QtGui import QGuiApplication
 
 from core.cli.parser import Argument, Command, Option, build, print_help
@@ -25,9 +27,9 @@ from settings import (
     SCRIPT_PATH,
     WEBSITE_DOCS_URL,
 )
-lazy from core.app.update.service import ROLLING_CHANNELS, ReleaseInfo, get_update_service
+lazy from core.app.update.service import INSTALLER_ASSET_NAME, ROLLING_CHANNELS, ReleaseInfo, get_update_service
 lazy from core.cli.addons import CLIAddonsHandler
-lazy from core.cli.pipe import CLI_SERVER_PIPE_NAME, LOG_SERVER_PIPE_NAME, read_message, write_message
+lazy from core.cli.pipe import CLI_SERVER_PIPE_NAME, LOG_SERVER_PIPE_NAME, read_messages, write_message
 lazy from core.cloud.cli import run as run_cloud
 lazy from core.qml_ini import write_qml_ini
 lazy from core.utils.process import is_process_running
@@ -165,18 +167,27 @@ YASBC = Command(
 
 def _stop_yasb() -> None:
     if is_process_running("yasb.exe"):
-        subprocess.run(["taskkill", "/f", "/im", "yasb.exe"], creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            subprocess.run(
+                ["taskkill", "/f", "/im", "yasb.exe"],
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                timeout=10,
+                check=False,
+            )
+        except subprocess.TimeoutExpired, OSError:
+            pass
 
 
-def _as_admin(action: Callable[[], object]) -> None:
+def _as_admin(action: Callable[[], object]) -> int:
     try:
         admin = IsUserAnAdmin()
     except BaseException:
         admin = False
     if admin:
-        action()
-    else:
-        print("Please run this command as an administrator.")
+        result = action()
+        return result if isinstance(result, int) else 0
+    print("Please run this command as an administrator.")
+    return 1
 
 
 class Format:
@@ -190,7 +201,7 @@ class Format:
 class CLIHandler:
     """Handles the command-line interface for the application."""
 
-    def send_command_to_application(self, command: str):
+    def send_command_to_application(self, command: str) -> bool:
         """
         Send a command to the running YASB application through the pipe.
 
@@ -204,6 +215,7 @@ class CLIHandler:
         Args:
             command: The command to send
         """
+        pipe_handle = INVALID_HANDLE_VALUE
         try:
             pipe_handle = CreateFile(
                 CLI_SERVER_PIPE_NAME,
@@ -216,41 +228,52 @@ class CLIHandler:
             )
             if pipe_handle == INVALID_HANDLE_VALUE:
                 print("Failed to connect to YASB. Pipe not found. It may not be running.")
-                return
+                return False
 
             # Send the command as bytes
             command_bytes = command.encode("utf-8")
             success = WriteFile(pipe_handle, command_bytes)
             if not success:
                 print(f"Failed to write command. Err: {GetLastError()}")
-                CloseHandle(pipe_handle)
-                return
+                return False
 
             success, response = ReadFile(pipe_handle, 64 * 1024)
             if not success or len(response) == 0:
                 print(f"Failed to read response. Err: {GetLastError()}")
-                CloseHandle(pipe_handle)
-                return
+                return False
 
             response_text = response.decode("utf-8").strip()
             if response_text != "ACK":
                 print(f"Received unexpected response: {response_text}")
+                return False
 
-            CloseHandle(pipe_handle)
+            return True
         except Exception as e:
             print(f"Error: {e}")
+            return False
+        finally:
+            if pipe_handle is not None and pipe_handle != INVALID_HANDLE_VALUE:
+                CloseHandle(pipe_handle)
 
-    def enable_startup(self):
+    def enable_startup(self) -> int:
         if is_autostart_enabled(APP_NAME):
             print(f"{APP_NAME} is already set to start on boot.")
-        elif enable_autostart(APP_NAME, f"{AUTOSTART_FILE}"):
+            return 0
+        if enable_autostart(APP_NAME, f"{AUTOSTART_FILE}"):
             print(f"{APP_NAME} added to startup.")
+            return 0
+        print(f"Failed to add {APP_NAME} to startup.")
+        return 1
 
-    def disable_startup(self):
+    def disable_startup(self) -> int:
         if not is_autostart_enabled(APP_NAME):
             print(f"Startup entry for {APP_NAME} not found.")
-        elif disable_autostart(APP_NAME):
+            return 0
+        if disable_autostart(APP_NAME):
             print(f"{APP_NAME} removed from startup.")
+            return 0
+        print(f"Failed to remove {APP_NAME} from startup.")
+        return 1
 
     def parse_arguments(self):
         parser = build(YASBC)
@@ -267,7 +290,7 @@ class CLIHandler:
                     # Community
                     * Join the Discord https://discord.gg/qkeunvBFgX - Chat, ask questions, share your desktops and more...
                     * GitHub discussions https://github.com/amnweb/yasb/discussions - Ask questions, share your ideas and more...
-                    * Offical Website https://yasb.dev
+                    * Official Website https://yasb.dev
                     
                     # Documentation
                     * Read the docs {WEBSITE_DOCS_URL} - how to configure and use YASB
@@ -277,15 +300,18 @@ class CLIHandler:
                     * Thank you for using YASB!
                 """)
                 )
-            subprocess.Popen(["yasb.exe"])
+            try:
+                subprocess.Popen(["yasb.exe"])
+            except OSError as e:
+                print(f"Failed to start YASB: {e}")
+                sys.exit(1)
             sys.exit(0)
 
         elif args.command == "stop":
             if args.force:
                 _stop_yasb()
-            else:
-                self.send_command_to_application("stop")
-            sys.exit(0)
+                sys.exit(0)
+            sys.exit(0 if self.send_command_to_application("stop") else 1)
         elif args.command == "cloud":
             sys.exit(run_cloud(passthrough))
         elif args.command == "help":
@@ -309,15 +335,13 @@ class CLIHandler:
             if is_process_running("yasb.exe"):
                 if not args.silent:
                     print("Reload YASB...")
-                self.send_command_to_application("reload")
-            else:
-                print("YASB is not running. Reload aborted.")
-            sys.exit(0)
+                sys.exit(0 if self.send_command_to_application("reload") else 1)
+            print("YASB is not running. Reload aborted.")
+            sys.exit(1)
 
         elif args.command in ("show-bar", "hide-bar", "toggle-bar"):
             screen_arg = f" --screen {args.screen}" if args.screen else ""
-            self.send_command_to_application(f"{args.command}{screen_arg}")
-            sys.exit(0)
+            sys.exit(0 if self.send_command_to_application(f"{args.command}{screen_arg}") else 1)
 
         elif args.command == "set-channel":
             CLIChannelHandler().switch_channel(args.target_channel)
@@ -328,25 +352,19 @@ class CLIHandler:
 
         elif args.command == "enable-autostart":
             if args.task:
-                _as_admin(CLITaskHandler().create_task)
-            else:
-                self.enable_startup()
-            sys.exit(0)
+                sys.exit(_as_admin(CLITaskHandler().create_task))
+            sys.exit(self.enable_startup())
 
         elif args.command == "disable-autostart":
             if args.task:
-                _as_admin(CLITaskHandler().delete_task)
-            else:
-                self.disable_startup()
-            sys.exit(0)
+                sys.exit(_as_admin(CLITaskHandler().delete_task))
+            sys.exit(self.disable_startup())
 
         elif args.command == "enable-crash-dumps":
-            _as_admin(CLICrashDumpHandler().enable)
-            sys.exit(0)
+            sys.exit(_as_admin(CLICrashDumpHandler().enable))
 
         elif args.command == "disable-crash-dumps":
-            _as_admin(CLICrashDumpHandler().disable)
-            sys.exit(0)
+            sys.exit(_as_admin(CLICrashDumpHandler().disable))
 
         elif args.command == "log":
             print("Starting YASB log client. Press Ctrl+C to exit.")
@@ -368,19 +386,30 @@ class CLIHandler:
                         time.sleep(0.1)
 
                     # Start reading the log stream
-                    while True:
-                        if not write_message(handle, {"type": "PING"}):
-                            print(f"Failed to write PING. Err: {GetLastError()}")
-                            break
-                        for _ in range(2):
-                            msg = read_message(handle)
-                            if msg is None:
-                                print(f"Failed to read message. Err: {GetLastError()}")
+                    try:
+                        while True:
+                            if not write_message(handle, {"type": "PING"}):
+                                print(f"Failed to write PING. Err: {GetLastError()}")
                                 break
-                            if msg.get("type") == "PONG":
+                            disconnected = False
+                            for _ in range(2):
+                                msgs = read_messages(handle)
+                                if msgs is None:
+                                    print(f"Failed to read message. Err: {GetLastError()}")
+                                    disconnected = True
+                                    break
+                                got_pong = False
+                                for msg in msgs:
+                                    if msg.get("type") == "PONG":
+                                        got_pong = True
+                                    elif msg.get("type") == "DATA":
+                                        print(msg.get("data"))
+                                if got_pong:
+                                    break
+                            if disconnected:
                                 break
-                            elif msg.get("type") == "DATA":
-                                print(msg.get("data"))
+                    finally:
+                        CloseHandle(handle)
             except KeyboardInterrupt:
                 print("\nExiting YASB log client.")
 
@@ -408,6 +437,7 @@ class CLIHandler:
                 app.quit()
             except Exception as e:
                 print(f"Error retrieving monitor information: {e}")
+                sys.exit(1)
 
         elif args.command == "reset":
             confirm = (
@@ -426,6 +456,7 @@ class CLIHandler:
             config_path = Path(DEFAULT_CONFIG_DIRECTORY)
             _stop_yasb()
 
+            had_error = False
             # Delete config.yaml if it exists, so YASB opens the setup on its next start
             fpath = config_path / "config.yaml"
             if fpath.exists():
@@ -434,6 +465,7 @@ class CLIHandler:
                     print(f"Deleted {fpath}")
                 except Exception as e:
                     print(f"Failed to delete {fpath}: {e}")
+                    had_error = True
 
             # Clear all files in app_data_folder if it exists
 
@@ -449,7 +481,11 @@ class CLIHandler:
                             print(f"Deleted folder {child}")
                     except Exception as e:
                         print(f"Failed to delete {child}: {e}")
+                        had_error = True
 
+            if had_error:
+                print("Reset completed with errors.")
+                sys.exit(1)
             print("Reset complete.")
             sys.exit(0)
 
@@ -458,6 +494,7 @@ class CLIHandler:
                 subprocess.Popen(["explorer", DEFAULT_CONFIG_DIRECTORY])
             except Exception as e:
                 print(f"Failed to open config directory: {e}")
+                sys.exit(1)
             sys.exit(0)
 
         elif args.command == "write-qml-ini":
@@ -515,7 +552,7 @@ class CLICrashDumpHandler:
         except OSError:
             return False
 
-    def enable(self):
+    def enable(self) -> int:
         # An empty LocalDumps key is itself a switch that makes Windows dump every
         # application, and creating our key creates it too. Remember whether it was
         # already there so disable() only removes one we made.
@@ -531,7 +568,7 @@ class CLICrashDumpHandler:
                     winreg.SetValueEx(key, self.OWNS_PARENT_VALUE, 0, winreg.REG_DWORD, 1)
         except OSError as e:
             print(f"Failed to enable crash dumps: {e}")
-            return
+            return 1
 
         try:
             os.makedirs(self.DUMP_FOLDER, exist_ok=True)
@@ -542,8 +579,9 @@ class CLICrashDumpHandler:
         print(f"Dumps will be saved to {self.DUMP_FOLDER}")
         print(f"The last {self.DUMP_COUNT} are kept. Attach the newest one when reporting a crash.")
         print("A dump is a snapshot of memory, so it can contain data from your config.")
+        return 0
 
-    def disable(self):
+    def disable(self) -> int:
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.KEY_PATH) as key:
                 created_parent = bool(winreg.QueryValueEx(key, self.OWNS_PARENT_VALUE)[0])
@@ -554,10 +592,10 @@ class CLICrashDumpHandler:
             winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, self.KEY_PATH)
         except FileNotFoundError:
             print("Crash dumps are not enabled.")
-            return
+            return 0
         except OSError as e:
             print(f"Failed to disable crash dumps: {e}")
-            return
+            return 1
 
         # Only tear down LocalDumps if we were the ones who created it, and only while
         # nothing else has moved in since.
@@ -571,12 +609,13 @@ class CLICrashDumpHandler:
                 pass
 
         print("Crash dumps disabled. Existing dump files were left in place.")
+        return 0
 
 
 class CLITaskHandler:
     """YASB as a scheduled task that starts at logon."""
 
-    def create_task(self):
+    def create_task(self) -> int:
         scheduler = create_dispatch("Schedule.Service")
         scheduler.Connect()
         root_folder = scheduler.GetFolder("\\")
@@ -614,18 +653,22 @@ class CLITaskHandler:
         try:
             root_folder.RegisterTaskDefinition("YASB Reborn", task_def, 6, None, None, 3, None)
             print("Task YASB Reborn created successfully.")
+            return 0
         except Exception as e:
             print(f"Failed to create task YASB Reborn. Error: {e}")
+            return 1
 
-    def delete_task(self):
+    def delete_task(self) -> int:
         scheduler = create_dispatch("Schedule.Service")
         scheduler.Connect()
         root_folder = scheduler.GetFolder("\\")
         try:
             root_folder.DeleteTask("YASB Reborn", 0)
             print("Task YASB Reborn deleted successfully.")
+            return 0
         except Exception:
             print("Failed to delete task YASB or task does not exist.")
+            return 1
 
 
 class CLIChannelHandler:
@@ -758,12 +801,27 @@ class CLIUpdateHandler:
 
     def install(self, release_info: ReleaseInfo) -> NoReturn:
         """Downloads the release's installer, stops YASB and runs the installer, which starts YASB again."""
+        if not INSTALLER_ASSET_NAME.fullmatch(release_info.asset_name):
+            raise ValueError(f"Invalid installer filename: {release_info.asset_name!r}")
         msi_path = os.path.join(tempfile.gettempdir(), release_info.asset_name)
         self.download_yasb(release_info.download_url, msi_path)
         _stop_yasb()
-        install_command = f'msiexec /i "{os.path.abspath(msi_path)}" /passive /norestart'
+        env = os.environ.copy()
+        env["YASB_MSI_PATH"] = os.path.abspath(msi_path)
+        env["YASB_EXE_PATH"] = EXE_PATH
+        env["YASB_PID"] = str(os.getpid())
+        script = (
+            "Wait-Process -Id $env:YASB_PID -Timeout 15 -ErrorAction SilentlyContinue; "
+            "try { Start-Process -FilePath msiexec.exe "
+            "-ArgumentList @('/i', ('\"' + $env:YASB_MSI_PATH + '\"'), '/passive', '/norestart') -Wait } "
+            "finally { Start-Process -FilePath $env:YASB_EXE_PATH }"
+        )
         print("Starting installer...")
-        subprocess.Popen(f'{install_command} && "{EXE_PATH}"', shell=True)
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+        )
         sys.exit(0)
 
     def download_yasb(self, msi_url: str, msi_path: str) -> None:
@@ -774,7 +832,8 @@ class CLIUpdateHandler:
             msi_path: Local file path
         """
         try:
-            with urlopen(msi_url) as response:
+            context = ssl.create_default_context(cafile=certifi.where())
+            with urlopen(msi_url, context=context, timeout=30) as response:
                 content_length = response.getheader("Content-Length")
                 if content_length is None:
                     print("Error: Missing Content-Length header.")
@@ -784,6 +843,10 @@ class CLIUpdateHandler:
                     total_length = int(content_length)
                 except ValueError:
                     print(f"Error: Invalid Content-Length value: {content_length}")
+                    sys.exit(1)
+
+                if total_length <= 0:
+                    print(f"Error: Invalid Content-Length value: {total_length}")
                     sys.exit(1)
 
                 downloaded = 0
@@ -805,16 +868,28 @@ class CLIUpdateHandler:
                 print("\r" + " " * (bar_length + 10) + "\rDownload completed.")
 
         except KeyboardInterrupt:
+            try:
+                Path(msi_path).unlink(missing_ok=True)
+            except OSError:
+                pass
             print("\nDownload interrupted by user.")
-            sys.exit(0)
+            sys.exit(1)
 
-        except URLError as e:
+        except (URLError, TimeoutError, OSError) as e:
+            try:
+                Path(msi_path).unlink(missing_ok=True)
+            except OSError:
+                pass
             print(f"Download failed: {e}")
             sys.exit(1)
 
         # Verify the downloaded file size
         downloaded_size = os.path.getsize(msi_path)
         if downloaded_size != total_length:
+            try:
+                Path(msi_path).unlink(missing_ok=True)
+            except OSError:
+                pass
             print("Error: Downloaded file size does not match expected size.")
             sys.exit(1)
 

@@ -15,8 +15,7 @@ def as_list(value: object) -> list[Any] | None:
 
 
 def add_index(dictionary: KomorebiNode, dictionary_index: int) -> KomorebiNode:
-    dictionary["index"] = dictionary_index
-    return dictionary
+    return {**dictionary, "index": dictionary_index}
 
 
 class KomorebiClient:
@@ -48,7 +47,8 @@ class KomorebiClient:
             return json.loads(output)
         except subprocess.TimeoutExpired:
             logging.error("Komorebi state query timed out in %s seconds", self._timeout_secs)
-        except json.JSONDecodeError, subprocess.CalledProcessError, FileNotFoundError:
+            return None
+        except json.JSONDecodeError, subprocess.CalledProcessError, OSError:
             return None
 
     def get_screens(self, state: KomorebiNode) -> list[KomorebiNode]:
@@ -63,6 +63,8 @@ class KomorebiClient:
         return [add_index(workspace, i) for i, workspace in enumerate(screen["workspaces"]["elements"])]
 
     def get_workspace_by_index(self, screen: KomorebiNode, workspace_index: int) -> KomorebiNode | None:
+        if isinstance(workspace_index, bool) or workspace_index < 0:
+            return None
         try:
             return self.get_workspaces(screen)[workspace_index]
         except IndexError:
@@ -71,11 +73,7 @@ class KomorebiClient:
     def get_focused_workspace(self, screen: KomorebiNode) -> KomorebiNode | None:
         try:
             focused_workspace_index = screen["workspaces"]["focused"]
-            focused_workspace = self.get_workspace_by_index(screen, focused_workspace_index)
-            if focused_workspace is None:
-                return None
-            focused_workspace["index"] = focused_workspace_index
-            return focused_workspace
+            return self.get_workspace_by_index(screen, focused_workspace_index)
         except KeyError, TypeError:
             return None
 
@@ -90,7 +88,7 @@ class KomorebiClient:
                     timeout=self._timeout_secs,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
-            except subprocess.SubprocessError, FileNotFoundError:
+            except subprocess.SubprocessError, OSError:
                 logging.exception("Failed to activate komorebi workspace")
         else:
             try:
@@ -100,7 +98,7 @@ class KomorebiClient:
                     stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
-            except subprocess.SubprocessError, FileNotFoundError:
+            except subprocess.SubprocessError, OSError:
                 logging.exception("Failed to activate komorebi workspace (spawn)")
 
     def wait_until_subscribed_to_pipe(self, pipe_name: str):
@@ -109,8 +107,8 @@ class KomorebiClient:
             proc = subprocess.run(
                 args, capture_output=True, timeout=self._timeout_secs, creationflags=subprocess.CREATE_NO_WINDOW
             )
-        except FileNotFoundError as e:
-            proc = subprocess.CompletedProcess(args, 1, b"", f"{self._komorebic_path}: {e.strerror}".encode())
+        except OSError as e:
+            proc = subprocess.CompletedProcess(args, 1, b"", f"{self._komorebic_path}: {e.strerror or e}".encode())
         except subprocess.TimeoutExpired:
             proc = subprocess.CompletedProcess(args, 1, b"", b"Komorebi subscription timed out.")
         return proc.stderr, proc

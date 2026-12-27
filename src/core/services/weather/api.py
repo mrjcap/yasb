@@ -147,7 +147,7 @@ def read_reply(reply: QNetworkReply) -> tuple[Any, str]:
     return None, "Could not connect to Open-Meteo."
 
 
-def get_json(network: QNetworkAccessManager, url: QUrl, done: Callable[[Any, str], None]) -> None:
+def get_json(network: QNetworkAccessManager, url: QUrl, done: Callable[[Any, str], None]) -> QNetworkReply | None:
     """Calls done(data, "") with what the URL returns, or done(None, error)."""
     request = QNetworkRequest(url)
     request.setRawHeader(b"User-Agent", f"YASB/{BUILD_VERSION}".encode())
@@ -155,7 +155,7 @@ def get_json(network: QNetworkAccessManager, url: QUrl, done: Callable[[Any, str
     reply = network.get(request)
     if reply is None:
         done(None, "Could not connect to Open-Meteo.")
-        return
+        return None
 
     def finished() -> None:
         reply.deleteLater()
@@ -166,3 +166,4 @@ def get_json(network: QNetworkAccessManager, url: QUrl, done: Callable[[Any, str
             pass
 
     reply.finished.connect(finished)
+    return reply

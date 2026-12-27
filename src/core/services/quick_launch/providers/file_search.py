@@ -11,7 +11,7 @@ import sysconfig
 import winreg
 from collections import deque
 from collections.abc import Callable
-from threading import Event
+from threading import Event, Lock
 from typing import Any
 
 from PyQt6.QtCore import QStandardPaths, QTimer
@@ -155,6 +155,10 @@ _BUNDLED_DLL = (
 )
 
 
+# Everything SDK DLL maintains process-global query/result buffers; serialize all calls across threads/instances.
+_EVERYTHING_DLL_LOCK = Lock()
+
+
 class _EverythingBackend:
     """Backend using voidtools Everything SDK DLL."""
 
@@ -168,7 +172,7 @@ class _EverythingBackend:
         self._exe_path: str | None = None
         self._ipc_error = False
 
-    def _load(self) -> bool:
+    def _load_locked(self) -> bool:
         if self._available is not None:
             return self._available
         if not os.path.isfile(_BUNDLED_DLL):
@@ -184,67 +188,89 @@ class _EverythingBackend:
             self._available = False
         return self._available
 
+    def _load(self) -> bool:
+        with _EVERYTHING_DLL_LOCK:
+            return self._load_locked()
+
     @property
     def available(self) -> bool:
         return self._load()
 
     def is_running(self) -> bool:
         """True when the Everything app answers; the bundled SDK DLL loads either way."""
-        if not self._load() or self._dll is None:
-            return False
-        running = self._dll.Everything_GetMajorVersion() != 0
-        self._ipc_error = not running
-        return running
+        with _EVERYTHING_DLL_LOCK:
+            if not self._load_locked() or self._dll is None:
+                return False
+            running = self._dll.Everything_GetMajorVersion() != 0
+            self._ipc_error = not running
+            return running
 
-    def search(self, query: str, max_results: int = 20) -> list[dict[str, Any]]:
-        if not self._load():
+    def search(self, query: str, max_results: int = 20, cancel_event: Event | None = None) -> list[dict[str, Any]]:
+        if cancel_event and cancel_event.is_set():
             return []
-        dll = self._dll
-        if dll is None:
-            return []
-        try:
-            dll.Everything_SetSearchW(query)
-            dll.Everything_SetMax(max_results)
-            dll.Everything_SetOffset(0)
-            dll.Everything_SetRequestFlags(
-                EVERYTHING_REQUEST_FILE_NAME
-                | EVERYTHING_REQUEST_PATH
-                | EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME
-                | EVERYTHING_REQUEST_SIZE
-            )
-            dll.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING)
-
-            if not dll.Everything_QueryW(True):
-                err = dll.Everything_GetLastError()
-                if err == EVERYTHING_ERROR_IPC:
-                    self._ipc_error = True
+        with _EVERYTHING_DLL_LOCK:
+            if cancel_event and cancel_event.is_set():
                 return []
-
-            num = min(dll.Everything_GetNumResults(), max_results)
-            results: list[dict[str, Any]] = []
-            buf = self._buf
-            size_val = self._size_val
-            for i in range(num):
-                dll.Everything_GetResultFullPathNameW(i, buf, 520)
-                full_path = buf.value
-                is_folder = dll.Everything_IsFolderResult(i)
-                file_size = 0
-                if not is_folder and dll.Everything_GetResultSize(i, ctypes.byref(size_val)):
-                    file_size = size_val.value
-                results.append(
-                    {
-                        "path": full_path,
-                        "name": os.path.basename(full_path),
-                        "is_folder": is_folder,
-                        "size": file_size,
-                    }
+            if not self._load_locked():
+                return []
+            dll = self._dll
+            if dll is None:
+                return []
+            queried = False
+            try:
+                dll.Everything_SetSearchW(query)
+                dll.Everything_SetMax(max_results)
+                dll.Everything_SetOffset(0)
+                dll.Everything_SetRequestFlags(
+                    EVERYTHING_REQUEST_FILE_NAME
+                    | EVERYTHING_REQUEST_PATH
+                    | EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME
+                    | EVERYTHING_REQUEST_SIZE
                 )
-            dll.Everything_Reset()
-            self._ipc_error = False
-            return results
-        except Exception as e:
-            logging.warning("Everything search error: %s", e)
-            return []
+                dll.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING)
+
+                queried = True
+                if not dll.Everything_QueryW(True):
+                    err = dll.Everything_GetLastError()
+                    if err == EVERYTHING_ERROR_IPC:
+                        self._ipc_error = True
+                    return []
+
+                if cancel_event and cancel_event.is_set():
+                    return []
+
+                num = min(dll.Everything_GetNumResults(), max_results)
+                results: list[dict[str, Any]] = []
+                buf = self._buf
+                size_val = self._size_val
+                for i in range(num):
+                    if cancel_event and cancel_event.is_set():
+                        return []
+                    dll.Everything_GetResultFullPathNameW(i, buf, 520)
+                    full_path = buf.value
+                    is_folder = dll.Everything_IsFolderResult(i)
+                    file_size = 0
+                    if not is_folder and dll.Everything_GetResultSize(i, ctypes.byref(size_val)):
+                        file_size = size_val.value
+                    results.append(
+                        {
+                            "path": full_path,
+                            "name": os.path.basename(full_path),
+                            "is_folder": is_folder,
+                            "size": file_size,
+                        }
+                    )
+                self._ipc_error = False
+                return results
+            except Exception as e:
+                logging.warning("Everything search error: %s", e)
+                return []
+            finally:
+                if queried:
+                    try:
+                        dll.Everything_Reset()
+                    except Exception:
+                        pass
 
     def find_exe(self) -> str | None:
         """Locate the Everything executable from registry or common paths."""
@@ -293,7 +319,8 @@ class _EverythingBackend:
 
     @property
     def has_ipc_error(self) -> bool:
-        return self._ipc_error
+        with _EVERYTHING_DLL_LOCK:
+            return self._ipc_error
 
     def launch_everything(self) -> bool:
         """Attempt to start the Everything process."""
@@ -302,7 +329,8 @@ class _EverythingBackend:
             return False
         try:
             shell_open(exe, parameters="-startup", show_cmd=SW_HIDE)
-            self._ipc_error = False
+            with _EVERYTHING_DLL_LOCK:
+                self._ipc_error = False
             return True
         except Exception as e:
             logging.warning("Failed to launch Everything: %s", e)
@@ -520,24 +548,35 @@ class _WindowsSearchBackend:
     def available(self) -> bool:
         if self._available is not None:
             return self._available
+        conn = None
         try:
             conn = create_dispatch("ADODB.Connection")
             conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
-            conn.Close()
             self._available = True
         except Exception:
             self._available = False
+        finally:
+            if conn is not None:
+                try:
+                    conn.Close()
+                except Exception:
+                    pass
         return self._available
 
-    def search(self, query: str, max_results: int = 20) -> list[dict[str, Any]]:
+    def search(self, query: str, max_results: int = 20, cancel_event: Event | None = None) -> list[dict[str, Any]]:
+        if cancel_event and cancel_event.is_set():
+            return []
+        conn = None
+        rs = None
         try:
             conn = create_dispatch("ADODB.Connection")
             conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+            if cancel_event and cancel_event.is_set():
+                return []
             # Strip to safe filename characters only, ADODB doesn't support parameterized queries
             # Convert glob wildcards (* ?) to SQL LIKE equivalents (% _)
             safe_query = re.sub(r"[^\w\s.\-()*?]", "", query)
             if not safe_query:
-                conn.Close()
                 return []
             has_wildcard = "*" in safe_query or "?" in safe_query
             if has_wildcard:
@@ -554,6 +593,8 @@ class _WindowsSearchBackend:
             rs = conn.Execute(sql)
             results: list[dict[str, Any]] = []
             while not rs.EOF:
+                if cancel_event and cancel_event.is_set():
+                    return []
                 path = rs.Fields("System.ItemPathDisplay").Value
                 item_type = rs.Fields("System.ItemType").Value or ""
                 size_val = rs.Fields("System.Size").Value
@@ -567,12 +608,21 @@ class _WindowsSearchBackend:
                     }
                 )
                 rs.MoveNext()
-            rs.Close()
-            conn.Close()
             return results
         except Exception as e:
             logging.warning("Windows Search error: %s", e)
             return []
+        finally:
+            if rs is not None:
+                try:
+                    rs.Close()
+                except Exception:
+                    pass
+            if conn is not None:
+                try:
+                    conn.Close()
+                except Exception:
+                    pass
 
 
 def _format_size(size_bytes: int) -> str:
@@ -600,7 +650,31 @@ class FileSearchProvider(BaseProvider):
         self._everything = _EverythingBackend()
         self._windows_search = _WindowsSearchBackend()
         self._disk_search = _DiskSearchBackend()
-        self._active_backend = None
+        self._backend_lock = Lock()
+        self._active_backend: Any = None
+        self._ipc_poll_timer: QTimer | None = None
+        self._ipc_retries_left: int = 0
+        self._shutdown = False
+        self._connect_about_to_quit()
+
+    def _stop_ipc_poll_timer(self) -> None:
+        timer = self._ipc_poll_timer
+        self._ipc_poll_timer = None
+        if timer is not None:
+            try:
+                timer.stop()
+                timer.timeout.disconnect(self._check_everything_ipc)
+            except Exception:
+                pass
+            timer.deleteLater()
+
+    def on_deactivate(self) -> None:
+        self._stop_ipc_poll_timer()
+
+    def shutdown(self) -> None:
+        self._shutdown = True
+        self._stop_ipc_poll_timer()
+        super().shutdown()
 
     def _fallback_backend(self):
         if self._windows_search.available:
@@ -622,38 +696,46 @@ class FileSearchProvider(BaseProvider):
     def _get_backend(self):
         if self._backend_name == "auto":
             backend = self._everything if self._everything.is_running() else self._fallback_backend()
-            if backend is not self._active_backend:
-                self._active_backend = backend
-                reason = "" if backend is self._everything else " (Everything is not running)"
-                logging.info("File search: using %s backend%s", self._backend_label(backend), reason)
-            return backend
-        if self._active_backend is not None:
-            return self._active_backend
+            with self._backend_lock:
+                if backend is not self._active_backend:
+                    self._active_backend = backend
+                    reason = "" if backend is self._everything else " (Everything is not running)"
+                    logging.info("File search: using %s backend%s", self._backend_label(backend), reason)
+                return self._active_backend
+        with self._backend_lock:
+            if self._active_backend is not None:
+                return self._active_backend
+        selected: Any = None
         if self._backend_name == "everything":
             if self._everything.available:
-                self._active_backend = self._everything
+                selected = self._everything
             else:
                 logging.warning("Everything backend requested but not available")
         elif self._backend_name == "index":
             if self._windows_search.available:
-                self._active_backend = self._windows_search
+                selected = self._windows_search
             else:
                 logging.warning("Index backend requested but not available")
         elif self._backend_name == "disk":
             if self._disk_search.available:
-                self._active_backend = self._disk_search
+                selected = self._disk_search
                 logging.info("File search: using disk search backend")
             else:
                 logging.warning("Disk search backend not available")
-        return self._active_backend
+        with self._backend_lock:
+            if self._active_backend is None:
+                self._active_backend = selected
+            return self._active_backend
 
     def _search(self, backend: Any, query: str, cancel_event: Event | None) -> list[dict[str, Any]]:
-        if isinstance(backend, _DiskSearchBackend):
-            return backend.search(query, self.max_results, cancel_event=cancel_event)
-        return backend.search(query, self.max_results)
+        if cancel_event and cancel_event.is_set():
+            return []
+        return backend.search(query, self.max_results, cancel_event=cancel_event)
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
         query = self.get_query_text(text) if self.prefix and text.strip().startswith(self.prefix) else text.strip()
 
         if not query:
@@ -685,17 +767,23 @@ class FileSearchProvider(BaseProvider):
             ]
 
         raw = self._search(backend, query, cancel_event)
+        if cancel_event and cancel_event.is_set():
+            return []
         if not raw and isinstance(backend, _EverythingBackend) and backend.has_ipc_error:
             if self._backend_name != "auto":
                 return self._everything_not_running_results()
             # Everything quit after the check above; auto searches with the fallback instead.
             backend = self._get_backend()
             raw = self._search(backend, query, cancel_event) if backend else []
+            if cancel_event and cancel_event.is_set():
+                return []
 
         results: list[ProviderResult] = []
         show_path = self.config.get("show_path", True)
         home = os.path.expanduser("~")
         for item in raw:
+            if cancel_event and cancel_event.is_set():
+                return []
             path = item["path"]
             name = item["name"]
             is_folder = item["is_folder"]
@@ -746,7 +834,8 @@ class FileSearchProvider(BaseProvider):
         action = result.action_data.get("action", "")
         if action == "launch_everything":
             self._everything.launch_everything()
-            self._active_backend = None  # Reset backend selection
+            with self._backend_lock:
+                self._active_backend = None  # Reset backend selection
             self._wait_for_everything_ipc()
             return False  # Keep popup open
         if action == "install_everything":
@@ -843,6 +932,9 @@ class FileSearchProvider(BaseProvider):
 
     def _wait_for_everything_ipc(self, retries: int = 10, interval: int = 500):
         """Poll for Everything IPC availability after launch, then trigger a refresh."""
+        if self._shutdown:
+            return
+        self._stop_ipc_poll_timer()
         self._ipc_retries_left = retries
         self._ipc_poll_timer = QTimer()
         self._ipc_poll_timer.setSingleShot(True)
@@ -852,15 +944,21 @@ class FileSearchProvider(BaseProvider):
 
     def _check_everything_ipc(self):
         """Check if Everything IPC is ready, retry or trigger refresh."""
+        if self._shutdown:
+            self._stop_ipc_poll_timer()
+            return
         if self._everything.is_running():
-            self._active_backend = self._everything
+            with self._backend_lock:
+                self._active_backend = self._everything
+            self._stop_ipc_poll_timer()
             if self.request_refresh:
                 self.request_refresh()
             return
         self._ipc_retries_left -= 1
-        if self._ipc_retries_left > 0:
+        if self._ipc_retries_left > 0 and self._ipc_poll_timer is not None:
             self._ipc_poll_timer.start()
         else:
+            self._stop_ipc_poll_timer()
             logging.warning("Everything IPC not available after 10 retries")
 
     def _everything_not_running_results(self) -> list[ProviderResult]:

@@ -23,6 +23,8 @@ RPC_VERSION = 1
 # Events about the program scene, the outputs and the studio mode switch
 EVENTS = (1 << 2) | (1 << 6) | (1 << 10)
 RETRY_MS = 5000
+# How long a WebSocket connect + obs-websocket 5 handshake may take before aborting and retrying
+HANDSHAKE_TIMEOUT_MS = 10000
 # How often the recording and stream times are asked for while one runs
 POLL_MS = 1000
 OP_HELLO, OP_IDENTIFY, OP_IDENTIFIED, OP_EVENT, OP_REQUEST, OP_RESPONSE = 0, 1, 2, 5, 6, 7
@@ -68,6 +70,8 @@ class ObsConnection(Feed[tuple[str, int, str]]):
         self.host, self.port, self.password = key
         self.connected = False
         self.state = idle_state()
+        self._closed = False
+        self._in_lost = False
         self._socket = QWebSocket(parent=self)
         self._socket.textMessageReceived.connect(self._message)
         self._socket.disconnected.connect(self._lost)
@@ -75,17 +79,51 @@ class ObsConnection(Feed[tuple[str, int, str]]):
         self._poll = QTimer(self)
         self._poll.setInterval(POLL_MS)
         self._poll.timeout.connect(self._ask_times)
+        self._handshake_timer = QTimer(self)
+        self._handshake_timer.setSingleShot(True)
+        self._handshake_timer.timeout.connect(self._handshake_timeout)
         self._timer.start(0)
+
+    def _user_destroyed(self) -> None:
+        if self._users <= 1:
+            self._close()
+        super()._user_destroyed()
+
+    def _close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._timer.stop()
+        self._poll.stop()
+        self._handshake_timer.stop()
+        self.connected = False
+        self.error = ""
+        self.state = idle_state()
+        self._socket.blockSignals(True)
+        for disconnect in (
+            lambda: self._socket.textMessageReceived.disconnect(self._message),
+            lambda: self._socket.disconnected.disconnect(self._lost),
+            lambda: self._socket.errorOccurred.disconnect(self._lost),
+        ):
+            try:
+                disconnect()
+            except TypeError:
+                pass
+        if self._socket.state() != QAbstractSocket.SocketState.UnconnectedState:
+            self._socket.abort()
 
     # Connects, unless a connection is open or opening
     @pyqtSlot()
     def fetch(self) -> None:
+        if self._closed:
+            return
         self._timer.stop()
         if self._socket.state() == QAbstractSocket.SocketState.UnconnectedState:
+            self._handshake_timer.start(HANDSHAKE_TIMEOUT_MS)
             self._socket.open(QUrl(f"ws://{self.host}:{self.port}"))
 
     def request(self, kind: str, data: dict[str, Any] | None = None) -> None:
-        if self._socket.state() != QAbstractSocket.SocketState.ConnectedState:
+        if self._closed or not self.connected or self._socket.state() != QAbstractSocket.SocketState.ConnectedState:
             return
         message: dict[str, Any] = {"requestType": kind, "requestId": uuid.uuid4().hex}
         if data is not None:
@@ -95,26 +133,62 @@ class ObsConnection(Feed[tuple[str, int, str]]):
     def _send(self, op: int, data: dict[str, Any]) -> None:
         self._socket.sendTextMessage(json.dumps({"op": op, "d": data}))
 
+    def _handshake_timeout(self) -> None:
+        if self._closed or self.connected:
+            return
+        logging.warning("OBS WebSocket handshake timed out for %s:%s", self.host, self.port)
+        self._lost()
+
     def _lost(self, *_args: object) -> None:
-        # Both the error and the disconnect report a lost connection, and the socket is aborted to be opened again
-        error = WRONG_PASSWORD if self._socket.closeCode().value == AUTHENTICATION_FAILED else ""
-        self._socket.abort()
-        self._poll.stop()
-        if self.connected or error != self.error:
-            self.connected, self.error = False, error
-            self.state = idle_state()
-            self.changed.emit()
-        if not self._timer.isActive():
-            self._timer.start(RETRY_MS)
+        if self._closed or self._in_lost:
+            return
+        self._in_lost = True
+        try:
+            # Capture close code before abort() resets socket state; block signals so abort() cannot re-enter _lost()
+            error = WRONG_PASSWORD if self._socket.closeCode().value == AUTHENTICATION_FAILED else ""
+            self._handshake_timer.stop()
+            self._poll.stop()
+            previously_blocked = self._socket.blockSignals(True)
+            try:
+                if self._socket.state() != QAbstractSocket.SocketState.UnconnectedState:
+                    self._socket.abort()
+            finally:
+                self._socket.blockSignals(previously_blocked)
+            idle = idle_state()
+            if self.connected or error != self.error or self.state != idle:
+                self.connected, self.error = False, error
+                self.state = idle
+                self.changed.emit()
+            if not self._closed and not self._timer.isActive():
+                self._timer.start(RETRY_MS)
+        finally:
+            self._in_lost = False
 
     def _message(self, text: str) -> None:
+        if self._closed:
+            return
         try:
-            message = json.loads(text)
-            op, data = int(message["op"]), cast(dict[str, Any], message.get("d") or {})
+            raw_message = json.loads(text)
+            if not isinstance(raw_message, dict):
+                raise TypeError("Expected JSON object")
+            message = cast(dict[str, Any], raw_message)
+            raw_op = message["op"]
+            if isinstance(raw_op, bool):
+                raise TypeError("Expected integer opcode")
+            op = int(raw_op)
+            raw_data = message.get("d")
+            if raw_data is None:
+                data: dict[str, Any] = {}
+            elif isinstance(raw_data, dict):
+                data = cast(dict[str, Any], raw_data)
+            else:
+                raise TypeError("Expected JSON object for message data")
         except ValueError, KeyError, TypeError:
             logging.warning("OBS sent a message YASB could not read: %s", text[:200])
             return
         if op == OP_HELLO:
+            if self.connected:
+                return
             identify: dict[str, Any] = {"rpcVersion": RPC_VERSION, "eventSubscriptions": EVENTS}
             challenge = data.get("authentication")
             if isinstance(challenge, dict):
@@ -124,8 +198,13 @@ class ObsConnection(Feed[tuple[str, int, str]]):
                 )
             self._send(OP_IDENTIFY, identify)
         elif op == OP_IDENTIFIED:
+            if self.connected:
+                return
+            self._handshake_timer.stop()
             self.connected, self.error = True, ""
             self.changed.emit()
+            if self._closed or not self.connected:
+                return
             for kind in (
                 "GetRecordStatus",
                 "GetStreamStatus",
@@ -135,9 +214,25 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             ):
                 self.request(kind)
         elif op == OP_EVENT:
-            self._apply(str(data.get("eventType", "")), cast(dict[str, Any], data.get("eventData") or {}))
+            if not self.connected:
+                return
+            event_data = data.get("eventData")
+            if not isinstance(event_data, dict):
+                return
+            self._apply(str(data.get("eventType", "")), cast(dict[str, Any], event_data))
         elif op == OP_RESPONSE:
-            self._apply(str(data.get("requestType", "")), cast(dict[str, Any], data.get("responseData") or {}))
+            if not self.connected:
+                return
+            status = data.get("requestStatus")
+            if not isinstance(status, dict):
+                return
+            status_dict = cast(dict[str, Any], status)
+            if status_dict.get("result") is not True:
+                return
+            response_data = data.get("responseData")
+            if not isinstance(response_data, dict):
+                return
+            self._apply(str(data.get("requestType", "")), cast(dict[str, Any], response_data))
 
     def _apply(self, kind: str, data: dict[str, Any]) -> None:
         recording, streaming = self.state["recording"], self.state["streaming"]
@@ -184,6 +279,9 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             self.changed.emit()
 
     def _ask_times(self) -> None:
+        if self._closed or not self.connected:
+            self._poll.stop()
+            return
         if self.state["recording"]["active"]:
             self.request("GetRecordStatus")
         if self.state["streaming"]["active"]:

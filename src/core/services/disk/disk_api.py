@@ -294,8 +294,15 @@ class DriveSpeeds:
         if pdh.PdhOpenQueryW(None, None, byref(self._query)) != 0:
             logger.warning("Cannot read disk speeds: PdhOpenQuery failed")
             return
-        pdh.PdhAddEnglishCounterW(self._query, r"\LogicalDisk(*)\Disk Read Bytes/sec", None, byref(self._reads))
-        pdh.PdhAddEnglishCounterW(self._query, r"\LogicalDisk(*)\Disk Write Bytes/sec", None, byref(self._writes))
+        read_status = pdh.PdhAddEnglishCounterW(
+            self._query, r"\LogicalDisk(*)\Disk Read Bytes/sec", None, byref(self._reads)
+        )
+        write_status = pdh.PdhAddEnglishCounterW(
+            self._query, r"\LogicalDisk(*)\Disk Write Bytes/sec", None, byref(self._writes)
+        )
+        if read_status != 0 or write_status != 0:
+            logger.warning("Cannot read disk speeds: PdhAddEnglishCounterW failed")
+            self.close()
 
     def read(self) -> tuple[dict[str, float], dict[str, float]]:
         """Bytes per second since the last call, by drive letter: (read, written)."""
@@ -304,6 +311,8 @@ class DriveSpeeds:
         return self._values(self._reads), self._values(self._writes)
 
     def _values(self, counter: wintypes.HANDLE) -> dict[str, float]:
+        if not counter.value:
+            return {}
         size, count = wintypes.DWORD(0), wintypes.DWORD(0)
         pdh.PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, byref(size), byref(count), None)
         if not size.value:
@@ -322,6 +331,8 @@ class DriveSpeeds:
         if self._query.value:
             pdh.PdhCloseQuery(self._query)
             self._query = wintypes.HANDLE()
+        self._reads = wintypes.HANDLE()
+        self._writes = wintypes.HANDLE()
 
 
 class DiskReader:
@@ -397,10 +408,14 @@ class DiskWorker(QObject):
         return cls._instance
 
     def release(self) -> None:
+        if self._users <= 0:
+            return
         self._users -= 1
         if not self._users:
             # Not waited for: a slow disk must not hold up the bar
-            DiskWorker._instance = None
+            if DiskWorker._instance is self:
+                DiskWorker._instance = None
+            self._disconnect_quit()
             self._stop_event.set()
 
     def __init__(self, update_interval: int, parent: QObject | None = None) -> None:
@@ -414,13 +429,25 @@ class DiskWorker(QObject):
         if app is not None:
             app.aboutToQuit.connect(self.stop)
 
+    def _disconnect_quit(self) -> None:
+        app = QCoreApplication.instance()
+        if app is None:
+            return
+        try:
+            app.aboutToQuit.disconnect(self.stop)
+        except TypeError, RuntimeError:
+            pass
+
     def set_update_interval(self, update_interval: int) -> None:
         self._update_interval = update_interval
 
     def stop(self) -> None:
+        if DiskWorker._instance is self:
+            DiskWorker._instance = None
+        self._disconnect_quit()
         self._stop_event.set()
-        self._thread.join(2)
-        DiskWorker._instance = None
+        if self._thread.ident is not None:
+            self._thread.join(2)
 
     def _run(self) -> None:
         # No "insert a disk" message from Windows for an empty card reader

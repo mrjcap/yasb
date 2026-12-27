@@ -1,3 +1,4 @@
+import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -59,6 +60,7 @@ class BaseProvider(ABC):
         self.max_results: int = self.config.get("_max_results", 50)
         self.show_preview: bool = self.config.get("show_preview", True)
         self.request_refresh: Callable[[], None] | None = None
+        self._about_to_quit_cb: Callable[[], None] | None = None
 
     def match(self, text: str) -> bool:
         """Return True if this provider should handle the query."""
@@ -93,6 +95,44 @@ class BaseProvider(ABC):
 
     def on_deactivate(self) -> None:
         """Called when the popup is closed. Override to clear caches or state."""
+
+    def shutdown(self) -> None:
+        """Called when the provider is retired or the application is shutting down."""
+        self.request_refresh = None
+        self._disconnect_about_to_quit()
+
+    def _connect_about_to_quit(self) -> None:
+        """Connect QCoreApplication.aboutToQuit via weakref so shutdown() runs on app exit."""
+        if self._about_to_quit_cb is not None:
+            return
+        from PyQt6.QtCore import QCoreApplication
+
+        app = QCoreApplication.instance()
+        if app is None:
+            return
+        ref = weakref.ref(self)
+
+        def _on_quit() -> None:
+            provider = ref()
+            if provider is not None:
+                provider.shutdown()
+
+        self._about_to_quit_cb = _on_quit
+        app.aboutToQuit.connect(_on_quit)
+
+    def _disconnect_about_to_quit(self) -> None:
+        cb = self._about_to_quit_cb
+        self._about_to_quit_cb = None
+        if cb is None:
+            return
+        from PyQt6.QtCore import QCoreApplication
+
+        app = QCoreApplication.instance()
+        if app is not None:
+            try:
+                app.aboutToQuit.disconnect(cb)
+            except TypeError:
+                pass
 
     def get_query_text(self, text: str) -> str:
         """Strip prefix from query text."""

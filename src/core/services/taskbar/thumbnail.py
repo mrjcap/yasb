@@ -1,9 +1,11 @@
 """A live picture of another window, drawn by DWM into a QML item's place."""
 
 import logging
+from contextlib import suppress
 from ctypes import byref, wintypes
 from typing import Any
 
+from PyQt6 import sip
 from PyQt6.QtCore import QRectF, pyqtProperty, pyqtSignal
 from PyQt6.QtQuick import QQuickItem, QQuickWindow
 
@@ -33,8 +35,9 @@ class _Handle:
 
     def release(self, *_args: Any) -> None:
         if self.value.value:
-            DwmUnregisterThumbnail(self.value)
+            handle = self.value
             self.value = wintypes.HANDLE(0)
+            DwmUnregisterThumbnail(handle)
 
 
 class WindowThumbnail(QQuickItem):
@@ -55,6 +58,8 @@ class WindowThumbnail(QQuickItem):
         self.destroyed.connect(self._handle.release)
         self.windowChanged.connect(self._attach)
         self.visibleChanged.connect(self._place)
+        if (window := self.window()) is not None:
+            self._attach(window)
 
     def _get_hwnd(self) -> int:
         return self._hwnd
@@ -79,18 +84,22 @@ class WindowThumbnail(QQuickItem):
         return self._source[1]
 
     def _attach(self, window: QQuickWindow | None) -> None:
+        if window is self._window:
+            return
+        old_window = self._window
+        self._window = window if (window is not None and not sip.isdeleted(window)) else None
+        if old_window is not None and not sip.isdeleted(old_window):
+            with suppress(TypeError, RuntimeError):
+                old_window.afterAnimating.disconnect(self._place)
         if self._window is not None:
-            self._window.afterAnimating.disconnect(self._place)
-        self._window = window
-        if window is not None:
             # A parent moving or fading says nothing to this item, so its place is checked each frame
-            window.afterAnimating.connect(self._place)
+            self._window.afterAnimating.connect(self._place)
         self._register()
 
     def _register(self) -> None:
         self._handle.release()
         self._shown = None
-        if self._window is None or not self._hwnd or not IsWindow(self._hwnd):
+        if self._window is None or sip.isdeleted(self._window) or not self._hwnd or not IsWindow(self._hwnd):
             self._set_source((0, 0))
             return
         if DwmRegisterThumbnail(int(self._window.winId()), self._hwnd, byref(self._handle.value)) != 0:
@@ -101,6 +110,8 @@ class WindowThumbnail(QQuickItem):
         size = SIZE()
         if DwmQueryThumbnailSourceSize(self._handle.value, byref(size)) == 0:
             self._set_source((size.cx, size.cy))
+        else:
+            self._set_source((0, 0))
         self._place()
 
     def _set_source(self, source: tuple[int, int]) -> None:
@@ -121,7 +132,7 @@ class WindowThumbnail(QQuickItem):
         return opacity
 
     def _place(self) -> None:
-        if not self._handle.value.value or self._window is None:
+        if not self._handle.value.value or self._window is None or sip.isdeleted(self._window):
             return
         # Read each time, as the window shown can be resized while it is
         size = SIZE()

@@ -2,6 +2,7 @@ import asyncio
 import ctypes
 import logging
 import os
+import threading
 import winreg
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -70,10 +71,16 @@ class WindowsNotificationEventListener(QThread):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._async_stop_event: asyncio.Event | None = None
         self._stopped = False
+        self._stop_lock = threading.Lock()
         self._listener: management.UserNotificationListener | None = None
         self._wnf_sub = None
         self._wnf_active = False
         self._wnf_cb = WnfCallbackType(self._wnf_toast_callback)
+        self._wnf_lock = threading.Lock()
+        self._last_wnf_change_stamp: int | None = None
+        self._wnf_emitting = False
+        self._wnf_pending_emit = False
+        self._refresh_lock = threading.Lock()
         self._refresh_pending = False
         # the last list read, kept on the loop thread
         self._items: list[NotificationItem] = []
@@ -92,30 +99,35 @@ class WindowsNotificationEventListener(QThread):
             self.event_service.register_event(event, signal)
 
     def run(self):
-        self._loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(self._loop)
-        self._async_stop_event = asyncio.Event()
-
-        # If stop was requested before the loop started running, set it immediately
-        if self._stopped:
-            self._async_stop_event.set()
-
-        self._listener = management.UserNotificationListener.current
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        stop_event = asyncio.Event()
 
         try:
-            status = self._loop.run_until_complete(self._listener.request_access_async())
-            if status != management.UserNotificationListenerAccessStatus.ALLOWED:
-                logging.warning("Notification access is turned off, the notification list will be empty")
-            self._loop.run_until_complete(self._watch_notifications())
+            with self._stop_lock:
+                self._loop = loop
+                self._async_stop_event = stop_event
+                if self._stopped:
+                    stop_event.set()
+                    return
+
+            self._listener = management.UserNotificationListener.current
+            loop.run_until_complete(self._run_async())
         except Exception as e:
             logging.error("Notification listener error: %s", e)
         finally:
             self._cleanup()
 
     def stop(self):
-        self._stopped = True
-        if self._loop and self._loop.is_running() and self._async_stop_event:
-            self._loop.call_soon_threadsafe(self._async_stop_event.set)
+        with self._stop_lock:
+            self._stopped = True
+            loop = self._loop
+            stop_event = self._async_stop_event
+            if loop is not None and loop.is_running() and stop_event is not None:
+                try:
+                    loop.call_soon_threadsafe(stop_event.set)
+                except RuntimeError:
+                    pass
 
     def _cleanup(self):
         """Clean up thread resources and unregister events."""
@@ -129,24 +141,52 @@ class WindowsNotificationEventListener(QThread):
         self._unsubscribe_wnf()
         self._wnf_cb = None  # Free ctypes callback pointer
 
-        if self._loop:
-            self._loop.run_until_complete(self._cancel_pending_tasks())
-            self._loop.close()
+        with self._stop_lock:
+            loop = self._loop
             self._loop = None
+            self._async_stop_event = None
+
+        if loop:
+            loop.run_until_complete(self._cancel_pending_tasks(loop))
+            loop.close()
+
+    async def _run_async(self) -> None:
+        with self._stop_lock:
+            if self._stopped:
+                if self._async_stop_event is not None:
+                    self._async_stop_event.set()
+                return
+
+        if self._listener is not None:
+            status = await self._listener.request_access_async()
+            if status != management.UserNotificationListenerAccessStatus.ALLOWED:
+                logging.warning("Notification access is turned off, the notification list will be empty")
+
+        await self._watch_notifications()
 
     async def _watch_notifications(self):
         """WNF event-driven watch."""
+        with self._stop_lock:
+            if self._stopped:
+                if self._async_stop_event is not None:
+                    self._async_stop_event.set()
+                return
         self._subscribe_wnf()
         await self._wait_for_stop()
 
     async def _wait_for_stop(self) -> None:
-        if self._async_stop_event:
-            await self._async_stop_event.wait()
+        with self._stop_lock:
+            stop_event = self._async_stop_event
+            if self._stopped and stop_event is not None:
+                stop_event.set()
+        if stop_event is not None:
+            await stop_event.wait()
 
-    async def _cancel_pending_tasks(self):
-        if not self._loop:
+    async def _cancel_pending_tasks(self, loop: asyncio.AbstractEventLoop | None = None):
+        target_loop = loop or self._loop
+        if not target_loop:
             return
-        pending = asyncio.all_tasks(self._loop)
+        pending = asyncio.all_tasks(target_loop)
         pending.discard(asyncio.current_task())
         for task in pending:
             task.cancel()
@@ -202,22 +242,53 @@ class WindowsNotificationEventListener(QThread):
     def _wnf_toast_callback(
         self,
         _state_name: int,
-        _change_stamp: int,
+        change_stamp: int,
         _type_id: int | None,
         _context: int | None,
         buffer: int | None,
         buffer_size: int,
     ) -> int:
-        """Buffer u32 is the count (Win11 total / Win10 unread badge). Skip unchanged values."""
+        """Buffer u32 is the count (Win11 total / Win10 unread badge). Skip stale or unchanged values."""
         try:
+            if self._stopped:
+                return 0
             self._schedule_refresh()
             if not buffer or buffer_size < 4:
                 return 0
             wnf_count = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))[0]
-            if wnf_count == self.total_notifications:
-                return 0
-            self.total_notifications = wnf_count
-            self.event_service.emit_event("WindowsNotificationUpdate", wnf_count)
+            should_emit = False
+            emit_count = wnf_count
+            with self._wnf_lock:
+                if (
+                    self._last_wnf_change_stamp is not None
+                    and ((change_stamp - self._last_wnf_change_stamp) & 0xFFFFFFFF) >= 0x80000000
+                ):
+                    return 0
+                self._last_wnf_change_stamp = change_stamp
+                if wnf_count == self.total_notifications:
+                    return 0
+                self.total_notifications = wnf_count
+                if self._wnf_emitting:
+                    self._wnf_pending_emit = True
+                    return 0
+                self._wnf_emitting = True
+                should_emit = True
+            if should_emit:
+                try:
+                    while True:
+                        self.event_service.emit_event("WindowsNotificationUpdate", emit_count)
+                        with self._wnf_lock:
+                            if not self._wnf_pending_emit or self.total_notifications == emit_count:
+                                self._wnf_pending_emit = False
+                                self._wnf_emitting = False
+                                break
+                            self._wnf_pending_emit = False
+                            emit_count = self.total_notifications
+                except Exception:
+                    with self._wnf_lock:
+                        self._wnf_emitting = False
+                        self._wnf_pending_emit = False
+                    raise
         except Exception:
             logging.exception("Error in WNF callback")
         return 0
@@ -239,25 +310,34 @@ class WindowsNotificationEventListener(QThread):
 
     def _submit(self, function: Callable[..., Coroutine[None, None, None]], *args: object) -> bool:
         """Run function(*args) on the listener's loop, from any thread."""
-        loop = self._loop
-        if loop is None or not loop.is_running():
-            return False
-        try:
-            future = asyncio.run_coroutine_threadsafe(function(*args), loop)
-        except RuntimeError as e:
-            logging.warning("Failed to schedule %s: %s", function.__name__, e)
-            return False
+        with self._stop_lock:
+            loop = self._loop
+            if self._stopped or loop is None or not loop.is_running():
+                return False
+            coro = function(*args)
+            try:
+                future = asyncio.run_coroutine_threadsafe(coro, loop)
+            except RuntimeError as e:
+                coro.close()
+                logging.warning("Failed to schedule %s: %s", function.__name__, e)
+                return False
         future.add_done_callback(_log_task_error)
         return True
 
     def _schedule_refresh(self):
-        if not self._refresh_pending:
-            self._refresh_pending = self._submit(self._refresh)
+        with self._refresh_lock:
+            if not self._refresh_pending:
+                self._refresh_pending = self._submit(self._refresh)
 
     async def _refresh(self):
         await asyncio.sleep(REFRESH_DELAY)
-        self._refresh_pending = False
+        with self._refresh_lock:
+            self._refresh_pending = False
+        if self._stopped:
+            return
         items = await self._read_notifications()
+        if self._stopped:
+            return
         self._items = items or []
         self.event_service.emit_event("WindowsNotificationsChanged", items)
 
@@ -278,11 +358,13 @@ class WindowsNotificationEventListener(QThread):
         return _read_items(notifications, self._app_info)
 
     async def _activate(self, item: NotificationItem):
+        if getattr(self, "_stopped", False):
+            return
         handled = activate_toast(item.aumid, item.launch, item.activation_type)
         # Without launch arguments the app's activator can't tell which toast was clicked, so the app's window comes forward as well
         if not handled or not item.launch:
             handled = show_app(item.aumid) or handled
-        if handled:
+        if handled and not getattr(self, "_stopped", False):
             await self._remove(item.id)
 
     async def _remove(self, notification_id: int):

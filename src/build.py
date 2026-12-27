@@ -71,7 +71,15 @@ class BuildExe(build_exe):
     def run(self) -> None:
         super().run()
         assert self.build_exe is not None
-        qt_dir = Path(self.build_exe, "lib", "PyQt6", "Qt6")
+        build_root = Path(self.build_exe)
+        lib_dir = build_root / "lib"
+        # Place OpenSSL DLLs beside the executables so standard LoadLibrary calls
+        # (e.g. Qt's qopensslbackend.dll) do not resolve a newer libssl-3-x64.dll
+        # from System32 against Python's already-loaded libcrypto-3-x64.dll.
+        for pattern in ("libssl-3-*.dll", "libcrypto-3-*.dll"):
+            for dll in lib_dir.glob(pattern):
+                shutil.copy2(dll, build_root / dll.name)
+        qt_dir = lib_dir / "PyQt6" / "Qt6"
         for pattern in UNUSED_QT_FILES:
             for path in list(qt_dir.glob(pattern)):
                 if path.is_dir():

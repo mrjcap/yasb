@@ -144,31 +144,35 @@ class _Provider:
                 "BCryptOpenAlgorithmProvider",
             )
 
-            mode = create_unicode_buffer(BCRYPT_CHAIN_MODE_GCM)
-            _check(
-                _bcrypt.BCryptSetProperty(
-                    handle,
-                    BCRYPT_CHAINING_MODE,
-                    ctypes.cast(mode, PUCHAR),
-                    sizeof(mode),
-                    0,
-                ),
-                "BCryptSetProperty(ChainingModeGCM)",
-            )
+            try:
+                mode = create_unicode_buffer(BCRYPT_CHAIN_MODE_GCM)
+                _check(
+                    _bcrypt.BCryptSetProperty(
+                        handle,
+                        BCRYPT_CHAINING_MODE,
+                        ctypes.cast(mode, PUCHAR),
+                        sizeof(mode),
+                        0,
+                    ),
+                    "BCryptSetProperty(ChainingModeGCM)",
+                )
 
-            length = ULONG(0)
-            written = ULONG(0)
-            _check(
-                _bcrypt.BCryptGetProperty(
-                    handle,
-                    BCRYPT_OBJECT_LENGTH,
-                    ctypes.cast(byref(length), PUCHAR),
-                    sizeof(length),
-                    byref(written),
-                    0,
-                ),
-                "BCryptGetProperty(ObjectLength)",
-            )
+                length = ULONG(0)
+                written = ULONG(0)
+                _check(
+                    _bcrypt.BCryptGetProperty(
+                        handle,
+                        BCRYPT_OBJECT_LENGTH,
+                        ctypes.cast(byref(length), PUCHAR),
+                        sizeof(length),
+                        byref(written),
+                        0,
+                    ),
+                    "BCryptGetProperty(ObjectLength)",
+                )
+            except BaseException:
+                _bcrypt.BCryptCloseAlgorithmProvider(handle, 0)
+                raise
 
             self._object_length = length.value
             self._handle = handle

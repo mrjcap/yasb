@@ -2,7 +2,10 @@ import json
 import logging
 import os
 import re
+import tempfile
+import threading
 import time
+from threading import Event
 from typing import Any
 from xml.etree import ElementTree
 
@@ -19,6 +22,7 @@ _ECB_NS = {
 }
 _CACHE_FILE = str(app_data_path("services/quick_launch/currency_rates.json"))
 _CACHE_MAX_AGE = 12 * 3600  # 12 hours
+_RETRY_COOLDOWN = 60.0  # seconds before retrying after a failed network fetch
 
 # Common currencies shown when only source currency is typed
 _COMMON_TARGETS = ("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "CNY")
@@ -69,9 +73,35 @@ class CurrencyProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._shutdown = False
         self._rates: dict[str, float] | None = None  # rates relative to EUR
-        self._rates_timestamp: float = 0
-        self._fetch_attempted = False
+        self._rates_timestamp: float = 0.0
+        self._last_attempt: float | None = None
+        self._fetching = False
+        self._disk_checked = False
+        self._connect_about_to_quit()
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            if self._rates is None:
+                self._last_attempt = None
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown = True
+        super().shutdown()
+
+    def _emit_refresh(self) -> None:
+        with self._lock:
+            if self._shutdown:
+                return
+            cb = self.request_refresh
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
 
     def match(self, text: str) -> bool:
         if self.prefix:
@@ -79,6 +109,10 @@ class CurrencyProvider(BaseProvider):
         return True
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query = self.get_query_text(text).strip()
         if not query:
             return [
@@ -90,8 +124,20 @@ class CurrencyProvider(BaseProvider):
                 )
             ]
 
-        rates = self._get_rates()
+        rates, is_fetching = self._get_rates_snapshot(cancel_event=cancel_event)
+        if cancel_event and cancel_event.is_set():
+            return []
         if rates is None:
+            if is_fetching:
+                return [
+                    ProviderResult(
+                        title="Loading currency rates...",
+                        description="Fetching latest ECB exchange rates",
+                        icon_path=ICON_CURRENCY,
+                        provider=self.name,
+                        is_loading=True,
+                    )
+                ]
             return [
                 ProviderResult(
                     title="Currency rates unavailable",
@@ -254,34 +300,73 @@ class CurrencyProvider(BaseProvider):
             return 1.0
 
     def _get_rates(self) -> dict[str, float] | None:
-        # Return in-memory cache if fresh
-        if self._rates and (time.time() - self._rates_timestamp) < _CACHE_MAX_AGE:
-            return self._rates
+        rates, _ = self._get_rates_snapshot()
+        return rates
 
-        # Try loading from disk cache
-        rates, ts = self._load_cache()
-        if rates and (time.time() - ts) < _CACHE_MAX_AGE:
-            self._rates = rates
-            self._rates_timestamp = ts
-            return self._rates
+    def _get_rates_snapshot(self, cancel_event: Event | None = None) -> tuple[dict[str, float] | None, bool]:
+        wall_now = time.time()
+        mono_now = time.monotonic()
 
-        # Fetch fresh rates (only attempt once per session to avoid repeated slow calls)
-        if not self._fetch_attempted:
-            self._fetch_attempted = True
-            fresh = self._fetch_rates()
-            if fresh:
-                self._rates = fresh
-                self._rates_timestamp = time.time()
-                self._save_cache(fresh)
-                return self._rates
+        with self._lock:
+            if self._shutdown:
+                return (dict(self._rates) if self._rates else None), False
+            if self._rates and (wall_now - self._rates_timestamp) < _CACHE_MAX_AGE:
+                return dict(self._rates), False
+            need_disk = not self._disk_checked
 
-        # Fall back to stale disk cache if available
-        if rates:
-            self._rates = rates
-            self._rates_timestamp = ts
-            return self._rates
+        if need_disk:
+            if cancel_event and cancel_event.is_set():
+                return None, False
+            disk_rates, disk_ts = self._load_cache()
+            with self._lock:
+                self._disk_checked = True
+                if disk_rates and (self._rates is None or disk_ts > self._rates_timestamp):
+                    self._rates = disk_rates
+                    self._rates_timestamp = disk_ts
 
-        return None
+        should_spawn = False
+        with self._lock:
+            if self._shutdown:
+                return (dict(self._rates) if self._rates else None), False
+            if self._rates and (wall_now - self._rates_timestamp) < _CACHE_MAX_AGE:
+                return dict(self._rates), False
+
+            can_retry = self._last_attempt is None or (mono_now - self._last_attempt) >= _RETRY_COOLDOWN
+            if not self._fetching and can_retry and not (cancel_event and cancel_event.is_set()):
+                self._fetching = True
+                self._last_attempt = mono_now
+                should_spawn = True
+
+            current_rates = dict(self._rates) if self._rates else None
+            is_fetching = self._fetching
+
+        if should_spawn:
+
+            def _do_fetch() -> None:
+                fresh: dict[str, float] | None = None
+                try:
+                    fresh = self._fetch_rates()
+                except Exception as exc:
+                    logging.warning("Failed to fetch ECB rates: %s", exc)
+                finally:
+                    should_save = False
+                    should_refresh = False
+                    with self._lock:
+                        if not self._shutdown:
+                            if fresh:
+                                self._rates = fresh
+                                self._rates_timestamp = time.time()
+                                should_save = True
+                            should_refresh = True
+                        self._fetching = False
+                    if should_save and fresh:
+                        self._save_cache(fresh)
+                    if should_refresh:
+                        self._emit_refresh()
+
+            threading.Thread(target=_do_fetch, daemon=True).start()
+
+        return current_rates, is_fetching
 
     def _fetch_rates(self) -> dict[str, float] | None:
         try:
@@ -311,16 +396,35 @@ class CurrencyProvider(BaseProvider):
     def _load_cache(self) -> tuple[dict[str, float] | None, float]:
         try:
             if not os.path.isfile(_CACHE_FILE):
-                return None, 0
+                return None, 0.0
             with open(_CACHE_FILE, encoding="utf-8") as f:
                 data = json.load(f)
-            return data.get("rates"), data.get("timestamp", 0)
+            return data.get("rates"), float(data.get("timestamp", 0.0))
         except Exception:
-            return None, 0
+            return None, 0.0
 
     def _save_cache(self, rates: dict[str, float]):
+        tmp_path: str | None = None
         try:
-            with open(_CACHE_FILE, "w", encoding="utf-8") as f:
+            parent = os.path.dirname(_CACHE_FILE)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=parent or None,
+                prefix=".currency_rates.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = f.name
                 json.dump({"rates": rates, "timestamp": time.time()}, f)
+            os.replace(tmp_path, _CACHE_FILE)
+            tmp_path = None
         except Exception as e:
             logging.warning("Failed to save currency cache: %s", e)
+            if tmp_path:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass

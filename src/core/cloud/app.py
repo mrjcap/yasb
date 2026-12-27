@@ -77,6 +77,7 @@ def main() -> int:
 
     # Imported here rather than at module scope so a scheduled check does not load the whole
     # UI to decide there is nothing to do.
+    from core.cloud.operations import wait_for_winding_down
     from core.cloud.ui.cloud import Cloud
     from core.services.user.account import User
 
@@ -98,6 +99,8 @@ def main() -> int:
     show_in_place(window, "Cloud")
     QTimer.singleShot(0, cloud.start)
     result = app.exec()
+    cloud.shutdown()
+    wait_for_winding_down()
     # Qt's own threads can still call into Python while these go, which hangs for good once
     # Python itself is shutting down
     sip.delete(window)

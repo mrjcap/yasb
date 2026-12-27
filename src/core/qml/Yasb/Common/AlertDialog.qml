@@ -21,8 +21,10 @@ Window {
     height: layout.implicitHeight
 
     Component.onCompleted: {
-        x = screen.virtualX + (screen.width - width) / 2
-        y = screen.virtualY + (screen.height - height) / 2
+        if (screen) {
+            x = screen.virtualX + (screen.width - width) / 2
+            y = screen.virtualY + (screen.height - height) / 2
+        }
     }
 
     DragHandler {
@@ -80,7 +82,10 @@ Window {
             standardButtons: DialogButtonBox.Ok
 
             // The box clears the highlight of its buttons while it builds them
-            Component.onCompleted: (standardButton(DialogButtonBox.Ok) as Button).highlighted = true
+            Component.onCompleted: {
+                const ok = standardButton(DialogButtonBox.Ok) as Button
+                if (ok) ok.highlighted = true
+            }
             onAccepted: dialog.close()
 
             Button {

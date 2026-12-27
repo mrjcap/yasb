@@ -115,6 +115,9 @@ user32.PostThreadMessageW.restype = BOOL
 user32.RegisterClassW.argtypes = [POINTER(WNDCLASS)]
 user32.RegisterClassW.restype = ATOM
 
+user32.UnregisterClassW.argtypes = [LPCWSTR, HINSTANCE]
+user32.UnregisterClassW.restype = BOOL
+
 user32.RegisterPowerSettingNotification.argtypes = [HANDLE, POINTER(GUID), DWORD]
 user32.RegisterPowerSettingNotification.restype = HANDLE
 

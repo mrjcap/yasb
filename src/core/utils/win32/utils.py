@@ -6,7 +6,7 @@ from contextlib import suppress
 from ctypes import byref
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
-from PyQt6.QtGui import QCursor, QGuiApplication
+from PyQt6.QtGui import QCursor, QGuiApplication, QScreen
 from winrt.windows.applicationmodel import Package
 from winrt.windows.management.deployment import PackageManager
 
@@ -45,6 +45,7 @@ from core.utils.win32.constants import (
     IMAGE_FILE_MACHINE_ARM64,
     IMAGE_FILE_MACHINE_I386,
     IMAGE_FILE_MACHINE_UNKNOWN,
+    MONITOR_DEFAULTTONEAREST,
     PROCESS_QUERY_LIMITED_INFORMATION,
     SW_MAXIMIZE,
 )
@@ -321,11 +322,19 @@ def _monitor_device(monitor: int | None) -> str | None:
     return info.szDevice if info else None
 
 
+def _screen_rect(screen: QScreen) -> tuple[int, int, int, int]:
+    """Exclusive physical-pixel Win32 rect for a Qt screen (top-left is native on Windows; size is scaled)."""
+    geo = screen.geometry()
+    ratio = screen.devicePixelRatio() or 1.0
+    width = max(1, round(geo.width() * ratio))
+    height = max(1, round(geo.height() * ratio))
+    return (geo.x(), geo.y(), geo.x() + width, geo.y() + height)
+
+
 def screen_monitor(screen_name: str) -> int | None:
     for screen in QGuiApplication.screens():
         if screen.name() == screen_name:
-            geo = screen.geometry()
-            return MonitorFromRect((geo.left(), geo.top(), geo.right(), geo.bottom()))
+            return MonitorFromRect(_screen_rect(screen), MONITOR_DEFAULTTONEAREST)
     return None
 
 
@@ -341,11 +350,11 @@ def find_focused_screen(
         return screens is None or any(name in s for s in screens)
 
     # Map device names to Qt screen names for window focus
-    device_to_screen = {
-        _monitor_device(MonitorFromRect((geo.left(), geo.top(), geo.right(), geo.bottom()))): screen.name()
-        for screen in qt_screens
-        for geo in [screen.geometry()]
-    }
+    device_to_screen: dict[str, str] = {}
+    for screen in qt_screens:
+        device = _monitor_device(MonitorFromRect(_screen_rect(screen), MONITOR_DEFAULTTONEAREST))
+        if device:
+            device_to_screen[device] = screen.name()
 
     if follow_primary:
         if primary_screen is not None and is_valid(primary_screen.name()):
@@ -363,10 +372,10 @@ def find_focused_screen(
     if follow_window:
         hwnd = GetForegroundWindow()
         if hwnd:
-            monitor = MonitorFromWindow(hwnd)
+            monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
             if monitor is not None:
                 device_name = _monitor_device(monitor)
-                screen_name = device_to_screen.get(device_name)
+                screen_name = device_to_screen.get(device_name) if device_name else None
                 if screen_name and is_valid(screen_name):
                     return screen_name
 

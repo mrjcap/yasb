@@ -119,6 +119,7 @@ def test_the_reader_serves_every_widget_and_stops_with_the_last(qapp: QGuiApplic
     assert first.property("data") == second.property("data") == gpu_info(_gpu(0, 10.0))
 
     worker = GpuWorker.get_instance(2000)
+    assert worker is not None
     worker.release()
     sip.delete(first)
     assert worker.isRunning()

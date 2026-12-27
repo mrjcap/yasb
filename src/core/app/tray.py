@@ -1,15 +1,19 @@
+import contextlib
 import ctypes
 import logging
 import os
 import threading
+import weakref
 from collections.abc import Callable
 from functools import cache, partial
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter
 
 from core.app.addon_updates import ADDONS_TOAST_ACTION
 from core.app.controller import exit_application, reload_application
+from core.app.update import service as update_service
 from core.app.update.installer import show_update
 from core.app.update.service import (
     UPDATE_TOAST_ACTION,
@@ -17,6 +21,7 @@ from core.app.update.service import (
     get_update_service,
     register_update_callback,
 )
+from core.app.windows import toast as toast_module
 from core.app.windows.about import About
 from core.app.windows.toast import on_toast, register_activator, revoke_activator
 from core.bar.manager import BarManager
@@ -35,6 +40,7 @@ from core.utils.win32.bindings.user32 import (
     GetSystemMetrics,
     PostMessage,
     RegisterWindowMessage,
+    SendMessage,
     SetForegroundWindow,
     TrackPopupMenu,
     user32,
@@ -73,6 +79,8 @@ ADDONS_EXE_PATH = os.path.join(SCRIPT_PATH, "yasb_addons.exe")
 TRAY_WINDOW_CLASS = "YasbTray"
 # The message the shell sends the tray window for clicks on the icon
 TRAY_MESSAGE = WM_APP + 1
+# WM_CANCELMODE (0x001F): dismisses an active TrackPopupMenu modal loop cleanly
+_CANCEL_MODE_MESSAGE = 0x001F
 _ACTIONS = {NIM_ADD: "added", NIM_MODIFY: "updated", NIM_DELETE: "removed"}
 
 _trays: dict[int, SystemTrayManager] = {}
@@ -141,6 +149,15 @@ class SystemTrayManager(QObject):
         self._tooltip = APP_NAME
         # Whether the icon belongs in the notification area, even while the shell refused it
         self._shown = False
+        self._closed = False
+        self._menu_open = False
+        self._checking = False
+        self._hwnd = 0
+        self._icon = 0
+        self._dark_menu = False
+        self._update_callback: Callable[[ReleaseInfo], object] | None = None
+        self._toast_callback: Callable[[], object] | None = None
+        self._quit_connected = False
         # Explorer sends this to every top-level window after it restarts, and the icon must be added again
         self._taskbar_created = RegisterWindowMessage("TaskbarCreated")
         # A hidden window: the shell sends it the icon's clicks, and it owns the menu while it is open
@@ -149,27 +166,81 @@ class SystemTrayManager(QObject):
         )
         if not self._hwnd:
             raise ctypes.WinError(GetLastError())
-        _trays[self._hwnd] = self
-        self._icon = _app_icon()
-        self._dark_menu = self._allow_dark_menu()
-        self._update_signal.connect(self._set_update_badge)
-        register_update_callback(self._update_signal.emit)
-        self._checking = False
-        self._checked.connect(self._open_checked)
-        # Click's COM call returns before the dialog opens
-        self._toast_clicked.connect(self._open_update_from_toast, Qt.ConnectionType.QueuedConnection)
-        on_toast(UPDATE_TOAST_ACTION, self._toast_clicked.emit)
-        on_toast(ADDONS_TOAST_ACTION, _open_installed_addons)
-        register_activator()
-        app = QCoreApplication.instance()
-        if app is not None:
-            app.aboutToQuit.connect(self.close)
+        try:
+            _trays[self._hwnd] = self
+            self._icon = _app_icon()
+            self._dark_menu = self._allow_dark_menu()
+            self._update_signal.connect(self._set_update_badge)
+            self._checked.connect(self._open_checked)
+            # Click's COM call returns before the dialog opens
+            self._toast_clicked.connect(self._open_update_from_toast, Qt.ConnectionType.QueuedConnection)
+
+            tray_ref = weakref.ref(self)
+
+            def on_update(release_info: ReleaseInfo) -> None:
+                tray = tray_ref()
+                if tray is not None and not tray._closed:
+                    try:
+                        tray._update_signal.emit(release_info)
+                    except RuntimeError:
+                        pass
+
+            def on_update_toast() -> None:
+                tray = tray_ref()
+                if tray is not None and not tray._closed:
+                    try:
+                        tray._toast_clicked.emit()
+                    except RuntimeError:
+                        pass
+
+            self._update_callback = on_update
+            register_update_callback(on_update)
+            self._toast_callback = on_update_toast
+            on_toast(UPDATE_TOAST_ACTION, on_update_toast)
+            on_toast(ADDONS_TOAST_ACTION, _open_installed_addons)
+            register_activator()
+            app = QCoreApplication.instance()
+            if app is not None:
+                app.aboutToQuit.connect(self.close)
+                self._quit_connected = True
+        except BaseException:
+            self.close()
+            raise
 
     def show(self) -> None:
+        if self._closed or not self._hwnd:
+            return
         self._shown = True
         self._notify(NIM_ADD)
 
+    def dismiss_menu(self) -> None:
+        """Dismisses an active TrackPopupMenu modal loop so reload/exit can unwind immediately."""
+        if self._menu_open and self._hwnd:
+            SendMessage(self._hwnd, _CANCEL_MODE_MESSAGE, 0, 0)
+
     def close(self) -> None:
+        self._closed = True
+        self.dismiss_menu()
+        if self._quit_connected:
+            self._quit_connected = False
+            app = QCoreApplication.instance()
+            if app is not None:
+                with contextlib.suppress(TypeError, RuntimeError):
+                    app.aboutToQuit.disconnect(self.close)
+        if self._update_callback is not None:
+            with contextlib.suppress(ValueError):
+                update_service._update_callbacks.remove(self._update_callback)  # pyright: ignore[reportPrivateUsage]
+            self._update_callback = None
+        if self._toast_callback is not None:
+            if toast_module._actions.get(UPDATE_TOAST_ACTION) is self._toast_callback:  # pyright: ignore[reportPrivateUsage]
+                toast_module._actions.pop(UPDATE_TOAST_ACTION, None)  # pyright: ignore[reportPrivateUsage]
+            self._toast_callback = None
+        with contextlib.suppress(TypeError, RuntimeError):
+            self._update_signal.disconnect(self._set_update_badge)
+        with contextlib.suppress(TypeError, RuntimeError):
+            self._checked.disconnect(self._open_checked)
+        with contextlib.suppress(TypeError, RuntimeError):
+            self._toast_clicked.disconnect(self._open_update_from_toast)
         revoke_activator()
         if self._shown:
             self._notify(NIM_DELETE)
@@ -183,9 +254,11 @@ class SystemTrayManager(QObject):
             self._icon = 0
 
     def handle_message(self, message: int, lparam: int) -> None:
+        if self._closed or not self._hwnd:
+            return
         if message == TRAY_MESSAGE and lparam == WM_RBUTTONUP:
             self._show_context_menu()
-        elif message == self._taskbar_created and self._shown:
+        elif self._taskbar_created and message == self._taskbar_created and self._shown:
             # After Explorer restarts the icon is gone and is added again, as is one the taskbar wasn't up for yet.
             # YASB's Systray widget sends this too, to have every app add its icons, while the icon is still there:
             # then the icon is updated instead
@@ -211,6 +284,8 @@ class SystemTrayManager(QObject):
     def _open_update_from_toast(self) -> None:
         """Opens the update dialog for a click on the update toast, which can come before YASB has checked: when
         Windows started YASB for the click, or the toast is from an earlier run."""
+        if self._closed or not self._hwnd:
+            return
         if self._pending_release_info is not None:
             self._open_update_dialog()
             return
@@ -224,6 +299,8 @@ class SystemTrayManager(QObject):
             except Exception:
                 # check_for_updates logs why
                 release = None
+            if self._closed:
+                return
             try:
                 self._checked.emit(release)
             except RuntimeError:
@@ -234,11 +311,15 @@ class SystemTrayManager(QObject):
 
     def _open_checked(self, release_info: ReleaseInfo | None) -> None:
         self._checking = False
+        if self._closed or not self._hwnd:
+            return
         if release_info is not None:
             self._set_update_badge(release_info)
             self._open_update_dialog(release_info)
 
     def _set_update_badge(self, release_info: ReleaseInfo | None = None):
+        if self._closed or not self._hwnd:
+            return
         self._update_available = True
         self._pending_release_info = release_info
         badged = _app_icon(badge=True)
@@ -263,6 +344,8 @@ class SystemTrayManager(QObject):
         return True
 
     def _show_context_menu(self) -> None:
+        if self._closed or not self._hwnd or self._menu_open:
+            return
         actions: list[Callable[[], object]] = []
 
         def add_item(menu: int, label: str, action: Callable[[], object]) -> None:
@@ -273,6 +356,10 @@ class SystemTrayManager(QObject):
             AppendMenu(menu, MF_SEPARATOR, 0, "")
 
         menu = CreatePopupMenu()
+        if not menu:
+            return
+        chosen = 0
+        self._menu_open = True
         try:
             if self._update_available:
                 add_item(menu, "Update Available", self._open_update_dialog)
@@ -307,19 +394,37 @@ class SystemTrayManager(QObject):
             # menu stays open only after a message switches to that window
             SetForegroundWindow(self._hwnd)
             chosen = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, x, y, self._hwnd)
-            PostMessage(self._hwnd, WM_NULL, 0, 0)
+            if self._hwnd:
+                PostMessage(self._hwnd, WM_NULL, 0, 0)
         finally:
+            self._menu_open = False
             DestroyMenu(menu)
-        if chosen:
+        if chosen and not self._closed and self._hwnd:
             actions[chosen - 1]()
 
     def _show_about_dialog(self):
+        if self._closed or not self._hwnd:
+            return
+        engine = self._bar_manager.engine
+        try:
+            if sip.isdeleted(engine):
+                return
+        except TypeError:
+            pass
         if self._about is None:
             self._about = About(self)
             self._about.updateRequested.connect(self._open_update_dialog)
-        self._about.show(self._bar_manager.engine)
+        self._about.show(engine)
 
     def _open_update_dialog(self, release_info: ReleaseInfo | None = None):
+        if self._closed or not self._hwnd:
+            return
+        engine = self._bar_manager.engine
+        try:
+            if sip.isdeleted(engine):
+                return
+        except TypeError:
+            pass
         release_info = release_info or self._pending_release_info
         if release_info is not None:
-            show_update(self._bar_manager.engine, release_info)
+            show_update(engine, release_info)

@@ -92,10 +92,12 @@ class LogitechManager(QObject):
         self._no_battery: set[tuple[str, int]] = set()
         self._tasks: deque[tuple[str, str, int]] = deque()
         self._commands: SimpleQueue[str] = SimpleQueue()
-        self._wake = CreateEvent(None, False, False, None)
+        self._wake_lock = threading.Lock()
+        self._wake: int = CreateEvent(None, False, False, None) or 0
         self._rescan_at: float | None = time.monotonic()
         self._sw_id = 0
         self._stopping = False
+        self._quit_connected = False
         self._rows: list[dict[str, Any]] = []
         self._refreshing = False
         self._thread = threading.Thread(target=self._run, name="LogitechManager", daemon=True)
@@ -103,49 +105,107 @@ class LogitechManager(QObject):
     @classmethod
     def acquire(cls) -> LogitechManager:
         if cls._instance is None:
-            cls._instance = cls()
-            cls._instance.start()
+            instance = cls()
+            if QCoreApplication.closingDown():
+                instance.stop(wait=False)
+                return instance
+            instance.start()
+            if not instance._wake:
+                return instance
+            cls._instance = instance
         cls._users += 1
         return cls._instance
 
     def release(self) -> None:
-        type(self)._users = max(type(self)._users - 1, 0)
-        if type(self)._users > 0:
-            return
-        type(self)._instance = None
-        self.stop()
+        if type(self)._instance is self:
+            type(self)._users = max(type(self)._users - 1, 0)
+            if type(self)._users > 0:
+                return
+            type(self)._instance = None
+        self.stop(wait=False)
 
     @property
     def rows(self) -> list[dict[str, Any]]:
         return list(self._rows)
 
-    def refresh(self) -> None:
-        self._command("refresh")
+    def refresh(self) -> bool:
+        return self._command("refresh")
 
     def start(self) -> None:
-        self._thread.start()
+        if not self._wake:
+            logger.error("Cannot create Logitech wake event")
+            with self._wake_lock:
+                self._stopping = True
+            return
+        with self._wake_lock:
+            if self._stopping:
+                return
+            self._thread.start()
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.stop)
+            self._quit_connected = True
 
-    def stop(self) -> None:
-        if self._stopping:
+    def _disconnect_about_to_quit(self) -> None:
+        if not self._quit_connected:
             return
-        self._stopping = True
-        if self._thread.ident is None:
-            # Never started
-            CloseHandle(self._wake)
+        self._quit_connected = False
+        app = QCoreApplication.instance()
+        if app is None:
             return
-        SetEvent(self._wake)
-        self._thread.join(3)
+        try:
+            app.aboutToQuit.disconnect(self.stop)
+        except TypeError, RuntimeError:
+            pass
 
-    def _command(self, command: str) -> None:
-        self._commands.put(command)
-        SetEvent(self._wake)
+    def _close_wake(self) -> None:
+        with self._wake_lock:
+            self._stopping = True
+            wake = self._wake
+            self._wake = 0
+        if wake:
+            CloseHandle(wake)
+
+    def stop(self, wait: bool = True) -> None:
+        self._disconnect_about_to_quit()
+        if type(self)._instance is self:
+            type(self)._instance = None
+            type(self)._users = 0
+        with self._wake_lock:
+            if self._stopping:
+                return
+            self._stopping = True
+            started = self._thread.ident is not None
+            wake = self._wake
+            if not started:
+                self._wake = 0
+            elif wake:
+                SetEvent(wake)
+        if not started:
+            if wake:
+                CloseHandle(wake)
+            return
+        if wait:
+            self._thread.join(3)
+
+    def _command(self, command: str) -> bool:
+        with self._wake_lock:
+            if self._stopping or not self._wake or (self._thread.ident is not None and not self._thread.is_alive()):
+                return False
+            self._commands.put(command)
+            SetEvent(self._wake)
+            return True
 
     def _run(self) -> None:
-        arrivals = HidArrivals(lambda: self._command("rescan"))
+        arrivals: HidArrivals | None = None
         try:
+            if not self._wake:
+                return
+
+            def _on_arrival() -> None:
+                self._command("rescan")
+
+            arrivals = HidArrivals(_on_arrival)
             while not self._stopping:
                 self._take_commands()
                 self._finish_refresh()
@@ -163,12 +223,26 @@ class LogitechManager(QObject):
         except Exception:
             logger.exception("The Logitech thread stopped")
         finally:
-            arrivals.close()
+            if arrivals is not None:
+                arrivals.close()
             for endpoint in list(self._endpoints.values()):
                 for collection in endpoint.collections:
                     collection.close()
             self._endpoints.clear()
-            CloseHandle(self._wake)
+            self._close_wake()
+            if type(self)._instance is self:
+                type(self)._instance = None
+                type(self)._users = 0
+            pending_refresh = self._refreshing
+            self._refreshing = False
+            while True:
+                try:
+                    if self._commands.get_nowait() == "refresh":
+                        pending_refresh = True
+                except Empty:
+                    break
+            if pending_refresh:
+                self.refresh_finished.emit()
 
     def _take_commands(self) -> None:
         while True:
@@ -185,7 +259,7 @@ class LogitechManager(QObject):
                         self._schedule("battery", device.endpoint, device.index)
 
     def _finish_refresh(self) -> None:
-        if self._refreshing and not any(task[0] == "battery" for task in self._tasks):
+        if self._refreshing and not any(task[0] in ("battery", "probe") for task in self._tasks):
             self._refreshing = False
             self.refresh_finished.emit()
 
@@ -197,7 +271,9 @@ class LogitechManager(QObject):
         self._tasks.append(item)
 
     def _wait(self, timeout_ms: int) -> tuple[Endpoint, bytes] | None:
-        collections = [(endpoint, c) for endpoint in self._endpoints.values() for c in endpoint.collections]
+        if not self._wake:
+            return None
+        collections = [(endpoint, c) for endpoint in self._endpoints.values() for c in endpoint.collections if c.event]
         collections = collections[:MAX_COLLECTIONS]
         handles = (HANDLE * (len(collections) + 1))(self._wake, *(c.event for _, c in collections))
         result = WaitForMultipleObjects(len(handles), handles, False, timeout_ms)
@@ -223,6 +299,7 @@ class LogitechManager(QObject):
             return
         del self._endpoints[endpoint.key]
         self._tasks = deque(task for task in self._tasks if task[1] != endpoint.key)
+        self._no_battery = {key for key in self._no_battery if key[0] != endpoint.key}
         self._set_offline(lambda device: device.endpoint == endpoint.key)
 
     def _rescan(self) -> None:
@@ -236,10 +313,14 @@ class LogitechManager(QObject):
                 endpoint = Endpoint(key, infos[0].usage_page)
             opened = {c.info.path for c in endpoint.collections}
             for info in infos:
-                if info.path in opened or sum(len(e.collections) for e in self._endpoints.values()) >= MAX_COLLECTIONS:
+                total = sum(len(e.collections) for e in self._endpoints.values()) + (
+                    len(endpoint.collections) if new else 0
+                )
+                if info.path in opened or total >= MAX_COLLECTIONS:
                     continue
                 if (collection := Collection.open(info)) is not None:
                     endpoint.collections.append(collection)
+                    opened.add(info.path)
             if new and endpoint.collection(hidpp.LONG_LENGTH) is not None:
                 self._endpoints[key] = endpoint
                 self._start(endpoint)
@@ -353,6 +434,7 @@ class LogitechManager(QObject):
             if linked:
                 self._schedule("probe", endpoint.key, index)
             else:
+                self._no_battery.discard((endpoint.key, index))
                 self._set_offline(lambda device: device.endpoint == endpoint.key and device.index == index)
             return
         if (event := hidpp.notification_feature(report)) is None:

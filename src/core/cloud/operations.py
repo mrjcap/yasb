@@ -1,12 +1,15 @@
 """Backup, restore and save-a-copy as objects that own what they create."""
 
 import logging
+import time
 from collections.abc import Callable
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QLockFile, QObject, QThread, pyqtSignal
+from PyQt6 import sip
+from PyQt6.QtCore import QCoreApplication, QLockFile, QObject, QThread, pyqtSignal, pyqtSlot
 from PyQt6.QtNetwork import QNetworkReply
 
 from core.cloud.api import ApiClient, ApiError, Call, save_reply
@@ -31,10 +34,63 @@ _NOT_READY = "Not ready yet. Wait for your account to finish loading and try aga
 _winding_down: set[QThread] = set()
 """Live worker threads. Destroying a running QThread aborts the process."""
 
+_winding_down_ops: set[Operation] = set()
+"""Settled operations whose worker thread outlived SHUTDOWN_WAIT_MS and still owns cloud.lock."""
+
 
 def _forget(thread: QThread) -> None:
     _winding_down.discard(thread)
-    thread.deleteLater()
+    if not sip.isdeleted(thread):
+        thread.deleteLater()
+
+
+def wait_for_winding_down(timeout_ms: int = SHUTDOWN_WAIT_MS) -> bool:
+    """Drain deferred worker threads while pumping Qt events so cleanup slots run and unlock cloud.lock."""
+    if not _winding_down_ops and not _winding_down:
+        return True
+
+    deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+    while _winding_down_ops or _winding_down:
+        if QCoreApplication.instance() is not None:
+            QCoreApplication.processEvents()
+
+        for op in list(_winding_down_ops):
+            if sip.isdeleted(op):
+                _winding_down_ops.discard(op)
+                continue
+            thread = op.worker_thread()
+            if thread is None or sip.isdeleted(thread) or not thread.isRunning():
+                op.complete_deferred_cleanup()
+
+        for thread in list(_winding_down):
+            if sip.isdeleted(thread) or not thread.isRunning():
+                _forget(thread)
+
+        if not _winding_down_ops and not _winding_down:
+            break
+
+        remaining_ms = int((deadline - time.monotonic()) * 1000)
+        if remaining_ms <= 0:
+            break
+
+        live_threads: list[QThread] = []
+        for op in list(_winding_down_ops):
+            if sip.isdeleted(op):
+                continue
+            thread = op.worker_thread()
+            if thread is not None and not sip.isdeleted(thread) and thread.isRunning():
+                live_threads.append(thread)
+        for thread in list(_winding_down):
+            if not sip.isdeleted(thread) and thread.isRunning() and thread not in live_threads:
+                live_threads.append(thread)
+
+        if not live_threads:
+            continue
+        live_threads[0].wait(min(remaining_ms, 50))
+
+    if QCoreApplication.instance() is not None:
+        QCoreApplication.processEvents()
+    return not _winding_down_ops and not _winding_down
 
 
 class Operation(QObject):
@@ -45,17 +101,41 @@ class Operation(QObject):
     failed = pyqtSignal(str)  # why, in a sentence the user can read
     finished = pyqtSignal(object)  # the result, or None if it failed or was cancelled
 
-    def __init__(self, api: ApiClient, session: Session, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        api: ApiClient,
+        session: Session,
+        parent: QObject | None = None,
+        *,
+        lock: QLockFile | None = None,
+        owns_lock: bool = True,
+    ) -> None:
         super().__init__(parent)
         self._api = api
         self._session = session
-        self._lock: QLockFile | None = None
+        self._lock: QLockFile | None = lock
+        self._owns_lock = owns_lock if lock is not None else True
         self._thread: QThread | None = None
         self._worker: PrepareWorker | DecryptWorker | None = None
         self._call: Call | None = None
         self._reply: QNetworkReply | None = None
         self._temp: list[Path] = []
         self._settled = False
+        self._released = False
+        self._pending_result: object = None
+        self._pending_message = ""
+
+    @property
+    def settled(self) -> bool:
+        return self._settled
+
+    def worker_thread(self) -> QThread | None:
+        """The live worker thread, if one is still winding down."""
+        return self._thread
+
+    def complete_deferred_cleanup(self) -> None:
+        """Finish deferred cleanup once the worker thread has stopped."""
+        self._on_deferred_worker_finished()
 
     def start(self) -> None:
         raise NotImplementedError
@@ -75,22 +155,21 @@ class Operation(QObject):
         if self._settled:
             return
         self._settled = True
-        self._release()
-        if message:
-            self.failed.emit(message)
-        self.finished.emit(result)
+        self._pending_result = result
+        self._pending_message = message
+        if self._release():
+            self._finish_settle()
 
-    def _release(self) -> None:
-        """Transfers first, then files: an upload holds its blob open and Windows will not
-        delete an open file."""
-        call, self._call = self._call, None
-        if call is not None:
-            call.abort()
-        reply, self._reply = self._reply, None
-        if reply is not None:
-            reply.abort()
-            reply.deleteLater()
-        self._stop_worker(cancel=True)
+    def _finish_settle(self) -> None:
+        if self._pending_message and not sip.isdeleted(self):
+            self.failed.emit(self._pending_message)
+        if not sip.isdeleted(self):
+            self.finished.emit(self._pending_result)
+
+    def _cleanup_resources(self) -> None:
+        if self._released:
+            return
+        self._released = True
         for path in self._temp:
             try:
                 path.unlink(missing_ok=True)
@@ -98,11 +177,52 @@ class Operation(QObject):
                 pass  # a file we cannot delete must not cost us the lock
         self._temp.clear()
         if self._lock is not None:
-            self._lock.unlock()
+            if self._owns_lock:
+                self._lock.unlock()
             self._lock = None
+
+    @pyqtSlot()
+    def _on_deferred_worker_finished(self) -> None:
+        if self._released:
+            return
+        thread = self._thread
+        self._thread = self._worker = None
+        if thread is not None and not sip.isdeleted(thread):
+            with suppress(TypeError, RuntimeError):
+                thread.finished.disconnect(self._on_deferred_worker_finished)
+        _winding_down_ops.discard(self)
+        self._cleanup_resources()
+        self._finish_settle()
+        if not sip.isdeleted(self):
+            self.deleteLater()
+
+    def _release(self) -> bool:
+        """Transfers first, then files: an upload holds its blob open and Windows will not
+        delete an open file. Returns False when a worker thread is still running and lock/temp
+        release has been deferred until `thread.finished`."""
+        call, self._call = self._call, None
+        if call is not None:
+            call.abort()
+        reply, self._reply = self._reply, None
+        if reply is not None:
+            reply.abort()
+            reply.deleteLater()
+        if not self._stop_worker(cancel=True):
+            thread = self._thread
+            if thread is not None:
+                self.setParent(None)
+                _winding_down_ops.add(self)
+                thread.finished.connect(self._on_deferred_worker_finished)
+                if not thread.isRunning():
+                    self._on_deferred_worker_finished()
+                return False
+        self._cleanup_resources()
+        return True
 
     def _claim(self) -> bool:
         """Take the configuration lock. False when a backup or restore already holds it."""
+        if self._lock is not None:
+            return True
         lock = config_lock()
         if not lock.tryLock(0):
             return False
@@ -123,18 +243,20 @@ class Operation(QObject):
         self._thread, self._worker = thread, worker
         thread.start()
 
-    def _stop_worker(self, *, cancel: bool) -> None:
+    def _stop_worker(self, *, cancel: bool) -> bool:
         """Retire the worker thread. quit() cannot interrupt a running run(), so the worker
-        is told to stop first."""
+        is told to stop first. Returns True when no worker thread remains running."""
         thread, worker = self._thread, self._worker
         if thread is None:
-            return
-        self._thread = self._worker = None
+            return True
 
         if cancel and worker is not None:
             worker.cancel()
         thread.quit()
-        thread.wait(SHUTDOWN_WAIT_MS)
+        if thread.wait(SHUTDOWN_WAIT_MS):
+            self._thread = self._worker = None
+            return True
+        return False
 
     def _send(self, call: Call, then: Callable[[dict[str, Any]], object]) -> None:
         """Hold on to an in-flight call so cancelling can abort it."""
@@ -174,12 +296,16 @@ class BackupOperation(Operation):
         note: str,
         max_total_bytes: int,
         parent: QObject | None = None,
+        lock: QLockFile | None = None,
+        owns_lock: bool = True,
     ) -> None:
-        super().__init__(api, session, parent)
+        super().__init__(api, session, parent, lock=lock, owns_lock=owns_lock)
         self._note = note
         self._max_total_bytes = max_total_bytes
 
     def start(self) -> None:
+        if self._settled:
+            return
         master_key = self._session.master_key
         if master_key is None:
             self._fail(_NOT_READY)
@@ -244,6 +370,8 @@ class RestoreOperation(Operation):
         self._snapshot_id = snapshot_id
 
     def start(self) -> None:
+        if self._settled:
+            return
         if not self._claim():
             self._fail(BUSY_MESSAGE)
             return
@@ -275,6 +403,8 @@ class SaveCopyOperation(Operation):
         self._target = target
 
     def start(self) -> None:
+        if self._settled:
+            return
         self.status.emit("Downloading...")
         blob = self._keep(download_blob())
         self._download(self._snapshot_id, blob, lambda: self._apply(blob))
@@ -355,6 +485,8 @@ class Operations(QObject):
         operation.failed.connect(self.failed)
         operation.finished.connect(partial(self._ended, operation, on_result=on_result))
         self.busy.emit(True)
+        if operation.settled:
+            return
         try:
             operation.start()
         except Exception as exc:
@@ -362,10 +494,13 @@ class Operations(QObject):
             self.failed.emit(str(exc))
 
     def _ended(self, operation: Operation, result: object, on_result: Callable[[Any], object]) -> None:
+        if sip.isdeleted(self):
+            return
         if self._active is operation:
             self._active = None
             self.busy.emit(False)
-        operation.deleteLater()
+        if not sip.isdeleted(operation):
+            operation.deleteLater()
         if result is not None:
             on_result(result)
 

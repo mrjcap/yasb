@@ -13,9 +13,11 @@ import logging
 import os
 import shlex
 import subprocess
+import tempfile
+import time
 from ctypes import WinError
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from core.services.taskbar.pin_context import (
     WindowContext,
@@ -61,6 +63,13 @@ class PinManager:
 
     # Cache: normalized shortcut display name -> shortcut path
     _shortcut_name_cache: dict[str, str] = {}
+
+    @staticmethod
+    def _is_host_executable(exe_path: str | None) -> bool:
+        """Whether exe_path hosts unrelated snap-ins/applets that must not share exe-level shortcut caches."""
+        if not exe_path:
+            return False
+        return Path(exe_path).stem.lower() in ("mmc", "rundll32")
 
     @staticmethod
     def _parse_unique_id(unique_id: str) -> tuple[str, str, str]:
@@ -139,6 +148,12 @@ class PinManager:
         """Get the path to the pinned apps JSON file."""
         return app_data_path("services/taskbar/pins.json")
 
+    @staticmethod
+    def _copy_pins_data(
+        pinned_apps: dict[str, dict[str, str]], pinned_order: list[str]
+    ) -> tuple[dict[str, dict[str, str]], list[str]]:
+        return {uid: dict(meta) for uid, meta in pinned_apps.items()}, list(pinned_order)
+
     def load_pinned_apps(self) -> None:
         """Load pinned apps from disk using global cache to avoid redundant file reads."""
         file_path = self.get_pinned_apps_file()
@@ -147,6 +162,10 @@ class PinManager:
             should_reload = False
 
             if not file_path.exists():
+                if PinManager._apps_global_cache["file_path"] == str(file_path):
+                    PinManager._apps_global_cache["data"] = None
+                    PinManager._apps_global_cache["mtime"] = None
+                PinManager._shortcut_cache.clear()
                 self.pinned_apps = {}
                 self.pinned_order = []
                 return
@@ -161,14 +180,34 @@ class PinManager:
 
             if should_reload:
                 with open(file_path, encoding="utf-8") as f:
-                    data = json.load(f)
-                    PinManager._apps_global_cache["data"] = data
-                    PinManager._apps_global_cache["file_path"] = str(file_path)
-                    PinManager._apps_global_cache["mtime"] = current_mtime
+                    loaded: Any = json.load(f)
+                if not isinstance(loaded, dict):
+                    raise ValueError("Pinned apps file root must be a JSON object")
+                raw_data = cast(dict[str, Any], loaded)
+                raw_apps = raw_data.get("pinned_apps", {})
+                raw_order = raw_data.get("pinned_order", [])
+                if not isinstance(raw_apps, dict) or not isinstance(raw_order, list):
+                    raise ValueError("Pinned apps file has invalid schema")
+                apps_dict = cast(dict[Any, Any], raw_apps)
+                order_list = cast(list[Any], raw_order)
+                apps_copy: dict[str, dict[str, str]] = {
+                    str(uid): {str(k): str(v) for k, v in cast(dict[Any, Any], meta).items()}
+                    for uid, meta in apps_dict.items()
+                    if isinstance(meta, dict)
+                }
+                order_copy: list[str] = [str(uid) for uid in order_list]
+                PinManager._apps_global_cache["data"] = {
+                    "pinned_apps": apps_copy,
+                    "pinned_order": order_copy,
+                }
+                PinManager._apps_global_cache["file_path"] = str(file_path)
+                PinManager._apps_global_cache["mtime"] = current_mtime
 
             data = PinManager._apps_global_cache["data"] or {}
-            self.pinned_apps = data.get("pinned_apps", {})
-            self.pinned_order = data.get("pinned_order", [])
+            self.pinned_apps, self.pinned_order = self._copy_pins_data(
+                data.get("pinned_apps", {}),
+                data.get("pinned_order", []),
+            )
 
             PinManager._shortcut_cache.clear()
             for unique_id, metadata in self.pinned_apps.items():
@@ -184,8 +223,7 @@ class PinManager:
 
                     # Skip caching for mmc.exe and rundll32.exe - they host different snap-ins
                     # Maybe revisit this later with more context and understanding
-                    exe_name = Path(exe_path).stem.lower()
-                    if exe_name not in ("mmc", "rundll32"):
+                    if not PinManager._is_host_executable(exe_path):
                         for key in normalized_targets(exe_path):
                             PinManager._shortcut_cache[key] = shortcut_path
                 except Exception:
@@ -200,23 +238,58 @@ class PinManager:
             self.pinned_apps = {}
             self.pinned_order = []
 
-    def save_pinned_apps(self) -> None:
-        """Save pinned apps to disk and update global cache."""
+    def save_pinned_apps(self) -> bool | None:
+        """Save pinned apps atomically to disk and update global cache. Returns True on success, False on failure."""
         file_path = self.get_pinned_apps_file()
+        tmp_path: Path | None = None
         try:
+            apps_copy, order_copy = self._copy_pins_data(self.pinned_apps, self.pinned_order)
             data: dict[str, Any] = {
-                "pinned_apps": self.pinned_apps,
-                "pinned_order": self.pinned_order,
+                "pinned_apps": apps_copy,
+                "pinned_order": order_copy,
             }
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            payload = json.dumps(data, indent=2, ensure_ascii=False)
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=file_path.parent,
+                prefix=f".{file_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = Path(f.name)
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+
+            for attempt in range(5):
+                try:
+                    os.replace(tmp_path, file_path)
+                    tmp_path = None
+                    break
+                except PermissionError:
+                    if file_path.is_dir() or attempt == 4:
+                        raise
+                    time.sleep(0.01 * (attempt + 1))
 
             PinManager._apps_global_cache["data"] = data
             PinManager._apps_global_cache["file_path"] = str(file_path)
-            PinManager._apps_global_cache["mtime"] = file_path.stat().st_mtime
+            try:
+                PinManager._apps_global_cache["mtime"] = file_path.stat().st_mtime
+            except OSError as exc:
+                logging.warning("Saved pinned apps but could not stat %s: %s", file_path, exc)
+                PinManager._apps_global_cache["mtime"] = None
+            return True
 
         except Exception as exc:
             logging.error("Error saving pinned apps: %s", exc)
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return False
 
     @staticmethod
     def _resolve_pin_metadata(context: WindowContext, base_title: str | None = None) -> dict[str, str]:
@@ -244,14 +317,16 @@ class PinManager:
                 cmdline_title = extract_title_from_cmdline(cmdline_text)
 
         if exe_path and not aumid and not context.is_explorer and not context.explorer_path:
-            for key in normalized_targets(exe_path):
-                cached_shortcut = PinManager._shortcut_cache.get(key)
-                if cached_shortcut:
-                    if os.path.exists(cached_shortcut):
-                        shortcut_path = cached_shortcut
-                        shortcut_name = Path(cached_shortcut).stem
-                        break
-                    PinManager._shortcut_cache.pop(key, None)
+            is_host = PinManager._is_host_executable(exe_path)
+            if not is_host:
+                for key in normalized_targets(exe_path):
+                    cached_shortcut = PinManager._shortcut_cache.get(key)
+                    if cached_shortcut:
+                        if os.path.exists(cached_shortcut):
+                            shortcut_path = cached_shortcut
+                            shortcut_name = Path(cached_shortcut).stem
+                            break
+                        PinManager._shortcut_cache.pop(key, None)
 
             if not shortcut_path:
                 ensure_cmdline_hints()
@@ -266,7 +341,7 @@ class PinManager:
                     app_shortcut = find_app_shortcut(
                         exe_path,
                         candidate_names=filtered_candidates,
-                        shortcut_cache=PinManager._shortcut_cache,
+                        shortcut_cache={} if is_host else PinManager._shortcut_cache,
                     )
                     if app_shortcut:
                         shortcut_path, shortcut_name = app_shortcut
@@ -277,8 +352,9 @@ class PinManager:
                         )
                         if fallback:
                             shortcut_path, shortcut_name = fallback
-                            for key in normalized_targets(exe_path):
-                                PinManager._shortcut_cache[key] = shortcut_path
+                            if not is_host:
+                                for key in normalized_targets(exe_path):
+                                    PinManager._shortcut_cache[key] = shortcut_path
 
         elif aumid and not shortcut_path:
             # AUMID apps can be either:
@@ -303,16 +379,18 @@ class PinManager:
 
                 # Only search for shortcuts if this is a Win32 app (no !App suffix)
                 if not is_uwp_or_pwa and exe_path:
+                    is_host = PinManager._is_host_executable(exe_path)
                     # This is a Win32 app with AUMID - search for shortcut by exe path
                     # First check cache
-                    for key in normalized_targets(exe_path):
-                        cached_shortcut = PinManager._shortcut_cache.get(key)
-                        if cached_shortcut:
-                            if os.path.exists(cached_shortcut):
-                                shortcut_path = cached_shortcut
-                                shortcut_name = Path(cached_shortcut).stem
-                                break
-                            PinManager._shortcut_cache.pop(key, None)
+                    if not is_host:
+                        for key in normalized_targets(exe_path):
+                            cached_shortcut = PinManager._shortcut_cache.get(key)
+                            if cached_shortcut:
+                                if os.path.exists(cached_shortcut):
+                                    shortcut_path = cached_shortcut
+                                    shortcut_name = Path(cached_shortcut).stem
+                                    break
+                                PinManager._shortcut_cache.pop(key, None)
 
                     # If not in cache, search by name
                     if not shortcut_path:
@@ -328,7 +406,7 @@ class PinManager:
                             app_shortcut = find_app_shortcut(
                                 exe_path,
                                 candidate_names=filtered_candidates,
-                                shortcut_cache=PinManager._shortcut_cache,
+                                shortcut_cache={} if is_host else PinManager._shortcut_cache,
                             )
                             if app_shortcut:
                                 shortcut_path, shortcut_name = app_shortcut
@@ -339,8 +417,9 @@ class PinManager:
                                 )
                                 if fallback:
                                     shortcut_path, shortcut_name = fallback
-                                    for key in normalized_targets(exe_path):
-                                        PinManager._shortcut_cache[key] = shortcut_path
+                                    if not is_host:
+                                        for key in normalized_targets(exe_path):
+                                            PinManager._shortcut_cache[key] = shortcut_path
 
         best_title = base_title or ""
 
@@ -508,6 +587,7 @@ class PinManager:
         """
         Pin an application to the taskbar (pinned apps are global across all monitors).
         """
+        prev_apps, prev_order = self._copy_pins_data(self.pinned_apps, self.pinned_order)
         try:
             unique_id, metadata = self.get_app_identifier(hwnd, window_data, resolve_shortcut=True)
 
@@ -516,7 +596,7 @@ class PinManager:
                 logging.warning("Cannot pin app - unable to determine valid identifier")
                 return None
 
-            self.pinned_apps[unique_id] = metadata
+            self.pinned_apps[unique_id] = dict(metadata)
 
             # Handle position in pinned_order
             if unique_id in self.pinned_order:
@@ -533,27 +613,80 @@ class PinManager:
                 else:
                     self.pinned_order.append(unique_id)
 
-            self.save_pinned_apps()
+            if self.save_pinned_apps() is False:
+                self.pinned_apps, self.pinned_order = prev_apps, prev_order
+                return None
 
             return unique_id
 
         except Exception as e:
+            self.pinned_apps, self.pinned_order = prev_apps, prev_order
             logging.error("Error pinning app: %s", e)
             return None
 
     def unpin(self, unique_id: str) -> None:
         """Unpin an app by its unique id."""
-        if self.pinned_apps.pop(unique_id, None) is None:
+        if unique_id not in self.pinned_apps:
             return
+        prev_apps, prev_order = self._copy_pins_data(self.pinned_apps, self.pinned_order)
+        self.pinned_apps.pop(unique_id, None)
         if unique_id in self.pinned_order:
             self.pinned_order.remove(unique_id)
-        self.save_pinned_apps()
+        if self.save_pinned_apps() is False:
+            self.pinned_apps, self.pinned_order = prev_apps, prev_order
 
     def update_pinned_order(self, new_order: list[str]) -> None:
         """Update the pinned order."""
         if new_order != self.pinned_order:
-            self.pinned_order = new_order
-            self.save_pinned_apps()
+            prev_order = list(self.pinned_order)
+            self.pinned_order = list(new_order)
+            if self.save_pinned_apps() is False:
+                self.pinned_order = prev_order
+
+    @staticmethod
+    def _split_windows_args(arguments: str) -> list[str]:
+        """Split a Windows command-line argument string using MSVCRT/CommandLineToArgvW quoting rules."""
+        args: list[str] = []
+        i = 0
+        n = len(arguments)
+        while i < n:
+            while i < n and arguments[i] in (" ", "\t"):
+                i += 1
+            if i >= n:
+                break
+            token: list[str] = []
+            in_quotes = False
+            while i < n:
+                ch = arguments[i]
+                if not in_quotes and ch in (" ", "\t"):
+                    break
+                if ch == "\\":
+                    bs_count = 0
+                    while i < n and arguments[i] == "\\":
+                        bs_count += 1
+                        i += 1
+                    if i < n and arguments[i] == '"':
+                        token.append("\\" * (bs_count // 2))
+                        if bs_count % 2 == 1:
+                            token.append('"')
+                            i += 1
+                        else:
+                            in_quotes = not in_quotes
+                            i += 1
+                    else:
+                        token.append("\\" * bs_count)
+                elif ch == '"':
+                    if in_quotes and i + 1 < n and arguments[i + 1] == '"':
+                        token.append('"')
+                        i += 2
+                    else:
+                        in_quotes = not in_quotes
+                        i += 1
+                else:
+                    token.append(ch)
+                    i += 1
+            args.append("".join(token))
+        return args
 
     @staticmethod
     def _launch_exe(exe_path: str, arguments: str = "", working_dir: str | None = None) -> None:
@@ -568,15 +701,7 @@ class PinManager:
         try:
             cmd = [exe_path]
             if arguments:
-                try:
-                    # Use shlex to split arguments, then strip quotes from each arg
-                    parsed_args = shlex.split(arguments, posix=False)
-                    # Remove surrounding quotes if shlex preserved them
-                    cleaned_args = [arg.strip('"') for arg in parsed_args]
-                    cmd.extend(cleaned_args)
-                except ValueError:
-                    # Fallback to simple split if shlex fails
-                    cmd.extend(arguments.split())
+                cmd.extend(PinManager._split_windows_args(arguments))
 
             subprocess.Popen(
                 cmd,
@@ -596,6 +721,21 @@ class PinManager:
             else:
                 raise
 
+    @staticmethod
+    def _launch_aumid(aumid: str, extra_arguments: str = "") -> None:
+        """Launch an AUMID app via shell:AppsFolder, falling back to direct AUMID activation."""
+        apps_folder_target = f"shell:AppsFolder\\{aumid}"
+        if extra_arguments:
+            try:
+                os.startfile(apps_folder_target, arguments=extra_arguments)
+            except Exception:
+                os.startfile(aumid, arguments=extra_arguments)
+        else:
+            try:
+                os.startfile(apps_folder_target)
+            except Exception:
+                os.startfile(aumid)
+
     def launch_pinned_app(self, unique_id: str, extra_arguments: str = "") -> None:
         """
         Launch a pinned application completely detached from the parent process.
@@ -610,26 +750,8 @@ class PinManager:
 
             # Launch AUMID apps (UWP) unless a shortcut override exists
             if id_type == "aumid" and not shortcut_path:
-                # Prefer shell:AppsFolder for plain launches to avoid falling back to default browser
-                try:
-                    if extra_arguments:
-                        os.startfile(value, arguments=extra_arguments)
-                    else:
-                        os.startfile(f"shell:AppsFolder\\{value}")
-                    return
-                except Exception:
-                    try:
-                        if extra_arguments:
-                            os.startfile(f"shell:AppsFolder\\{value}", arguments=extra_arguments)
-                        else:
-                            os.startfile(f"shell:AppsFolder\\{value}")
-                        return
-                    except Exception:
-                        if extra_arguments:
-                            os.startfile(value, arguments=extra_arguments)
-                        else:
-                            os.startfile(value)
-                        return
+                PinManager._launch_aumid(value, extra_arguments)
+                return
 
             if id_type == "aumid" and shortcut_path and os.path.exists(shortcut_path) and not extra_arguments:
                 os.startfile(shortcut_path)
@@ -671,6 +793,8 @@ class PinManager:
                 # Combine shortcut arguments with extra arguments
                 all_args = f"{arguments} {extra_arguments}".strip()
                 PinManager._launch_exe(target, all_args, working_dir)
+            elif id_type == "aumid":
+                PinManager._launch_aumid(value, extra_arguments)
             else:
                 logging.warning("Cannot launch app %s - no valid target", unique_id)
 

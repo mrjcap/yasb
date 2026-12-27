@@ -1,6 +1,8 @@
 import io
 import logging
-from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
+from threading import Event
 from typing import Any
 
 from core.services.quick_launch.base_provider import (
@@ -17,6 +19,8 @@ from core.services.quick_launch.providers.resources.icons import (
     ICON_WARNING,
 )
 from core.utils.shell_utils import shell_open
+
+_HISTORY_TIMEOUT = 5.0
 
 try:
     from PIL import Image
@@ -51,7 +55,18 @@ class ClipboardHistoryProvider(BaseProvider):
         super().__init__(config)
         cfg = config or {}
         self._max_items: int = max(1, int(cfg.get("max_items", 30)))
+        self._lock = threading.Lock()
+        self._generation = 0
         self._history_items: dict[str, Any] = {}
+        self._cached_status: str | None = None
+        self._cached_entries: list[dict[str, Any]] | None = None
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._cached_status = None
+            self._cached_entries = None
+            self._history_items = {}
 
     @staticmethod
     def _trim(value: str, max_chars: int = 120) -> str:
@@ -122,16 +137,45 @@ class ClipboardHistoryProvider(BaseProvider):
             raise RuntimeError("Clipboard history API unavailable")
         return Clipboard.get_history_items_async().get()
 
-    def _load_history(self) -> tuple[str, list[dict[str, Any]]]:
+    def _load_history(self, cancel_event: Event | None = None) -> tuple[str, list[dict[str, Any]]]:
         if Clipboard is None or ClipboardHistoryItemsResultStatus is None:
             return "unavailable", []
 
-        try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                result = pool.submit(self._get_history_items_mta).result(timeout=5)
-        except Exception as exc:
-            logging.warning("Clipboard history query failed: %s", exc)
+        if cancel_event and cancel_event.is_set():
+            return "cancelled", []
+
+        with self._lock:
+            gen = self._generation
+
+        done = threading.Event()
+        holder: dict[str, Any] = {}
+
+        def _fetch() -> None:
+            try:
+                holder["result"] = self._get_history_items_mta()
+            except BaseException as exc:
+                holder["error"] = exc
+            finally:
+                done.set()
+
+        thread = threading.Thread(target=_fetch, name="clipboard-history-mta", daemon=True)
+        thread.start()
+        deadline = time.monotonic() + _HISTORY_TIMEOUT
+        while not done.is_set():
+            if cancel_event and cancel_event.is_set():
+                return "cancelled", []
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logging.warning("Clipboard history query timed out")
+                return "error", []
+            done.wait(timeout=min(0.05, remaining))
+        if "error" in holder:
+            logging.warning("Clipboard history query failed: %s", holder["error"])
             return "error", []
+        result = holder["result"]
+
+        if cancel_event and cancel_event.is_set():
+            return "cancelled", []
 
         status = result.status
         if status == ClipboardHistoryItemsResultStatus.ACCESS_DENIED:
@@ -141,22 +185,26 @@ class ClipboardHistoryProvider(BaseProvider):
         if status != ClipboardHistoryItemsResultStatus.SUCCESS:
             return "error", []
 
-        self._history_items.clear()
+        new_history_items: dict[str, Any] = {}
         entries: list[dict[str, Any]] = []
 
         for item in list(result.items)[: self._max_items]:
+            if cancel_event and cancel_event.is_set():
+                return "cancelled", []
             item_id = str(item.id)
             content = item.content
             ts_full = self._format_time(item.timestamp)
             ts_short = self._format_time(item.timestamp, "%I:%M %p")
             formats = self._get_formats(content)
             entry: dict[str, Any] = {"id": item_id, "timestamp": ts_short}
-            self._history_items[item_id] = item
+            new_history_items[item_id] = item
 
             # Text
             if "Text" in formats:
                 try:
                     text = content.get_text_async().get()
+                    if cancel_event and cancel_event.is_set():
+                        return "cancelled", []
                     if text:
                         chars, words, lines = self._text_stats(text)
                         full_text = text.strip()
@@ -185,9 +233,13 @@ class ClipboardHistoryProvider(BaseProvider):
             # Image
             if "Bitmap" in formats:
                 try:
+                    if cancel_event and cancel_event.is_set():
+                        return "cancelled", []
                     stream_ref = content.get_bitmap_async().get()
                     if stream_ref:
                         blob, (w, h) = self._read_image_bytes(stream_ref)
+                        if cancel_event and cancel_event.is_set():
+                            return "cancelled", []
                         dim = f"{w}x{h}" if w and h else "Unknown"
                         size_label = f" - {self._format_bytes(len(blob))}" if blob else ""
                         entry.update(
@@ -216,6 +268,16 @@ class ClipboardHistoryProvider(BaseProvider):
                 preview={},
             )
             entries.append(entry)
+
+        if cancel_event and cancel_event.is_set():
+            return "cancelled", []
+
+        with self._lock:
+            if gen != self._generation:
+                return "cancelled", []
+            self._history_items = new_history_items
+            self._cached_status = "success"
+            self._cached_entries = list(entries)
 
         return "success", entries
 
@@ -267,6 +329,10 @@ class ClipboardHistoryProvider(BaseProvider):
         ]
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query = self.get_query_text(text).strip()
         query_lower = query.lower()
 
@@ -274,8 +340,18 @@ class ClipboardHistoryProvider(BaseProvider):
         if query_lower in {"clear", "clear all", "clear history"}:
             return self._clear_results()
 
-        # Load history
-        status, items = self._load_history()
+        # Use per-popup session cache if already loaded, otherwise load once
+        with self._lock:
+            cached_status = self._cached_status
+            cached_entries = list(self._cached_entries) if self._cached_entries is not None else None
+
+        if cached_status == "success" and cached_entries is not None:
+            status, items = cached_status, cached_entries
+        else:
+            status, items = self._load_history(cancel_event=cancel_event)
+            if status == "cancelled":
+                return []
+
         if status != "success":
             return self._status_result(status)
 
@@ -292,6 +368,8 @@ class ClipboardHistoryProvider(BaseProvider):
         # Filter by query
         results: list[ProviderResult] = []
         for entry in items:
+            if cancel_event and cancel_event.is_set():
+                return []
             title = entry["title"]
             desc = entry["description"]
             if query_lower and query_lower not in f"{title} {desc}".lower():
@@ -335,6 +413,11 @@ class ClipboardHistoryProvider(BaseProvider):
         try:
             if action == "clear_history":
                 Clipboard.clear_history()
+                with self._lock:
+                    self._generation += 1
+                    self._history_items = {}
+                    self._cached_status = None
+                    self._cached_entries = None
                 return False
 
             if action == "open_settings":
@@ -343,12 +426,8 @@ class ClipboardHistoryProvider(BaseProvider):
 
             if action == "restore":
                 item_id = str(result.action_data.get("item_id", ""))
-                item = self._history_items.get(item_id)
-                if not item:
-                    # Re-load in case items were stale
-                    status, _ = self._load_history()
-                    if status == "success":
-                        item = self._history_items.get(item_id)
+                with self._lock:
+                    item = self._history_items.get(item_id)
                 if item:
                     Clipboard.set_history_item_as_content(item)
                     return True
@@ -369,11 +448,9 @@ class ClipboardHistoryProvider(BaseProvider):
 
     def execute_context_menu_action(self, action_id: str, result: ProviderResult) -> ProviderMenuActionResult:
         item_id = str(result.action_data.get("item_id", ""))
-        item = self._history_items.get(item_id)
 
         if action_id == "copy":
-            if not item:
-                self._load_history()
+            with self._lock:
                 item = self._history_items.get(item_id)
             if item and Clipboard is not None:
                 try:
@@ -383,15 +460,16 @@ class ClipboardHistoryProvider(BaseProvider):
             return ProviderMenuActionResult(close_popup=True)
 
         if action_id == "delete":
-            if not item:
-                self._load_history()
-                item = self._history_items.get(item_id)
+            with self._lock:
+                item = self._history_items.pop(item_id, None)
+                self._generation += 1
+                self._cached_status = None
+                self._cached_entries = None
             if item and Clipboard is not None:
                 try:
                     Clipboard.delete_item_from_history(item)
                 except Exception as exc:
                     logging.warning("Clipboard delete failed: %s", exc)
-            self._history_items.pop(item_id, None)
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()

@@ -35,9 +35,9 @@ Stopping a program does not stop the programs it started: a command run through 
 running after cmd.exe is stopped, so long-running commands should be a list.
 """
 
-import codecs
 import json
 import logging
+import msvcrt
 import os
 import subprocess
 import threading
@@ -51,6 +51,7 @@ from PyQt6.QtCore import QCoreApplication, QObject, QTimer, QVariant, pyqtProper
 
 from core.utils.qml import qml_property
 from core.utils.shell_utils import shell_open
+from core.utils.win32.bindings.kernel32 import CancelIoEx
 
 # text and json give the whole output once a run ends; lines and jsonLines give each line as it is printed
 FORMATS = ("text", "json", "lines", "jsonLines")
@@ -58,6 +59,8 @@ STREAMS = ("lines", "jsonLines")
 # A runaway program cannot fill YASB's memory: past this, it is stopped
 MAX_OUTPUT = 16 * 1024 * 1024
 MAX_ERROR_OUTPUT = 1024 * 1024
+# Deeply nested JSON overflows PyQt6's recursive QVariant conversion on Windows worker thread stacks
+MAX_JSON_DEPTH = 256
 # How long a run waits for its output after its program ended. A program it started can keep the output open.
 DRAIN_SECONDS = 0.5
 
@@ -109,12 +112,25 @@ class _Handle:
         self.process: subprocess.Popen[bytes] | None = None
         self.reason = ""
 
+    @property
+    def stopped(self) -> bool:
+        with self._lock:
+            return bool(self.reason)
+
+    def stop_reason(self) -> str:
+        with self._lock:
+            return self.reason
+
     def attach(self, process: subprocess.Popen[bytes]) -> None:
         with self._lock:
             self.process = process
             stopped = bool(self.reason)
         if stopped:
-            process.kill()
+            try:
+                process.kill()
+            except OSError:
+                # It has ended already or cannot be terminated during teardown
+                pass
 
     def stop(self, reason: str) -> None:
         with self._lock:
@@ -126,6 +142,39 @@ class _Handle:
             except OSError:
                 # It has ended already
                 pass
+
+
+def _parse_json(text: str) -> QVariant:
+    """Parses JSON and enforces a nesting limit before converting to QVariant."""
+    parsed: Any = json.loads(text)
+    stack: list[tuple[list[object] | dict[object, object], int]] = []
+    if isinstance(parsed, list):
+        stack.append((cast(list[object], parsed), 1))
+    elif isinstance(parsed, dict):
+        stack.append((cast(dict[object, object], parsed), 1))
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError(f"JSON nesting exceeds {MAX_JSON_DEPTH} levels")
+        children = item if isinstance(item, list) else item.values()
+        for child in children:
+            if isinstance(child, list):
+                stack.append((cast(list[object], child), depth + 1))
+            elif isinstance(child, dict):
+                stack.append((cast(dict[object, object], child), depth + 1))
+    return QVariant(parsed)
+
+
+def _cancel_pipe(pipe: Any) -> None:
+    """Cancels a blocked synchronous pipe read so a reader thread exits promptly after drain timeout."""
+    if pipe is None:
+        return
+    try:
+        fd = pipe.fileno()
+        os_handle = msvcrt.get_osfhandle(fd)
+    except AttributeError, OSError, ValueError:
+        return
+    CancelIoEx(os_handle, None)
 
 
 def _run(settings: dict[str, Any], handle: _Handle, line: Any, done: Any) -> None:
@@ -149,8 +198,9 @@ def _start(settings: dict[str, Any], handle: _Handle, line: Any) -> Outcome:
     stream = form in STREAMS
     if encoding:
         try:
-            codecs.lookup(encoding)
-        except LookupError:
+            # Decoding a non-empty byte validates text codecs and rejects binary transforms like hex/base64/zlib
+            b"a".decode(encoding, errors="replace")
+        except LookupError, TypeError:
             return Outcome(-1, f"Unknown encoding {encoding}")
     try:
         process = subprocess.Popen(
@@ -164,47 +214,87 @@ def _start(settings: dict[str, Any], handle: _Handle, line: Any) -> Outcome:
         )
     except OSError as problem:
         return Outcome(-1, f"Could not start {program_name(command)}: {problem.strerror or problem}")
-    handle.attach(process)
+
     output, errors = bytearray(), bytearray()
+    stopped_draining = threading.Event()
+    pipes = (process.stdout, process.stderr)
+    readers: list[threading.Thread] = []
 
     def read_output(pipe: BufferedReader) -> None:
-        # A line is read at most one byte past the limit, so one endless line cannot fill memory
-        while chunk := pipe.readline(MAX_OUTPUT + 1) if stream else pipe.read1(65536):
-            if len(output) + len(chunk) > MAX_OUTPUT:
-                handle.stop(f"Printed more than {MAX_OUTPUT // (1024 * 1024)} MB")
-                return
-            if not stream:
-                output.extend(chunk)
-                continue
-            text = decode(chunk, encoding).rstrip("\r\n")
-            if form == "lines":
-                line(text)
-            elif text.strip():
-                try:
-                    line(QVariant(json.loads(text)))
-                except ValueError as problem:
-                    line(ValueError(f"A line is not JSON: {problem}"))
+        try:
+            # A line is read at most one byte past the limit, so one endless line cannot fill memory
+            while not stopped_draining.is_set() and (
+                chunk := pipe.readline(MAX_OUTPUT + 1) if stream else pipe.read1(65536)
+            ):
+                if stopped_draining.is_set():
+                    return
+                if len(output) + len(chunk) > MAX_OUTPUT:
+                    handle.stop(f"Printed more than {MAX_OUTPUT // (1024 * 1024)} MB")
+                    return
+                if not stream:
+                    output.extend(chunk)
+                    continue
+                text = decode(chunk, encoding).rstrip("\r\n")
+                if stopped_draining.is_set():
+                    return
+                if form == "lines":
+                    line(text)
+                elif text.strip():
+                    try:
+                        line(_parse_json(text))
+                    except (ValueError, RecursionError) as problem:
+                        line(ValueError(f"A line is not JSON: {problem}"))
+        except Exception as problem:
+            if not stopped_draining.is_set():
+                handle.stop(str(problem))
 
     def read_errors(pipe: BufferedReader) -> None:
-        # Read to the end, so the program never waits on a full pipe, and keep the start
-        while chunk := pipe.read1(65536):
-            errors.extend(chunk[: max(0, MAX_ERROR_OUTPUT - len(errors))])
+        try:
+            # Read to the end, so the program never waits on a full pipe, and keep the start
+            while not stopped_draining.is_set() and (chunk := pipe.read1(65536)):
+                errors.extend(chunk[: max(0, MAX_ERROR_OUTPUT - len(errors))])
+        except Exception as problem:
+            if not stopped_draining.is_set():
+                handle.stop(str(problem))
 
-    readers = [
-        threading.Thread(target=read_output, args=(cast(BufferedReader, process.stdout),), daemon=True),
-        threading.Thread(target=read_errors, args=(cast(BufferedReader, process.stderr),), daemon=True),
-    ]
-    for reader in readers:
-        reader.start()
     try:
-        exit_code = process.wait(timeout / 1000 if timeout > 0 else None)
-    except subprocess.TimeoutExpired:
-        handle.stop(f"Stopped after {timeout} ms")
-        exit_code = process.wait()
-    for reader in readers:
-        reader.join(DRAIN_SECONDS)
+        handle.attach(process)
+        readers = [
+            threading.Thread(target=read_output, args=(cast(BufferedReader, process.stdout),), daemon=True),
+            threading.Thread(target=read_errors, args=(cast(BufferedReader, process.stderr),), daemon=True),
+        ]
+        for reader in readers:
+            reader.start()
+        try:
+            exit_code = process.wait(timeout / 1000 if timeout > 0 else None)
+        except subprocess.TimeoutExpired:
+            handle.stop(f"Stopped after {timeout} ms")
+            exit_code = process.wait()
+        for reader in readers:
+            reader.join(DRAIN_SECONDS)
+    finally:
+        stopped_draining.set()
+        if process.poll() is None:
+            handle.stop("Stopped")
+            try:
+                process.wait(timeout=DRAIN_SECONDS)
+            except OSError, subprocess.TimeoutExpired:
+                pass
+        for reader, pipe in zip(readers, pipes):
+            if reader.is_alive():
+                _cancel_pipe(pipe)
+                reader.join(DRAIN_SECONDS)
+            if reader.is_alive():
+                _cancel_pipe(pipe)
+                reader.join(0.1)
+        for index, pipe in enumerate(pipes):
+            if pipe is not None and (index >= len(readers) or not readers[index].is_alive()):
+                try:
+                    pipe.close()
+                except OSError, ValueError:
+                    pass
 
-    error = handle.reason
+    error = handle.stop_reason()
     error_text = decode(bytes(errors), encoding).replace("\r\n", "\n")
     if not error and exit_code != 0:
         first = error_text.strip().splitlines()
@@ -215,8 +305,8 @@ def _start(settings: dict[str, Any], handle: _Handle, line: Any) -> Outcome:
     data = None
     if form == "json":
         try:
-            data = QVariant(json.loads(text))
-        except ValueError as problem:
+            data = _parse_json(text)
+        except (ValueError, RecursionError) as problem:
             return Outcome(exit_code, f"The output is not JSON: {problem}", "", error_text)
     return Outcome(exit_code, "", QVariant(text), error_text, data)
 
@@ -290,6 +380,8 @@ class Process(QObject):
         self._handle: _Handle | None = None
         # Answers from an earlier run are dropped
         self._run_number = 0
+        self._halted = False
+        self._restart_pending = False
         # Between runs; started at 0 first, once QML has set the settings
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -308,11 +400,17 @@ class Process(QObject):
             return
         self.settings[name] = value
         self.settingsChanged.emit()
+        if sip.isdeleted(self) or self._halted:
+            return
         if name in ("interval", "active"):
-            self._timer.start(0)
+            if self.settings["active"] and self.settings["interval"] > 0:
+                if self._handle is None:
+                    self._timer.start(0)
+            else:
+                self._timer.stop()
 
     def _tick(self) -> None:
-        if self.settings["active"] and self.settings["interval"] > 0:
+        if not self._halted and self.settings["active"] and self.settings["interval"] > 0:
             self.run()
 
     @qml_property("QVariant", notify=changed)
@@ -353,16 +451,24 @@ class Process(QObject):
     @pyqtSlot()
     def run(self) -> None:
         """Starts a run, unless one is running."""
+        if self._halted or sip.isdeleted(self):
+            return
         self._timer.stop()
         command = self.settings["command"]
-        if self._handle is not None or not (command.strip() if isinstance(command, str) else command):
+        if not (command.strip() if isinstance(command, str) else command):
             return
+        if self._handle is not None:
+            if self._handle.stopped:
+                self._restart_pending = True
+            return
+        self._restart_pending = False
         self._run_number += 1
         number = self._run_number
         handle = self._handle = _Handle()
         settings = {**self.settings, "command": command.strip() if isinstance(command, str) else command}
         if settings["format"] not in FORMATS:
             settings["format"] = "text"
+        run_format: str = settings["format"]
         signals = _RunSignals()
         _running.add(signals)
 
@@ -370,7 +476,7 @@ class Process(QObject):
             if sip.isdeleted(self):
                 handle.stop("Stopped")
             else:
-                self._on_line(number, value)
+                self._on_line(number, run_format, value)
 
         def on_done(outcome: Outcome) -> None:
             _running.discard(signals)
@@ -378,7 +484,7 @@ class Process(QObject):
             # on whichever thread the collector runs, which Qt does not allow
             signals.deleteLater()
             if not sip.isdeleted(self):
-                self._on_done(number, outcome)
+                self._on_done(number, run_format, outcome)
 
         signals.line.connect(on_line)
         signals.done.connect(on_done)
@@ -423,47 +529,62 @@ class Process(QObject):
 
     @pyqtSlot()
     def kill(self) -> None:
+        self._restart_pending = False
         if self._handle is not None:
             self._handle.stop("Stopped")
 
-    def _on_line(self, number: int, value: Any) -> None:
-        if number != self._run_number:
+    def _on_line(self, number: int, run_format: str, value: Any) -> None:
+        if number != self._run_number or self._handle is None:
             return
         if isinstance(value, ValueError):
             self._error = str(value)
-        elif self.settings["format"] == "lines":
+        elif run_format == "lines":
             self._output = value
         else:
             self._data, self._error = value, ""
         self.changed.emit()
+        if sip.isdeleted(self):
+            return
         if not isinstance(value, ValueError):
             self.received.emit(value)
 
-    def _on_done(self, number: int, outcome: Outcome) -> None:
+    def _on_done(self, number: int, run_format: str, outcome: Outcome) -> None:
         if number != self._run_number:
             return
         self._handle = None
+        restart, self._restart_pending = self._restart_pending, False
         self._exit_code = outcome.exit_code
         self._duration = int((time.monotonic() - self._started) * 1000)
         self._error_output = outcome.error_output
         self._error = outcome.error
-        if not outcome.error and self.settings["format"] not in STREAMS:
+        if not outcome.error and run_format not in STREAMS:
             self._output = outcome.output
-            if self.settings["format"] == "json":
+            if run_format == "json":
                 self._data = outcome.data
         if outcome.error:
             logging.warning("Command %r: %s", self.settings["command"], outcome.error)
         self.changed.emit()
+        if sip.isdeleted(self):
+            return
         if outcome.error:
             self.failed.emit(outcome.error)
         else:
             self.finished.emit(outcome.exit_code)
-        if self.settings["active"] and self.settings["interval"] > 0:
+        if sip.isdeleted(self) or self._halted or number != self._run_number or self._handle is not None:
+            return
+        if restart:
+            self.run()
+        elif self.settings["active"] and self.settings["interval"] > 0 and not self._timer.isActive():
             self._timer.start(self.settings["interval"])
 
+    @pyqtSlot()
     def _halt(self) -> None:
-        """Stops the run as the widget goes or YASB quits. Only touches Python state, as the object may be gone."""
+        """Stops the run as the widget goes or YASB quits. Checks sip.isdeleted before touching Qt state."""
+        self._halted = True
+        self._restart_pending = False
         self._run_number += 1
         handle, self._handle = self._handle, None
+        if not sip.isdeleted(self) and not sip.isdeleted(self._timer):
+            self._timer.stop()
         if handle is not None:
             handle.stop("Stopped")

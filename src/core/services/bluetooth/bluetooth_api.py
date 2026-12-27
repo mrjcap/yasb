@@ -202,7 +202,7 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
         logger.warning("Bluetooth open_adapter_watch failed: %s", e)
         return None
 
-    state: dict[str, Any] = {"ready": False, "watcher": watcher, "tokens": [], "handlers": []}
+    state: dict[str, Any] = {"ready": False, "closed": False, "watcher": watcher, "tokens": [], "handlers": []}
 
     def _fire(kind: str) -> None:
         try:
@@ -211,7 +211,7 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
             logger.warning("Bluetooth adapter watch callback failed: %s", e)
 
     def on_added(_sender: DeviceWatcher, info: DeviceInformation) -> None:
-        if not state["ready"]:
+        if state["closed"] or not state["ready"]:
             return
         device_id = getattr(info, "id", "") or ""
         if _is_bluetooth_adapter_id(device_id):
@@ -220,7 +220,7 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
             _fire("DeviceAdded")
 
     def on_removed(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
-        if not state["ready"]:
+        if state["closed"] or not state["ready"]:
             return
         device_id = getattr(update, "id", "") or ""
         if _is_bluetooth_adapter_id(device_id):
@@ -229,26 +229,28 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
             _fire("DeviceRemoved")
 
     def on_updated(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
-        if not state["ready"]:
+        if state["closed"] or not state["ready"]:
             return
         if _is_bluetooth_adapter_id(getattr(update, "id", "") or ""):
             _fire("Updated")
 
     def on_enum_completed(_sender: DeviceWatcher, _args: Any) -> None:
+        if state["closed"]:
+            return
         state["ready"] = True
 
     # Keep handler refs alive on the state object (WinRT only holds weak-ish tokens).
     state["handlers"] = [on_added, on_removed, on_updated, on_enum_completed]
     try:
-        state["tokens"] = [
-            watcher.add_added(on_added),
-            watcher.add_removed(on_removed),
-            watcher.add_updated(on_updated),
-            watcher.add_enumeration_completed(on_enum_completed),
-        ]
+        tokens: list[Any] = state["tokens"]
+        tokens.append(watcher.add_added(on_added))
+        tokens.append(watcher.add_removed(on_removed))
+        tokens.append(watcher.add_updated(on_updated))
+        tokens.append(watcher.add_enumeration_completed(on_enum_completed))
         watcher.start()
     except Exception as e:
         logger.warning("Bluetooth adapter watcher start failed: %s", e)
+        close_adapter_watch(state)
         return None
     return state
 
@@ -256,9 +258,14 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
 def close_adapter_watch(state: Any | None) -> None:
     if not state:
         return
+    # Fence callbacks before removing tokens or stopping the watcher.
+    state["closed"] = True
+    state["ready"] = False
     watcher = state.get("watcher")
     tokens: list[Any] = state.get("tokens") or []
     if watcher is None:
+        state["tokens"] = []
+        state["handlers"] = []
         return
     try:
         removers = (
@@ -280,6 +287,7 @@ def close_adapter_watch(state: Any | None) -> None:
     except Exception as e:
         logger.warning("Bluetooth close_adapter_watch failed: %s", e)
     finally:
+        state["closed"] = True
         state["ready"] = False
         state["watcher"] = None
         state["tokens"] = []

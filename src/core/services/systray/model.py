@@ -2,9 +2,11 @@ import json
 import logging
 import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass
-from typing import Any, override
+from pathlib import Path
+from typing import Any, cast, override
 
 from PyQt6.QtCore import (
     QAbstractListModel,
@@ -157,6 +159,7 @@ class SystrayModel(QObject):
         self._pinned_icons = IconList(self)
         self._unpinned_icons = IconList(self)
         self._state: dict[str, IconState] = {}
+        self._loaded_state: dict[str, IconState] = {}
         self._screen_id = ""
 
         # QML supplies the settings after constructing the model
@@ -224,16 +227,19 @@ class SystrayModel(QObject):
             self._place(icon)
         self._publish()
 
+    def _saved_state(self, icon: TrayIcon) -> IconState | None:
+        return self._state.get(icon.state_key, self._state.get(icon.data.exe_path))
+
     def _place(self, icon: TrayIcon) -> None:
         """Place an icon using its saved state."""
-        saved = self._state.get(icon.state_key, self._state.get(icon.data.exe_path))
+        saved = self._saved_state(icon)
         icons = self._pinned if saved is not None and saved.is_pinned else self._unpinned
         index = saved.index if saved is not None else len(self._state)
         at = next((i for i, other in enumerate(icons) if self._sort_index(other) > index), len(icons))
         icons.insert(at, icon)
 
     def _sort_index(self, icon: TrayIcon) -> int:
-        saved = self._state.get(icon.state_key)
+        saved = self._saved_state(icon)
         return saved.index if saved is not None else len(self._state)
 
     @pyqtSlot(object)
@@ -375,31 +381,68 @@ class SystrayModel(QObject):
 
     def _load_state(self) -> None:
         self._screen_id = screen_id(self.setting("screenName"))
-        file_path = app_data_path(f"services/systray/{self._screen_id}.json")
+        file_path = Path(app_data_path(f"services/systray/{self._screen_id}.json"))
         self._state = {}
         try:
             with open(file_path, encoding="utf-8") as f:
                 self._state = {k: IconState.from_dict(v) for k, v in json.load(f).items()}
         except FileNotFoundError:
             pass
-        except json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError:
-            logger.warning("State file decode error. Ignoring.")
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError) as e:
+            logger.warning("State file load error. Ignoring: %s", e)
+        self._loaded_state = dict(self._state)
+
+    @pyqtSlot()
+    def saveState(self) -> None:
+        self._save_state()
 
     @pyqtSlot()
     def _save_state(self) -> None:
         if self._tray is None:
             return
         self._update_state()
-        file_path = app_data_path(f"services/systray/{self._screen_id}.json")
+        loaded_state: dict[str, IconState] = getattr(self, "_loaded_state", {})
+        changed = {k: v for k, v in self._state.items() if loaded_state.get(k) != v}
+        if not changed:
+            return
+        file_path = Path(app_data_path(f"services/systray/{self._screen_id}.json"))
         saved_state: dict[str, Any] = {}
         try:
             with open(file_path, encoding="utf-8") as f:
-                saved_state = json.load(f)
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                saved_state = cast(dict[str, Any], raw)
+            else:
+                logger.warning("State file decode error. Ignoring.")
         except FileNotFoundError:
             pass
-        except json.JSONDecodeError:
-            logger.warning("State file decode error. Ignoring.")
+        except (OSError, json.JSONDecodeError) as e:
+            logger.warning("State file read error. Ignoring: %s", e)
         # Preserve entries saved by other bars on this screen.
-        new_state = saved_state | {k: v.__dict__ for k, v in self._state.items()}
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(json.dumps(new_state, indent=2))
+        new_state = saved_state | {k: v.__dict__ for k, v in changed.items()}
+        tmp_path: Path | None = None
+        try:
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=file_path.parent,
+                prefix=f".{file_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = Path(f.name)
+                f.write(json.dumps(new_state, indent=2))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, file_path)
+            tmp_path = None
+        except OSError as e:
+            logger.warning("State file save error: %s", e)
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return
+        self._loaded_state = dict(self._state)

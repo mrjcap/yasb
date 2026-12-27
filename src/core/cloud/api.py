@@ -7,10 +7,15 @@ aborts everything outstanding in closeEvent.
 
 import json
 import logging
+import os
+import tempfile
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
 
+from PyQt6 import sip
 from PyQt6.QtCore import QByteArray, QFile, QIODevice, QObject, QTimer, QUrl, pyqtSignal
 from PyQt6.QtNetwork import (
     QNetworkAccessManager,
@@ -79,6 +84,8 @@ def error_from(status: int, body: bytes) -> ApiError:
 
 def reply_error(reply: QNetworkReply) -> ApiError:
     """The same, for the download path, which streams a raw reply rather than using Call."""
+    if hasattr(reply, "property") and reply.property("timed_out") is True:
+        return ApiError("The server did not respond in time", code="timeout")
     if reply.error() == QNetworkReply.NetworkError.OperationCanceledError:
         # We aborted it, so there is nothing to report.
         return ApiError("", code="cancelled")
@@ -92,12 +99,29 @@ def save_reply(reply: QNetworkReply, path: Path) -> ApiError | None:
     A failed write is a return value, never an exception: this runs in a `finished` slot,
     where an exception aborts the process with nothing printed.
     """
+    tmp_path: str | None = None
     try:
         if reply.error() != QNetworkReply.NetworkError.NoError:
             return reply_error(reply)
         try:
-            path.write_bytes(bytes(reply.readAll()))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = bytes(reply.readAll())
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(data)
+                tmp.flush()
+            os.replace(tmp_path, path)
+            tmp_path = None
         except OSError as exc:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
             return ApiError(f"Could not save the download: {exc.strerror or exc}", code="write_failed")
         return None
     finally:
@@ -164,25 +188,45 @@ class Call(QObject):
         reply.deleteLater()
 
         if error == QNetworkReply.NetworkError.OperationCanceledError:
-            self.finished.emit()
+            if not sip.isdeleted(self):
+                self.finished.emit()
+            if not sip.isdeleted(self):
+                self.deleteLater()
             return
 
         if 200 <= status < 300:
-            payload = _decode(body)
-            # Not a JSON object becomes an empty one: consumers use .get(), and an
-            # AttributeError inside a Qt slot takes the process down instead of surfacing.
-            self.succeeded.emit(payload if isinstance(payload, dict) else {})
+            if not body.strip():
+                self.succeeded.emit({})
+            else:
+                payload = _decode(body)
+                if isinstance(payload, dict):
+                    self.succeeded.emit(payload)
+                else:
+                    failure = ApiError(
+                        "Unexpected non-JSON response from YASB Cloud.",
+                        code="invalid_response",
+                        status=status,
+                    )
+                    logger.warning("api %s -> %s %s", reply.request().url().path(), status, failure.code)
+                    self.failed.emit(failure)
         else:
             failure = error_from(status, body)
             logger.warning("api %s -> %s %s", reply.request().url().path(), status, failure.code)
             self.failed.emit(failure)
-        self.finished.emit()
+        if not sip.isdeleted(self):
+            self.finished.emit()
+        if not sip.isdeleted(self):
+            self.deleteLater()
 
     def _cleanup(self) -> None:
         if self._reply is not None:
             self._reply.deleteLater()
             self._reply = None
-        self.finished.emit()
+        self._device = None
+        if not sip.isdeleted(self):
+            self.finished.emit()
+        if not sip.isdeleted(self):
+            self.deleteLater()
 
 
 class ApiClient(QObject):
@@ -201,13 +245,23 @@ class ApiClient(QObject):
         request = QNetworkRequest(QUrl(f"{API_BASE_URL}{API_PREFIX}{path}"))
         request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         request.setRawHeader(b"User-Agent", f"YASB-Cloud/{BUILD_VERSION}".encode())
-        # The bearer token is on this request, so never follow a redirect down to http.
+        # Never follow redirects automatically: Qt6 forwards raw Authorization headers across origins.
         request.setAttribute(
-            QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy
+            QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy
         )
         if authenticated and self._session.tokens.access_token:
             request.setRawHeader(b"Authorization", f"Bearer {self._session.tokens.access_token}".encode())
         return request
+
+    @staticmethod
+    def _backup_path(backup_id: str, suffix: str = "") -> str:
+        return f"/backups/{quote(backup_id, safe='')}{suffix}"
+
+    def _session_snapshot(self) -> tuple[int | None, str | None]:
+        session_gen = cast(int | None, getattr(self._session, "auth_generation", None))
+        tokens = getattr(self._session, "tokens", None)
+        expected_token = cast(str | None, getattr(tokens, "access_token", None))
+        return session_gen, expected_token
 
     def _track(self, call: Call) -> Call:
         self._calls.append(call)
@@ -234,19 +288,36 @@ class ApiClient(QObject):
         return self._track(Call(reply, self))
 
     def _authenticated(self, verb: str, path: str, body: dict[str, Any] | None = None) -> Call:
-        """`_send`, plus: a 401 from this route ends the session.
+        """`_send`, plus: a 401 from this route ends the matching session generation.
 
         The device-flow calls and logout use `_send` instead, on purpose.
         """
+        session_gen, expected_token = self._session_snapshot()
         call = self._send(verb, path, body)
-        call.failed.connect(self._on_auth_failure)
+        call.failed.connect(partial(self._on_auth_failure, session_gen=session_gen, expected_token=expected_token))
         return call
 
-    def _on_auth_failure(self, error: ApiError) -> None:
-        if error.is_auth_failure:
-            logger.warning("signed out by the server: %s", error.code)
-            self._session.sign_out()
-            self.signed_out.emit()
+    def _on_auth_failure(
+        self,
+        error: ApiError,
+        *,
+        session_gen: int | None = None,
+        expected_token: str | None = None,
+    ) -> None:
+        if not error.is_auth_failure:
+            return
+        current_gen, current_token = self._session_snapshot()
+        if session_gen is not None and current_gen != session_gen:
+            logger.debug(
+                "ignoring stale auth failure from session generation %s (current=%s)", session_gen, current_gen
+            )
+            return
+        if expected_token is not None and current_token != expected_token:
+            logger.debug("ignoring stale auth failure for superseded token")
+            return
+        logger.warning("signed out by the server: %s", error.code)
+        self._session.sign_out()
+        self.signed_out.emit()
 
     def abort_all(self) -> None:
         for call in list(self._calls):
@@ -302,24 +373,25 @@ class ApiClient(QObject):
 
     def get_backup(self, backup_id: str) -> Call:
         """One snapshot, in the same shape the list returns it."""
-        return self._authenticated("GET", f"/backups/{backup_id}")
+        return self._authenticated("GET", self._backup_path(backup_id))
 
     def update_note(self, backup_id: str, note: str) -> Call:
-        return self._authenticated("PATCH", f"/backups/{backup_id}", {"note": note})
+        return self._authenticated("PATCH", self._backup_path(backup_id), {"note": note})
 
     def delete_backup(self, backup_id: str) -> Call:
-        return self._authenticated("DELETE", f"/backups/{backup_id}")
+        return self._authenticated("DELETE", self._backup_path(backup_id))
 
     def share_backup(self, backup_id: str) -> Call:
         """Publish a backup. The reply carries the page URL, which the server builds."""
-        return self._authenticated("POST", f"/backups/{backup_id}/share", {})
+        return self._authenticated("POST", self._backup_path(backup_id, "/share"), {})
 
     def unshare_backup(self, backup_id: str) -> Call:
-        return self._authenticated("DELETE", f"/backups/{backup_id}/share")
+        return self._authenticated("DELETE", self._backup_path(backup_id, "/share"))
 
     def upload(self, backup_id: str, blob: Path) -> Call:
         """Send the whole snapshot. Qt reads from the file, so it is never held in memory."""
-        request = self._request(f"/backups/{backup_id}/content")
+        session_gen, expected_token = self._session_snapshot()
+        request = self._request(self._backup_path(backup_id, "/content"))
         request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/octet-stream")
         request.setHeader(QNetworkRequest.KnownHeaders.ContentLengthHeader, blob.stat().st_size)
 
@@ -331,24 +403,44 @@ class ApiClient(QObject):
             handle.close()
             raise OSError("No reply for the upload")
         handle.setParent(reply)
-        return self._track(Call(reply, self, device=handle))
+        call = self._track(Call(reply, self, device=handle))
+        call.failed.connect(partial(self._on_auth_failure, session_gen=session_gen, expected_token=expected_token))
+        return call
 
     def download(self, backup_id: str) -> QNetworkReply:
         """The raw reply, so the caller can write it straight to disk.
 
         Given the same silence limit Call uses, and registered so abort_all reaches it.
         """
-        request = self._request(f"/backups/{backup_id}/content")
+        session_gen, expected_token = self._session_snapshot()
+        request = self._request(self._backup_path(backup_id, "/content"))
         reply = self._net.get(request)
         if reply is None:
             raise RuntimeError("No reply for the download")
 
+        def on_timeout() -> None:
+            logger.warning("api download timeout: %s", reply.request().url().path())
+            reply.setProperty("timed_out", True)
+            reply.abort()
+
+        def on_finished_auth() -> None:
+            if reply.error() == QNetworkReply.NetworkError.OperationCanceledError:
+                return
+            status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) or 0
+            if status == 401:
+                self._on_auth_failure(
+                    ApiError("Session has expired", code="unauthenticated", status=401),
+                    session_gen=session_gen,
+                    expected_token=expected_token,
+                )
+
         timer = QTimer(reply)
         timer.setSingleShot(True)
-        timer.timeout.connect(reply.abort)
+        timer.timeout.connect(on_timeout)
         timer.start(CONTROL_TIMEOUT_MS)
         reply.downloadProgress.connect(lambda *_: timer.start(CONTROL_TIMEOUT_MS))
         reply.finished.connect(timer.stop)
+        reply.finished.connect(on_finished_auth)
 
         self._downloads.append(reply)
         reply.finished.connect(lambda: self._downloads.remove(reply) if reply in self._downloads else None)

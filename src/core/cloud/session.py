@@ -10,7 +10,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from core.cloud.constants import (
     CLOUD_DIR_NAME,
@@ -56,6 +56,20 @@ def cloud_dir() -> Path:
     return base
 
 
+def _write_atomic(target: Path, data: bytes) -> None:
+    """Write `data` via a per-PID staging file and atomically replace `target`."""
+    staging = target.with_name(f"{target.name}.{os.getpid()}.partial")
+    try:
+        staging.write_bytes(data)
+        os.replace(staging, target)
+    except OSError:
+        try:
+            staging.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
 @dataclass(slots=True)
 class Session:
     """In-memory auth state, optionally persisted.
@@ -67,6 +81,7 @@ class Session:
     tokens: Tokens = field(default_factory=Tokens)
     master_key: bytes | None = None
     _directory: Path | None = None
+    auth_generation: int = 0
 
     @property
     def directory(self) -> Path:
@@ -77,18 +92,20 @@ class Session:
     def apply_login(self, payload: dict[str, Any]) -> bool:
         """Take a login reply, or return False and leave the session as it was.
 
-        The device token and master key fall back to what is held, since not every reply
-        carries them.
+        The device token and master key fall back to what is held only when staying on the
+        same account, never across an account switch.
         """
         try:
             user: dict[str, Any] = payload.get("user") or {}
+            incoming_user_id = str(user.get("id") or "")
+            same_account = not self.tokens.user_id or not incoming_user_id or incoming_user_id == self.tokens.user_id
             tokens = Tokens(
                 access_token=str(payload.get("access_token", "")),
-                device_token=str(payload.get("device_token") or self.tokens.device_token),
-                email=str(user.get("email", self.tokens.email)),
-                user_id=str(user.get("id", self.tokens.user_id)),
+                device_token=str(payload.get("device_token") or (self.tokens.device_token if same_account else "")),
+                email=str(user.get("email", self.tokens.email if same_account else "")),
+                user_id=incoming_user_id if incoming_user_id else (self.tokens.user_id if same_account else ""),
             )
-            master_key = self.master_key
+            master_key = self.master_key if same_account else None
             if raw := payload.get("master_key"):
                 master_key = base64.b64decode(raw)
         except AttributeError, TypeError, ValueError:
@@ -101,6 +118,7 @@ class Session:
 
         self.tokens = tokens
         self.master_key = master_key
+        self.auth_generation += 1
         self.save()
         return True
 
@@ -114,6 +132,7 @@ class Session:
         """
         self.tokens = Tokens()
         self.master_key = None
+        self.auth_generation += 1
         for name in (SESSION_FILE, VAULT_FILE):
             path = self.directory / name
             try:
@@ -125,13 +144,45 @@ class Session:
                     pass
 
     def save(self) -> None:
-        """Persist the session so the app opens signed in."""
+        """Persist the session so the app opens signed in.
+
+        Write the vault before the session so a concurrent reader never sees
+        `session.bin` without `vault.bin`. If `session.bin` fails after
+        `vault.bin` was replaced, roll `vault.bin` back so disk never keeps a
+        mismatched token/key pair.
+        """
+        vault_path = self.directory / VAULT_FILE
+        had_vault = False
+        previous_vault: bytes | None = None
+        wrote_vault = False
         try:
-            blob = json.dumps(self.tokens.to_json()).encode("utf-8")
-            (self.directory / SESSION_FILE).write_bytes(CryptProtectData(blob, DPAPI_SESSION_ENTROPY))
+            self.directory.mkdir(parents=True, exist_ok=True)
             if self.master_key is not None:
-                (self.directory / VAULT_FILE).write_bytes(CryptProtectData(self.master_key, DPAPI_VAULT_ENTROPY))
+                had_vault = vault_path.is_file()
+                if had_vault:
+                    try:
+                        previous_vault = vault_path.read_bytes()
+                    except OSError:
+                        previous_vault = None
+                _write_atomic(
+                    vault_path,
+                    CryptProtectData(self.master_key, DPAPI_VAULT_ENTROPY),
+                )
+                wrote_vault = True
+            blob = json.dumps(self.tokens.to_json()).encode("utf-8")
+            _write_atomic(
+                self.directory / SESSION_FILE,
+                CryptProtectData(blob, DPAPI_SESSION_ENTROPY),
+            )
         except CloudError, OSError:
+            if wrote_vault:
+                try:
+                    if previous_vault is not None:
+                        _write_atomic(vault_path, previous_vault)
+                    elif not had_vault:
+                        vault_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             # A cache that will not write is not a failed sign-in. It costs one next launch.
             pass
 
@@ -141,23 +192,37 @@ class Session:
         Both files or neither. Tokens without the vault would sign the user in with no way
         to decrypt anything, and that only shows up later, at a restore.
         """
+        self.tokens = Tokens()
+        self.master_key = None
         session_path = self.directory / SESSION_FILE
         vault_path = self.directory / VAULT_FILE
         if not session_path.is_file():
             return False
 
         try:
-            self.tokens = Tokens.from_json(
-                json.loads(CryptUnprotectData(session_path.read_bytes(), DPAPI_SESSION_ENTROPY))
-            )
-            if vault_path.is_file():
-                self.master_key = CryptUnprotectData(vault_path.read_bytes(), DPAPI_VAULT_ENTROPY)
+            session_raw = session_path.read_bytes()
+            vault_raw = vault_path.read_bytes() if vault_path.is_file() else None
+        except OSError as exc:
+            if isinstance(exc, PermissionError) or getattr(exc, "winerror", None) == 32:
+                return False
+            self.sign_out()
+            return False
+
+        try:
+            parsed: Any = json.loads(CryptUnprotectData(session_raw, DPAPI_SESSION_ENTROPY))
+            if not isinstance(parsed, dict):
+                self.sign_out()
+                return False
+            self.tokens = Tokens.from_json(cast(dict[str, Any], parsed))
+            if vault_raw is not None:
+                self.master_key = CryptUnprotectData(vault_raw, DPAPI_VAULT_ENTROPY)
         except CloudError, OSError, ValueError:
             self.sign_out()
             return False
 
-        if not self.tokens.access_token or self.master_key is None:
+        if not self.tokens.access_token or self.master_key is None or len(self.master_key) != KEY_LEN:
             self.sign_out()
             return False
 
+        self.auth_generation += 1
         return True

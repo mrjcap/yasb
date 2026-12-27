@@ -146,7 +146,7 @@ IApplicationView._methods_ = [  # pyright: ignore[reportPrivateUsage]
     STDMETHOD(HRESULT, "SetPosition", (POINTER(IApplicationViewPosition),)),
     STDMETHOD(HRESULT, "InsertAfterWindow", (HWND,)),
     STDMETHOD(HRESULT, "GetExtendedFramePosition", (POINTER(RECT),)),
-    COMMETHOD([], HRESULT, "GetAppUserModelId", (["out"], POINTER(PWSTR), "pId")),
+    COMMETHOD([], HRESULT, "GetAppUserModelId", (["out"], POINTER(c_void_p), "pId")),
     STDMETHOD(HRESULT, "SetAppUserModelId", (LPCWSTR,)),
     STDMETHOD(HRESULT, "IsEqualByAppUserModelId", (LPCWSTR, POINTER(UINT))),
     STDMETHOD(HRESULT, "GetViewState", (POINTER(UINT),)),

@@ -94,7 +94,7 @@ SetupPage {
                     required property string name
                     required property string title
 
-                    width: ListView.view.width
+                    width: ListView.view?.width ?? 0
                     implicitHeight: headerRow.implicitHeight + (index === 0 ? 0 : 16) + 4
 
                     RowLayout {
@@ -126,7 +126,7 @@ SetupPage {
                 WidgetCard {
                     required property int index
 
-                    width: ListView.view.width
+                    width: ListView.view?.width ?? 0
                     z: dragging ? 1 : 0
                     onDraggingChanged: {
                         list.dragged = dragging ? index : -1
@@ -287,7 +287,7 @@ SetupPage {
                     // Not visible, which also changes with the dialog's own visibility
                     readonly property bool matched: addDialog.matches(title, description)
 
-                    width: ListView.view.width
+                    width: ListView.view?.width ?? 0
                     height: matched ? implicitHeight : 0
                     visible: matched
                     // For the screen reader; the row below draws it

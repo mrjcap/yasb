@@ -20,11 +20,15 @@ def hicon_to_image(hicon: int) -> Image.Image | None:
         logging.error("GetIconInfo failed: %s", hicon)
         return None
     try:
+        if not icon_info.hbmColor:
+            return None
         bitmap = BITMAP()
         if GetObject(icon_info.hbmColor, sizeof(BITMAP), byref(bitmap)) == 0:
             logging.error("GetObjectW failed")
             return None
-        width, height = bitmap.bmWidth, bitmap.bmHeight
+        width, height = bitmap.bmWidth, abs(bitmap.bmHeight)
+        if width <= 0 or height <= 0:
+            return None
         hdc = GetDC(None)
         if hdc == 0:
             logging.error("GetDC failed")
@@ -33,7 +37,7 @@ def hicon_to_image(hicon: int) -> Image.Image | None:
             bi = BITMAPINFO()
             bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER)
             bi.bmiHeader.biWidth = width
-            bi.bmiHeader.biHeight = -abs(height)
+            bi.bmiHeader.biHeight = -height
             bi.bmiHeader.biPlanes = 1
             bi.bmiHeader.biBitCount = 32
             color_buffer = create_string_buffer(width * height * 4)
@@ -46,6 +50,8 @@ def hicon_to_image(hicon: int) -> Image.Image | None:
 
             # no alpha channel, use the AND mask (white = transparent)
             if img.getchannel("A").getextrema() == (0, 0):  # pyright: ignore[reportUnknownMemberType]
+                if not icon_info.hbmMask:
+                    return None
                 mask_buffer = create_string_buffer(width * height * 4)
                 if GetDIBits(hdc, icon_info.hbmMask, 0, height, byref(mask_buffer), byref(bi), DIB_RGB_COLORS) == 0:
                     logging.error("GetDIBits failed")
@@ -64,42 +70,47 @@ def hicon_to_image(hicon: int) -> Image.Image | None:
 
 def hbitmap_to_image(hbitmap: int) -> Image.Image | None:
     """Convert a Windows HBITMAP to a PIL Image. The bitmap is deleted afterwards."""
-    bmp = BITMAP()
-    res = GetObject(hbitmap, sizeof(BITMAP), byref(bmp))
-    if res == 0:
+    if not hbitmap:
         return None
-
-    width, height = bmp.bmWidth, bmp.bmHeight
-    bi = BITMAPINFO()
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER)
-    bi.bmiHeader.biWidth = width
-    bi.bmiHeader.biHeight = -abs(height)
-    bi.bmiHeader.biPlanes = 1
-    bi.bmiHeader.biBitCount = 32
-
-    buf_size = width * height * 4
-    pixel_buffer = (c_byte * buf_size)()
-
-    hdc = GetDC(None)
     try:
-        n = GetDIBits(
-            hdc,
-            HBITMAP(hbitmap),
-            0,
-            height,
-            byref(pixel_buffer),
-            byref(bi),
-            0,
-        )
-        if n == 0:
+        bmp = BITMAP()
+        if GetObject(hbitmap, sizeof(BITMAP), byref(bmp)) == 0:
             return None
-        raw_bytes = string_at(addressof(pixel_buffer), buf_size)
-        return Image.frombuffer(  # pyright: ignore[reportUnknownMemberType]
-            "RGBA", (width, height), raw_bytes, "raw", "BGRA", 0, 1
-        )
-    finally:
-        ReleaseDC(None, hdc)
+
+        width, height = bmp.bmWidth, abs(bmp.bmHeight)
+        if width <= 0 or height <= 0:
+            return None
+
+        bi = BITMAPINFO()
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER)
+        bi.bmiHeader.biWidth = width
+        bi.bmiHeader.biHeight = -height
+        bi.bmiHeader.biPlanes = 1
+        bi.bmiHeader.biBitCount = 32
+
+        buf_size = width * height * 4
+        pixel_buffer = (c_byte * buf_size)()
+
+        hdc = GetDC(None)
+        if hdc == 0:
+            return None
         try:
-            DeleteObject(hbitmap)
-        except Exception:
-            pass
+            n = GetDIBits(
+                hdc,
+                HBITMAP(hbitmap),
+                0,
+                height,
+                byref(pixel_buffer),
+                byref(bi),
+                DIB_RGB_COLORS,
+            )
+            if n == 0:
+                return None
+            raw_bytes = string_at(addressof(pixel_buffer), buf_size)
+            return Image.frombuffer(  # pyright: ignore[reportUnknownMemberType]
+                "RGBA", (width, height), raw_bytes, "raw", "BGRA", 0, 1
+            )
+        finally:
+            ReleaseDC(None, hdc)
+    finally:
+        DeleteObject(hbitmap)

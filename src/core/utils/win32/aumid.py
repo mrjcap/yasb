@@ -14,8 +14,9 @@ from core.utils.win32.bindings.kernel32 import (
     OpenProcess,
     snapshot_processes,
 )
-from core.utils.win32.bindings.ole32 import CoInitialize
+from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.utils.win32.bindings.shell32 import (
+    IPropertyStore,
     SHGetPropertyStoreForWindow,
     SHGetPropertyStoreFromParsingName,
     get_string_property,
@@ -37,13 +38,18 @@ def get_aumid_for_window(hwnd: int) -> str | None:
     1. Try PKEY_AppUserModel_ID from the window's IPropertyStore.
     2. Fallback: Query the process AUMID using GetApplicationUserModelId for the window's PID.
     """
-    CoInitialize()
-
-    store = SHGetPropertyStoreForWindow(hwnd)
-    if store is not None:
-        aumid = get_string_property(store, PKEY_AppUserModel_ID)
-        if aumid is not None:
-            return aumid
+    hr = CoInitialize()
+    store: IPropertyStore | None = None
+    try:
+        store = SHGetPropertyStoreForWindow(hwnd)
+        if store is not None:
+            aumid = get_string_property(store, PKEY_AppUserModel_ID)
+            if aumid is not None:
+                return aumid
+    finally:
+        store = None
+        if hr >= 0:
+            CoUninitialize()
 
     return get_aumid_for_process(_window_pid(hwnd))
 
@@ -71,15 +77,20 @@ def get_aumid_from_shortcut(shortcut_path: str) -> str | None:
     Returns:
         AUMID string if the shortcut has one embedded, None otherwise
     """
-    CoInitialize()
-
     if not os.path.exists(shortcut_path):
         return None
 
-    store = SHGetPropertyStoreFromParsingName(shortcut_path)
-    if store is None:
-        return None
-    return get_string_property(store, PKEY_AppUserModel_ID)
+    hr = CoInitialize()
+    store: IPropertyStore | None = None
+    try:
+        store = SHGetPropertyStoreFromParsingName(shortcut_path)
+        if store is None:
+            return None
+        return get_string_property(store, PKEY_AppUserModel_ID)
+    finally:
+        store = None
+        if hr >= 0:
+            CoUninitialize()
 
 
 def _pids_for_exe_tree(process_name: str) -> set[int]:

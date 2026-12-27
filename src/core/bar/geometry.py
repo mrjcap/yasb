@@ -23,7 +23,7 @@ def _aligned(start: int, end: int, length: int, align: str) -> int:
         return start + max(0, (end - start - length) // 2)
     if align in ("right", "bottom"):
         return max(end - length, start)
-    return min(start, end - length)
+    return start
 
 
 def bar_geometry(config: BarConfig, screen: QRect, length: int) -> QRect:

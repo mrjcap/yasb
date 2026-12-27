@@ -107,13 +107,20 @@ Item {
     readonly property var checkSettings: [settings.servers ?? [], settings.sslVerify, settings.sslCheck, settings.timeout, settings.updateInterval,
         settings.sslWarning, settings.notifyOffline, settings.notifySsl]
 
+    property bool _destroyed: false
+
     function configureMonitor() {
+        if (_destroyed)
+            return
         monitor.configure(...checkSettings)
     }
 
     onCheckSettingsChanged: Qt.callLater(serverMonitor.configureMonitor)
     Component.onCompleted: Qt.callLater(serverMonitor.configureMonitor)
-    Component.onDestruction: popup.hide()
+    Component.onDestruction: {
+        _destroyed = true
+        popup.hide()
+    }
 
     function warning(server: var): bool {
         return typeof server.ssl === "number" && server.ssl < settings.sslWarning
@@ -249,7 +256,7 @@ Item {
         theme: serverMonitor.theme
         backdropItem: panel
         width: Math.min(Math.max(244, serverMonitor.settings.popupWidth), serverMonitor.Screen.width - 32)
-        height: Math.min(popupContent.implicitHeight, serverMonitor.Screen.desktopAvailableHeight - 40)
+        height: Math.min(popupContent.implicitHeight, Math.min(serverMonitor.Screen.height, serverMonitor.Screen.desktopAvailableHeight) - 40)
         enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: serverMonitor.settings.popupOpenDuration; easing.type: Easing.OutCubic }
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: serverMonitor.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
@@ -324,7 +331,7 @@ Item {
                     id: list
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min(contentHeight, serverMonitor.settings.maxListHeight,
-                        Math.max(80, serverMonitor.Screen.desktopAvailableHeight - 124))
+                        Math.max(80, Math.min(serverMonitor.Screen.height, serverMonitor.Screen.desktopAvailableHeight) - 124))
                     visible: serverMonitor.results.length > 0
                     clip: true
                     contentHeight: rows.implicitHeight

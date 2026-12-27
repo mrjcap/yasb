@@ -16,9 +16,16 @@ from core.cloud.restore import BarController, restore_with_restart
 class NoYasbcController(BarController):
     """A machine with no yasbc installed: nothing on PATH and nothing bundled."""
 
+    def __init__(self, *, running: bool = False) -> None:
+        super().__init__()
+        self._running = running
+
     @staticmethod
     def _locate() -> str | None:
         return None
+
+    def is_running(self) -> bool:
+        return self._running
 
 
 class FakeController(BarController):
@@ -149,12 +156,28 @@ def test_missing_yasbc_does_not_break_a_restore():
         archive = _archive(base / "snap.zip", {"config.yaml": "restored"})
         target = _tree(base / "config", {"config.yaml": b"old"})
 
-        controller = NoYasbcController()
+        controller = NoYasbcController(running=False)
 
-        # Nothing is spawned; stop/start report failure and the restore still happens.
+        # When YASB is not running, missing yasbc does not block the restore.
         assert controller.stop() is False
         assert controller.start() is False
 
         result = restore_with_restart(archive, target, controller=controller)
         assert (target / "config.yaml").read_bytes() == b"restored"
         assert result.restore.restored == ("config.yaml",)
+
+
+def test_missing_yasbc_refuses_restore_while_bar_is_running():
+    """T10-1: if YASB is running and cannot be stopped, never overwrite live config files."""
+    with tempfile.TemporaryDirectory() as raw:
+        base = Path(raw)
+        archive = _archive(base / "snap.zip", {"config.yaml": "restored"})
+        target = _tree(base / "config", {"config.yaml": b"old"})
+
+        controller = NoYasbcController(running=True)
+        try:
+            restore_with_restart(archive, target, controller=controller)
+            raise AssertionError("restore proceeded while bar could not be stopped")
+        except RestoreError:
+            pass
+        assert (target / "config.yaml").read_bytes() == b"old"
