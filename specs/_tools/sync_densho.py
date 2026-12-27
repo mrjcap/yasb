@@ -11,7 +11,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 DEFAULT_REPO = Path("C:/code/yasb")
 DEFAULT_DENSHO_MAIN = Path("C:/code/densho/src/main.ts")
@@ -162,9 +162,10 @@ def main() -> int:
     try:
         ctx = client.call("get_context", {"project": args.project, "notes": "none"})
         existing_tasks = client.call("list_tasks", {"project": args.project, "status": "all", "limit": 500})
-        cur_handoff = ctx.get("handoff")
-        expected_version = cur_handoff["version"] if cur_handoff else 0
-        handoff_changed = (cur_handoff or {}).get("body", "") != handoff_body
+        cur_handoff_raw = ctx.get("handoff")
+        cur_handoff: dict[str, Any] = cast(dict[str, Any], cur_handoff_raw) if isinstance(cur_handoff_raw, dict) else {}
+        expected_version = int(cur_handoff.get("version", 0))
+        handoff_changed = str(cur_handoff.get("body", "")) != handoff_body
 
         to_create: list[dict[str, Any]] = []
         if args.sync_defects:

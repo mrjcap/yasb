@@ -80,6 +80,7 @@ def test_komorebi_connect_pipe_times_out_and_recovers(monkeypatch: pytest.Monkey
     fake_proc = SimpleNamespace(returncode=0)
     with (
         patch.object(komo_mod, "is_process_running", return_value=True),
+        patch.object(listener._komorebic, "query_state", return_value={"is_paused": False}),
         patch.object(listener._komorebic, "wait_until_subscribed_to_pipe", return_value=(b"", fake_proc)),
         patch.object(listener, "_connect_pipe", side_effect=hooked_connect),
     ):

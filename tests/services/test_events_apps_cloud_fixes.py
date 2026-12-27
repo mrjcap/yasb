@@ -471,10 +471,14 @@ def test_event_service_releases_lock_skips_unregistered_and_honors_shutdown(qapp
     assert lock_free_during_slot == [True], "EventService held _mutex during emit_event()"
     assert seen == [("r1", "hello"), ("r3", "hello")], f"unregistered r2 still fired: {seen}"
 
-    # Dead QObject signal is removed cleanly along with empty dict key
-    dead = Receiver()
-    bus.register_event("dead_ev", dead.sig)
-    sip.delete(dead)
+    # A failing/dead signal is removed cleanly along with its empty dict key
+    # (Avoid calling pyqtBoundSignal.emit after sip.delete: PyQt6 6.12.2 UAFs on Windows ARM64.)
+    class DeadSignal:
+        def emit(self, *_args: Any) -> None:
+            raise RuntimeError("wrapped C/C++ object of type Receiver has been deleted")
+
+    dead_sig: Any = DeadSignal()
+    bus.register_event("dead_ev", dead_sig)
     bus.emit_event("dead_ev", "x")
     assert "dead_ev" not in bus._registered_event_signals
 
