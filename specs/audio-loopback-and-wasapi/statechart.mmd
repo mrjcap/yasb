@@ -1,0 +1,61 @@
+stateDiagram-v2
+    [*] --> Idle
+
+    state "AudioVisualizerCaptureService (loopback.py)" as Loopback {
+        Idle --> Attaching : attach() [shutdown_waiters == 0 && !prior_thread_alive]
+        Attaching --> Running : _ensure_thread() [shutdown_waiters == 0 && shutdown_gen unchanged]
+        Attaching --> Idle : _ensure_thread() abort [shutdown_waiters > 0 || shutdown_gen changed] / _unregister_device_watcher()
+        Running --> Running : attach() / detach() [readers > 0]
+        Running --> Running : request_reopen() [default/state changed] / _device_dirty = True
+        Running --> Stopping : shutdown() [evict instance, clear readers, shutdown_gen++, shutdown_waiters++]
+        Idle --> Stopping : shutdown() [shutdown_gen++, shutdown_waiters++]
+        Stopping --> Idle : shutdown() finally [shutdown_waiters == 0 && worker_done] / CloseHandle()
+        Stopping --> Stopping : shutdown() join timeout [worker still alive] / keep handles open
+
+        state "Capture Thread" as Worker {
+            WorkerOff --> CoInit : thread.start()
+            CoInit --> Loop : CoInitializeEx OK or RPC_E_CHANGED_MODE
+            CoInit --> WorkerExit : CoInitializeEx fatal error
+            Loop --> ClientOpen : _open() [has_readers && !format_rejected]
+            ClientOpen --> Draining : WAIT_OBJECT_0 + _AUDIO
+            Draining --> ClientOpen : _publish_frame() [_running == True]
+            Draining --> Loop : COMError / reopen / !_running
+            ClientOpen --> Loop : _take_device_dirty() / _close(client)
+            Loop --> WorkerClosing : !_running (stop_event)
+            ClientOpen --> WorkerClosing : !_running (stop_event)
+            WorkerClosing --> WorkerStopped : _close(client) & _mark_stopped()
+            WorkerStopped --> WorkerExit : CoUninitialize() [if hr >= 0]
+            WorkerExit --> WorkerOff : _on_capture_thread_exit() [close handles if !running && waiters==0]
+        }
+    }
+
+    state "AudioOutputService / AudioInputService (volume & microphone)" as VolMic {
+        CacheIdle --> Prefetching : _initialize_audio() [capture cache_generation]
+        Prefetching --> CacheFresh : commit [_cache_generation == generation && _cached_devices is None]
+        Prefetching --> CacheDiscarded : discard [_cache_generation != generation]
+        CacheIdle --> CacheIdle : _invalidate_cache() [cache_generation++]
+        Prefetching --> CacheIdle : _invalidate_cache() [cache_generation++]
+
+        CbIdle --> CbUpdating : on_default_device_changed(d) [acquire _state_lock]
+        CbUpdating --> CbIdle : store _last_device_id, release _state_lock, emit
+        CbIdle --> CbIdle : on_device_removed(d) [acquire _state_lock, clear if match, release, emit]
+    }
+
+    note right of Attaching
+        FORBIDDEN: _ensure_thread() spawning worker
+        or allocating OS handles when shutdown_waiters > 0
+        or shutdown_gen != captured_gen (AUD-WASAPI-001)
+    end note
+    note right of Draining
+        FORBIDDEN: _publish_frame() setting _active = True
+        or emitting audio_started when _running == False
+        (AUD-WASAPI-002)
+    end note
+    note right of CbUpdating
+        FORBIDDEN: on_default_device_changed overwriting
+        _last_device_id with removed device ID (AUD-WASAPI-003)
+    end note
+    note right of WorkerStopped
+        FORBIDDEN: CoUninitialize() before _close(client)
+        or CloseHandle() while capture thread is alive
+    end note

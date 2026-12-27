@@ -1,0 +1,411 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 1 and seed -4585903391086893617 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 11308] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\wm-ipc-clients\WmIpcClients.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module WmIpcClients
+Starting... (2026-12-23 18:00:39)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:39.
+Error: Invariant NoPausedEmitAfterStop is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ kFeedState = "None"
+/\ wsUsers = 1
+/\ kStopping = FALSE
+/\ kSubExited = FALSE
+/\ wsSnapshot = "None"
+/\ kPipeHung = FALSE
+/\ kPausedSubscribeHang = FALSE
+/\ wsTerminated = FALSE
+/\ kPausedEmitAfterStop = FALSE
+/\ wsReconnectArmed = FALSE
+/\ wsEmittedConnClosed = FALSE
+/\ wsState = "Unconnected"
+/\ kPipeOpen = FALSE
+/\ kPhase = "Idle"
+/\ wsSentWhileClosed = FALSE
+/\ kUsers = 1
+/\ kStaleAccepted = FALSE
+/\ wsPendingConnCb = FALSE
+/\ kClosed = FALSE
+/\ kPaused = FALSE
+/\ wsReacquiredInClosing = FALSE
+/\ wsClosed = FALSE
+/\ wsStaleAccepted = FALSE
+
+State 2: <KStartListener line 208, col 5 to line 217, col 68 of module WmIpcClients>
+/\ kFeedState = "None"
+/\ wsUsers = 1
+/\ kStopping = FALSE
+/\ kSubExited = FALSE
+/\ wsSnapshot = "None"
+/\ kPipeHung = FALSE
+/\ kPausedSubscribeHang = FALSE
+/\ wsTerminated = FALSE
+/\ kPausedEmitAfterStop = FALSE
+/\ wsReconnectArmed = FALSE
+/\ wsEmittedConnClosed = FALSE
+/\ wsState = "Unconnected"
+/\ kPipeOpen = TRUE
+/\ kPhase = "QueryPaused"
+/\ wsSentWhileClosed = FALSE
+/\ kUsers = 1
+/\ kStaleAccepted = FALSE
+/\ wsPendingConnCb = FALSE
+/\ kClosed = FALSE
+/\ kPaused = FALSE
+/\ wsReacquiredInClosing = FALSE
+/\ wsClosed = FALSE
+/\ wsStaleAccepted = FALSE
+
+State 3: <KQueryPausedOk line 222, col 5 to line 228, col 101 of module WmIpcClients>
+/\ kFeedState = "Paused"
+/\ wsUsers = 1
+/\ kStopping = FALSE
+/\ kSubExited = FALSE
+/\ wsSnapshot = "None"
+/\ kPipeHung = FALSE
+/\ kPausedSubscribeHang = FALSE
+/\ wsTerminated = FALSE
+/\ kPausedEmitAfterStop = FALSE
+/\ wsReconnectArmed = FALSE
+/\ wsEmittedConnClosed = FALSE
+/\ wsState = "Unconnected"
+/\ kPipeOpen = TRUE
+/\ kPhase = "QueryPaused"
+/\ wsSentWhileClosed = FALSE
+/\ kUsers = 1
+/\ kStaleAccepted = FALSE
+/\ wsPendingConnCb = FALSE
+/\ kClosed = FALSE
+/\ kPaused = TRUE
+/\ wsReacquiredInClosing = FALSE
+/\ wsClosed = FALSE
+/\ wsStaleAccepted = FALSE
+
+State 4: <KRequestClose line 345, col 5 to line 353, col 57 of module WmIpcClients>
+/\ kFeedState = "None"
+/\ wsUsers = 1
+/\ kStopping = TRUE
+/\ kSubExited = FALSE
+/\ wsSnapshot = "None"
+/\ kPipeHung = FALSE
+/\ kPausedSubscribeHang = FALSE
+/\ wsTerminated = FALSE
+/\ kPausedEmitAfterStop = FALSE
+/\ wsReconnectArmed = FALSE
+/\ wsEmittedConnClosed = FALSE
+/\ wsState = "Unconnected"
+/\ kPipeOpen = TRUE
+/\ kPhase = "Stopping"
+/\ wsSentWhileClosed = FALSE
+/\ kUsers = 0
+/\ kStaleAccepted = FALSE
+/\ wsPendingConnCb = FALSE
+/\ kClosed = TRUE
+/\ kPaused = TRUE
+/\ wsReacquiredInClosing = FALSE
+/\ wsClosed = FALSE
+/\ wsStaleAccepted = FALSE
+
+State 5: <KQueryPausedReturnsAfterStop line 232, col 5 to line 239, col 100 of module WmIpcClients>
+/\ kFeedState = "None"
+/\ wsUsers = 1
+/\ kStopping = TRUE
+/\ kSubExited = FALSE
+/\ wsSnapshot = "None"
+/\ kPipeHung = FALSE
+/\ kPausedSubscribeHang = FALSE
+/\ wsTerminated = FALSE
+/\ kPausedEmitAfterStop = TRUE
+/\ wsReconnectArmed = FALSE
+/\ wsEmittedConnClosed = FALSE
+/\ wsState = "Unconnected"
+/\ kPipeOpen = TRUE
+/\ kPhase = "Stopping"
+/\ wsSentWhileClosed = FALSE
+/\ kUsers = 0
+/\ kStaleAccepted = FALSE
+/\ wsPendingConnCb = FALSE
+/\ kClosed = TRUE
+/\ kPaused = TRUE
+/\ wsReacquiredInClosing = FALSE
+/\ wsClosed = FALSE
+/\ wsStaleAccepted = FALSE
+
+The coverage statistics at 2026-12-23 18:00:39
+<Init line 77, col 1 to line 77, col 4 of module WmIpcClients>: 2:2
+  line 78, col 5 to line 100, col 24 of module WmIpcClients: 2
+<WsConnect line 105, col 1 to line 105, col 9 of module WmIpcClients>: 1:14
+  line 106, col 8 to line 106, col 20 of module WmIpcClients: 50
+  |line 106, col 9 to line 106, col 20 of module WmIpcClients: 36
+  line 107, col 8 to line 107, col 18 of module WmIpcClients: 14
+  |line 107, col 8 to line 107, col 14 of module WmIpcClients: 31
+  line 108, col 8 to line 108, col 30 of module WmIpcClients: 45
+  |line 108, col 8 to line 108, col 14 of module WmIpcClients: 31
+  line 109, col 8 to line 109, col 23 of module WmIpcClients: 29
+  |line 109, col 9 to line 109, col 23 of module WmIpcClients: 15
+  line 110, col 8 to line 110, col 30 of module WmIpcClients: 14
+  line 111, col 8 to line 111, col 24 of module WmIpcClients: 14
+  line 112, col 8 to line 112, col 32 of module WmIpcClients: 14
+  line 113, col 8 to line 113, col 37 of module WmIpcClients: 14
+  line 114, col 8 to line 115, col 78 of module WmIpcClients: 14
+<WsHandshakeStateChanged line 117, col 1 to line 117, col 23 of module WmIpcClients>: 1:5
+  line 118, col 8 to line 118, col 20 of module WmIpcClients: 41
+  |line 118, col 9 to line 118, col 20 of module WmIpcClients: 36
+  line 119, col 8 to line 119, col 29 of module WmIpcClients: 36
+  |line 119, col 8 to line 119, col 14 of module WmIpcClients: 31
+  line 120, col 11 to line 120, col 44 of module WmIpcClients: 5
+  line 121, col 13 to line 121, col 89 of module WmIpcClients: 0
+  line 122, col 13 to line 125, col 71 of module WmIpcClients: 5
+  line 126, col 8 to line 127, col 76 of module WmIpcClients: 5
+<WsOnConnected line 129, col 1 to line 129, col 13 of module WmIpcClients>: 1:7
+  line 130, col 8 to line 130, col 20 of module WmIpcClients: 43
+  |line 130, col 9 to line 130, col 20 of module WmIpcClients: 36
+  line 131, col 8 to line 131, col 22 of module WmIpcClients: 7
+  line 132, col 8 to line 132, col 31 of module WmIpcClients: 7
+  line 133, col 11 to line 133, col 32 of module WmIpcClients: 7
+  line 134, col 13 to line 136, col 62 of module WmIpcClients: 7
+  line 137, col 16 to line 137, col 93 of module WmIpcClients: 0
+  line 138, col 16 to line 138, col 40 of module WmIpcClients: 0
+  line 139, col 16 to line 141, col 65 of module WmIpcClients: 0
+<WsClose line 143, col 1 to line 143, col 7 of module WmIpcClients>: 4:20
+  line 144, col 8 to line 144, col 20 of module WmIpcClients: 46
+  |line 144, col 9 to line 144, col 20 of module WmIpcClients: 36
+  line 145, col 8 to line 145, col 46 of module WmIpcClients: 41
+  |line 145, col 8 to line 145, col 14 of module WmIpcClients: 31
+  |line 145, col 20 to line 145, col 46 of module WmIpcClients: 31
+  line 146, col 8 to line 146, col 23 of module WmIpcClients: 10
+  line 147, col 8 to line 147, col 32 of module WmIpcClients: 10
+  line 148, col 8 to line 148, col 27 of module WmIpcClients: 10
+  line 149, col 8 to line 149, col 46 of module WmIpcClients: 20
+  |line 149, col 21 to line 149, col 46 of module WmIpcClients: 10:30
+  line 150, col 8 to line 151, col 78 of module WmIpcClients: 20
+<WsReceiveFrame line 153, col 1 to line 153, col 14 of module WmIpcClients>: 2:26
+  line 154, col 8 to line 154, col 20 of module WmIpcClients: 62
+  |line 154, col 9 to line 154, col 20 of module WmIpcClients: 36
+  line 155, col 8 to line 155, col 58 of module WmIpcClients: 57
+  |line 155, col 8 to line 155, col 14 of module WmIpcClients: 31
+  |line 155, col 20 to line 155, col 58 of module WmIpcClients: 31
+  line 156, col 11 to line 156, col 44 of module WmIpcClients: 26
+  |line 156, col 11 to line 156, col 31 of module WmIpcClients: 26
+  |line 156, col 36 to line 156, col 44 of module WmIpcClients: 5
+  line 157, col 16 to line 157, col 36 of module WmIpcClients: 5
+  line 158, col 16 to line 158, col 40 of module WmIpcClients: 5
+  line 159, col 16 to line 159, col 35 of module WmIpcClients: 21
+  line 160, col 18 to line 160, col 58 of module WmIpcClients: 21
+  line 161, col 21 to line 161, col 41 of module WmIpcClients: 0
+  line 162, col 21 to line 162, col 43 of module WmIpcClients: 0
+  line 163, col 8 to line 165, col 40 of module WmIpcClients: 26
+<WsReacquireDuringClosing line 167, col 1 to line 167, col 24 of module WmIpcClients>: 2:5
+  line 168, col 8 to line 168, col 20 of module WmIpcClients: 41
+  |line 168, col 9 to line 168, col 20 of module WmIpcClients: 36
+  line 169, col 8 to line 169, col 26 of module WmIpcClients: 36
+  |line 169, col 8 to line 169, col 14 of module WmIpcClients: 31
+  line 170, col 8 to line 170, col 15 of module WmIpcClients: 5
+  line 171, col 8 to line 171, col 36 of module WmIpcClients: 5
+  line 172, col 11 to line 172, col 31 of module WmIpcClients: 5
+  line 173, col 13 to line 173, col 29 of module WmIpcClients: 5
+  line 174, col 13 to line 174, col 30 of module WmIpcClients: 0
+  line 175, col 8 to line 175, col 19 of module WmIpcClients: 5
+  line 176, col 8 to line 178, col 40 of module WmIpcClients: 5
+<WsFinishClose line 180, col 1 to line 180, col 13 of module WmIpcClients>: 1:6
+  line 181, col 8 to line 181, col 20 of module WmIpcClients: 42
+  |line 181, col 9 to line 181, col 20 of module WmIpcClients: 36
+  line 182, col 8 to line 182, col 26 of module WmIpcClients: 37
+  |line 182, col 8 to line 182, col 14 of module WmIpcClients: 31
+  line 183, col 8 to line 183, col 31 of module WmIpcClients: 6
+  line 184, col 8 to line 184, col 27 of module WmIpcClients: 6
+  line 185, col 8 to line 185, col 75 of module WmIpcClients: 6
+  |line 185, col 28 to line 185, col 75 of module WmIpcClients: 6
+  ||line 185, col 31 to line 185, col 54 of module WmIpcClients: 6
+  |||line 185, col 31 to line 185, col 39 of module WmIpcClients: 6
+  |||line 185, col 44 to line 185, col 54 of module WmIpcClients: 1
+  ||line 185, col 61 to line 185, col 64 of module WmIpcClients: 1
+  ||line 185, col 71 to line 185, col 75 of module WmIpcClients: 5
+  line 186, col 8 to line 188, col 40 of module WmIpcClients: 6
+<WsReleaseAndEvict line 190, col 1 to line 190, col 17 of module WmIpcClients>: 1:14
+  line 191, col 8 to line 191, col 20 of module WmIpcClients: 50
+  |line 191, col 9 to line 191, col 20 of module WmIpcClients: 36
+  line 192, col 8 to line 192, col 23 of module WmIpcClients: 45
+  |line 192, col 9 to line 192, col 23 of module WmIpcClients: 31
+  line 193, col 8 to line 193, col 30 of module WmIpcClients: 38
+  |line 193, col 8 to line 193, col 14 of module WmIpcClients: 24
+  line 194, col 8 to line 194, col 18 of module WmIpcClients: 14
+  line 195, col 8 to line 195, col 19 of module WmIpcClients: 14
+  line 196, col 8 to line 196, col 23 of module WmIpcClients: 14
+  line 197, col 8 to line 197, col 32 of module WmIpcClients: 14
+  line 198, col 8 to line 198, col 37 of module WmIpcClients: 14
+  line 199, col 8 to line 199, col 27 of module WmIpcClients: 14
+  line 200, col 8 to line 200, col 27 of module WmIpcClients: 14
+  line 201, col 8 to line 202, col 64 of module WmIpcClients: 14
+<KStartListener line 207, col 1 to line 207, col 14 of module WmIpcClients>: 11:15
+  line 208, col 8 to line 208, col 22 of module WmIpcClients: 51
+  |line 208, col 8 to line 208, col 13 of module WmIpcClients: 36
+  line 209, col 8 to line 209, col 15 of module WmIpcClients: 30
+  |line 209, col 9 to line 209, col 15 of module WmIpcClients: 15
+  line 210, col 8 to line 210, col 17 of module WmIpcClients: 15
+  line 211, col 8 to line 211, col 30 of module WmIpcClients: 15
+  line 212, col 8 to line 212, col 25 of module WmIpcClients: 15
+  line 213, col 8 to line 213, col 26 of module WmIpcClients: 15
+  line 214, col 8 to line 214, col 23 of module WmIpcClients: 15
+  line 215, col 8 to line 215, col 24 of module WmIpcClients: 15
+  line 216, col 8 to line 217, col 68 of module WmIpcClients: 15
+<KQueryPausedOk line 221, col 1 to line 221, col 14 of module WmIpcClients>: 6:11
+  line 222, col 8 to line 222, col 29 of module WmIpcClients: 46
+  |line 222, col 8 to line 222, col 13 of module WmIpcClients: 35
+  line 223, col 8 to line 223, col 17 of module WmIpcClients: 22
+  |line 223, col 9 to line 223, col 17 of module WmIpcClients: 11
+  line 224, col 8 to line 224, col 15 of module WmIpcClients: 22
+  |line 224, col 9 to line 224, col 15 of module WmIpcClients: 11
+  line 225, col 8 to line 225, col 22 of module WmIpcClients: 11
+  line 226, col 8 to line 226, col 29 of module WmIpcClients: 11
+  line 227, col 8 to line 228, col 101 of module WmIpcClients: 11
+<KQueryPausedReturnsAfterStop line 231, col 1 to line 231, col 28 of module WmIpcClients>: 1:2
+  line 232, col 8 to line 232, col 26 of module WmIpcClients: 35
+  |line 232, col 8 to line 232, col 13 of module WmIpcClients: 34
+  line 233, col 8 to line 233, col 16 of module WmIpcClients: 1
+  line 234, col 8 to line 234, col 14 of module WmIpcClients: 1
+  line 235, col 11 to line 235, col 37 of module WmIpcClients: 2
+  line 236, col 13 to line 236, col 42 of module WmIpcClients: 0
+  line 237, col 13 to line 237, col 40 of module WmIpcClients: 1
+  |line 237, col 37 to line 237, col 40 of module WmIpcClients: 2
+  line 238, col 8 to line 239, col 100 of module WmIpcClients: 1
+<KQueryPausedTimeout line 243, col 1 to line 243, col 19 of module WmIpcClients>: 0:4
+  line 244, col 8 to line 244, col 29 of module WmIpcClients: 36
+  |line 244, col 8 to line 244, col 13 of module WmIpcClients: 32
+  line 245, col 8 to line 245, col 17 of module WmIpcClients: 14
+  |line 245, col 9 to line 245, col 17 of module WmIpcClients: 10
+  line 246, col 8 to line 246, col 15 of module WmIpcClients: 14
+  |line 246, col 9 to line 246, col 15 of module WmIpcClients: 10
+  line 247, col 8 to line 247, col 14 of module WmIpcClients: 4
+  line 248, col 11 to line 248, col 31 of module WmIpcClients: 4
+  line 250, col 13 to line 250, col 66 of module WmIpcClients: 4
+  line 252, col 16 to line 252, col 41 of module WmIpcClients: 0
+  line 253, col 16 to line 253, col 43 of module WmIpcClients: 0
+  line 254, col 16 to line 254, col 35 of module WmIpcClients: 0
+  line 255, col 8 to line 256, col 79 of module WmIpcClients: 4
+<KResumeToSubscribe line 259, col 1 to line 259, col 18 of module WmIpcClients>: 9:10
+  line 260, col 8 to line 260, col 29 of module WmIpcClients: 42
+  |line 260, col 8 to line 260, col 13 of module WmIpcClients: 32
+  line 261, col 8 to line 261, col 17 of module WmIpcClients: 20
+  |line 261, col 9 to line 261, col 17 of module WmIpcClients: 10
+  line 262, col 8 to line 262, col 15 of module WmIpcClients: 20
+  |line 262, col 9 to line 262, col 15 of module WmIpcClients: 10
+  line 263, col 8 to line 263, col 23 of module WmIpcClients: 10
+  line 264, col 8 to line 264, col 29 of module WmIpcClients: 10
+  line 265, col 8 to line 266, col 101 of module WmIpcClients: 10
+<KQuitWhilePaused line 269, col 1 to line 269, col 16 of module WmIpcClients>: 0:4
+  line 270, col 8 to line 270, col 29 of module WmIpcClients: 36
+  |line 270, col 8 to line 270, col 13 of module WmIpcClients: 32
+  line 271, col 8 to line 271, col 17 of module WmIpcClients: 14
+  |line 271, col 9 to line 271, col 17 of module WmIpcClients: 10
+  line 272, col 8 to line 272, col 15 of module WmIpcClients: 14
+  |line 272, col 9 to line 272, col 15 of module WmIpcClients: 10
+  line 273, col 8 to line 273, col 14 of module WmIpcClients: 4
+  line 274, col 8 to line 274, col 23 of module WmIpcClients: 4
+  line 275, col 8 to line 275, col 27 of module WmIpcClients: 4
+  line 276, col 8 to line 277, col 101 of module WmIpcClients: 4
+<KSubscribeOk line 279, col 1 to line 279, col 12 of module WmIpcClients>: 8:8
+  line 280, col 8 to line 280, col 28 of module WmIpcClients: 36
+  |line 280, col 8 to line 280, col 13 of module WmIpcClients: 32
+  line 281, col 8 to line 281, col 17 of module WmIpcClients: 8
+  |line 281, col 9 to line 281, col 17 of module WmIpcClients: 4
+  line 282, col 8 to line 282, col 15 of module WmIpcClients: 8
+  |line 282, col 9 to line 282, col 15 of module WmIpcClients: 4
+  line 283, col 8 to line 283, col 33 of module WmIpcClients: 4
+  line 284, col 8 to line 284, col 30 of module WmIpcClients: 8
+  |line 284, col 24 to line 284, col 30 of module WmIpcClients: 4
+  line 285, col 8 to line 286, col 101 of module WmIpcClients: 8
+<KPipeConnected line 288, col 1 to line 288, col 14 of module WmIpcClients>: 0:0
+  line 289, col 8 to line 289, col 32 of module WmIpcClients: 32
+  line 294, col 8 to line 294, col 32 of module WmIpcClients: 0
+  line 295, col 8 to line 296, col 101 of module WmIpcClients: 0
+<KPipeConnectTimeout line 298, col 1 to line 298, col 19 of module WmIpcClients>: 0:0
+  line 299, col 8 to line 299, col 32 of module WmIpcClients: 32
+  line 302, col 16 to line 302, col 38 of module WmIpcClients: 0
+  line 303, col 16 to line 303, col 35 of module WmIpcClients: 0
+  line 304, col 16 to line 304, col 34 of module WmIpcClients: 0
+  line 305, col 16 to line 305, col 34 of module WmIpcClients: 0
+  line 306, col 16 to line 306, col 32 of module WmIpcClients: 0
+  line 307, col 16 to line 307, col 59 of module WmIpcClients: 0
+  line 308, col 8 to line 309, col 90 of module WmIpcClients: 0
+<KQueryOk line 311, col 1 to line 311, col 8 of module WmIpcClients>: 0:0
+  line 312, col 8 to line 312, col 31 of module WmIpcClients: 32
+  line 315, col 8 to line 315, col 28 of module WmIpcClients: 0
+  line 316, col 8 to line 316, col 28 of module WmIpcClients: 0
+  line 317, col 8 to line 318, col 101 of module WmIpcClients: 0
+<KQueryFail line 320, col 1 to line 320, col 10 of module WmIpcClients>: 0:0
+  line 321, col 8 to line 321, col 31 of module WmIpcClients: 32
+  line 322, col 8 to line 322, col 30 of module WmIpcClients: 0
+  line 323, col 8 to line 323, col 27 of module WmIpcClients: 0
+  line 324, col 8 to line 325, col 101 of module WmIpcClients: 0
+<KReceiveState line 328, col 1 to line 328, col 13 of module WmIpcClients>: 0:4
+  line 329, col 8 to line 329, col 43 of module WmIpcClients: 36
+  |line 329, col 8 to line 329, col 13 of module WmIpcClients: 32
+  |line 329, col 19 to line 329, col 43 of module WmIpcClients: 32
+  line 330, col 11 to line 330, col 56 of module WmIpcClients: 4
+  line 331, col 16 to line 331, col 36 of module WmIpcClients: 0
+  line 332, col 16 to line 332, col 39 of module WmIpcClients: 0
+  line 333, col 13 to line 333, col 52 of module WmIpcClients: 4
+  line 334, col 8 to line 335, col 93 of module WmIpcClients: 4
+<KBrokenPipe line 337, col 1 to line 337, col 11 of module WmIpcClients>: 0:0
+  line 338, col 8 to line 338, col 27 of module WmIpcClients: 32
+  line 339, col 8 to line 339, col 27 of module WmIpcClients: 0
+  line 340, col 8 to line 340, col 30 of module WmIpcClients: 0
+  line 341, col 8 to line 342, col 101 of module WmIpcClients: 0
+<KRequestClose line 344, col 1 to line 344, col 13 of module WmIpcClients>: 9:14
+  line 345, col 8 to line 345, col 95 of module WmIpcClients: 46
+  |line 345, col 8 to line 345, col 13 of module WmIpcClients: 32
+  |line 345, col 19 to line 345, col 95 of module WmIpcClients: 32
+  line 346, col 8 to line 346, col 15 of module WmIpcClients: 28
+  |line 346, col 9 to line 346, col 15 of module WmIpcClients: 14
+  line 347, col 8 to line 347, col 24 of module WmIpcClients: 14
+  line 348, col 8 to line 348, col 22 of module WmIpcClients: 14
+  line 349, col 8 to line 349, col 18 of module WmIpcClients: 14
+  line 350, col 8 to line 350, col 27 of module WmIpcClients: 14
+  line 351, col 8 to line 351, col 27 of module WmIpcClients: 14
+  line 352, col 8 to line 353, col 57 of module WmIpcClients: 14
+<KFinishStop line 355, col 1 to line 355, col 11 of module WmIpcClients>: 3:4
+  line 356, col 8 to line 356, col 26 of module WmIpcClients: 35
+  |line 356, col 8 to line 356, col 13 of module WmIpcClients: 31
+  line 357, col 8 to line 357, col 25 of module WmIpcClients: 4
+  line 358, col 8 to line 358, col 25 of module WmIpcClients: 4
+  line 359, col 8 to line 359, col 23 of module WmIpcClients: 4
+  line 360, col 8 to line 360, col 27 of module WmIpcClients: 4
+  line 361, col 8 to line 361, col 25 of module WmIpcClients: 4
+  line 362, col 8 to line 363, col 68 of module WmIpcClients: 4
+<DoneStutter line 365, col 1 to line 365, col 11 of module WmIpcClients>: 0:0
+  line 367, col 8 to line 367, col 24 of module WmIpcClients: 5
+  line 368, col 8 to line 368, col 21 of module WmIpcClients: 0
+<TypeOK line 404, col 1 to line 404, col 6 of module WmIpcClients>
+  line 405, col 5 to line 427, col 28 of module WmIpcClients: 61
+<NoSendWhenClosed line 429, col 1 to line 429, col 16 of module WmIpcClients>
+  line 429, col 34 to line 429, col 75 of module WmIpcClients: 61
+<NoStaleSnapshot line 430, col 1 to line 430, col 15 of module WmIpcClients>
+  line 430, col 34 to line 430, col 68 of module WmIpcClients: 61
+<NoPipeConnectHang line 431, col 1 to line 431, col 17 of module WmIpcClients>
+  line 431, col 34 to line 431, col 43 of module WmIpcClients: 61
+<NoPausedSubscribeHang line 432, col 1 to line 432, col 21 of module WmIpcClients>
+  line 432, col 34 to line 432, col 54 of module WmIpcClients: 61
+<NoPausedEmitAfterStop line 433, col 1 to line 433, col 21 of module WmIpcClients>
+  line 433, col 34 to line 433, col 54 of module WmIpcClients: 61
+<ClosingReacquireArmsReconnect line 434, col 1 to line 434, col 29 of module WmIpcClients>
+  line 434, col 34 to line 434, col 118 of module WmIpcClients: 60
+  |line 434, col 35 to line 434, col 97 of module WmIpcClients: 60
+  ||line 434, col 35 to line 434, col 82 of module WmIpcClients: 60
+  |||line 434, col 35 to line 434, col 55 of module WmIpcClients: 60
+  |||line 434, col 60 to line 434, col 82 of module WmIpcClients: 4
+  ||line 434, col 87 to line 434, col 97 of module WmIpcClients: 1
+  |line 434, col 103 to line 434, col 118 of module WmIpcClients: 1
+<CleanKomorebiTeardown line 435, col 1 to line 435, col 21 of module WmIpcClients>
+  line 435, col 34 to line 435, col 91 of module WmIpcClients: 60
+  |line 435, col 35 to line 435, col 51 of module WmIpcClients: 60
+  |line 435, col 58 to line 435, col 90 of module WmIpcClients: 3
+End of statistics.
+135 states generated, 61 distinct states found, 32 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 1, the maximum 5 and the 95th percentile is 4).
+Finished in 01s at (2026-12-23 18:00:40)

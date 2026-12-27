@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-23T15:56:00Z",
+  "repo_name": "yasb",
+  "baseline_commit": "e01ca820f74fd8efc70150141b37e8f3f53c2818",
+  "languages": [
+    "python",
+    "cpp",
+    "qml"
+  ],
+  "concurrency_models": [
+    "asyncio_cooperative_cancellation",
+    "os_threads_gil",
+    "queues_subprocesses",
+    "shared_memory_threads",
+    "explicit_object_lifetime",
+    "os_ipc",
+    "win32_message_loop",
+    "qml_event_loop_signals_timers"
+  ],
+  "source_roots": [
+    "src"
+  ],
+  "file_extensions": [
+    ".py",
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".c",
+    ".hpp",
+    ".hh",
+    ".hxx",
+    ".h",
+    ".qml"
+  ],
+  "exclude_globs": [
+    ".venv/",
+    "venv/",
+    "__pycache__/",
+    "build/",
+    "dist/",
+    "migrations/",
+    "tests/",
+    "test_*.py",
+    "*_test.py",
+    "src/dist/",
+    "src/YASB.egg-info/",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    "build_x64/",
+    "build_arm64/"
+  ],
+  "tlc_cmd": "java -XX:+UseParallelGC -DTLA-Library=specs/_lib -cp \"$HOME/.tla/tla2tools.jar\" tlc2.TLC",
+  "build_cmd": "python -m compileall -q src",
+  "test_cmd_template": "pytest -p no:cacheprovider -q {test_file} -k {test_filter}",
+  "lint_cmd": "ruff check src",
+  "api_compat_rules": [
+    "Preserve Win32 pipe wire protocol (PipeMessageHeader/PipeCopyDataMessage) and GetMsgProc export in YASBTrayHook.dll",
+    "Preserve PyQt6 signal/slot/QML property signatures"
+  ],
+  "scanner_patterns": {
+    "sync_primitive": [
+      "\\bthreading\\.(Lock|RLock|Condition|Event|Semaphore|BoundedSemaphore|Barrier|local)\\b",
+      "\\basyncio\\.(Lock|Event|Condition|Semaphore|BoundedSemaphore|Barrier)\\b",
+      "\\banyio\\.(Lock|Event|Condition|Semaphore|CapacityLimiter)\\b",
+      "\\bmultiprocessing\\.(Lock|RLock|Condition|Event|Semaphore|Value|Array|Manager)\\b",
+      "\\bfilelock\\.FileLock\\b",
+      "\\bstd::(mutex|shared_mutex|recursive_mutex|timed_mutex|shared_timed_mutex|unique_lock|shared_lock|lock_guard|scoped_lock)\\b",
+      "\\bstd::(condition_variable|condition_variable_any|latch|barrier|counting_semaphore|binary_semaphore|call_once|once_flag)\\b",
+      "\\bstd::(atomic|atomic_ref|atomic_flag)\\b|memory_order_(relaxed|consume|acquire|release|acq_rel|seq_cst)\\b",
+      "\\b(pthread_mutex_|pthread_rwlock_|pthread_cond_|SRWLOCK|CRITICAL_SECTION|wil::srwlock|wil::critical_section|Interlocked[A-Za-z]+|absl::Mutex|folly::Synchronized)\\b"
+    ],
+    "async_yield_and_spawn": [
+      "\\basync\\s+(def|with|for)\\b",
+      "\\bawait\\b",
+      "\\basyncio\\.(create_task|ensure_future|gather|wait|wait_for|timeout|shield|TaskGroup|to_thread|run_coroutine_threadsafe)\\b",
+      "\\banyio\\.(create_task_group|CancelScope|move_on_after|fail_after|to_thread)\\b",
+      "\\bthreading\\.(Thread|Timer)\\b",
+      "\\bconcurrent\\.futures\\.(ThreadPoolExecutor|ProcessPoolExecutor)\\b",
+      "\\b(co_await|co_yield|co_return)\\b",
+      "\\bstd::(thread|jthread|async|future|shared_future|promise|packaged_task)\\b",
+      "\\b(CreateThread|QueueUserWorkItem|CreateThreadpoolWork|boost::asio::post|boost::asio::co_spawn|winrt::fire_and_forget|winrt::resume_foreground|winrt::resume_background)\\b",
+      "\\b(Timer|Loader|Instantiator)\\s*\\{",
+      "\\bQt\\.callLater\\s*\\(",
+      "\\bXMLHttpRequest\\b"
+    ],
+    "channel_and_ipc": [
+      "\\b(asyncio|queue|multiprocessing)\\.(Queue|PriorityQueue|LifoQueue|SimpleQueue|Pipe)\\b",
+      "\\banyio\\.create_memory_object_stream\\b",
+      "\\basyncio\\.(create_subprocess_exec|create_subprocess_shell|open_connection|start_server)\\b",
+      "\\bselect\\.(select|poll|epoll|kqueue)\\b",
+      "\\b(CreateNamedPipe|CreatePseudoConsole|ClosePseudoConsole|ReadFile|WriteFile|DeviceIoControl|epoll_wait|kqueue|io_uring_submit|recvmsg|sendmsg)\\b",
+      "\\b(CM_Register_Notification|CM_Unregister_Notification|NtQueryWnfStateData|RtlPublishWnfStateData|SruQueryStats|HidD_GetPreparsedData)\\b",
+      "\\bgrpc::(ServerCompletionQueue|ClientAsyncReaderWriter|ServerBidiReactor)\\b",
+      "\\bConnections\\s*\\{"
+    ],
+    "state_and_lifecycle": [
+      "\\b(__aenter__|__aexit__|aclose|close|shutdown|cancel)\\b",
+      "\\bcontextvars\\.ContextVar\\b",
+      "\\bweakref\\.(ref|WeakValueDictionary|WeakKeyDictionary|WeakSet|finalize)\\b",
+      "\\bclass\\s+[A-Za-z0-9_]*(State|Status|Phase|Mode)\\b",
+      "~[A-Za-z0-9_]+\\s*\\(",
+      "\\b(weak_from_this|shared_from_this|std::weak_ptr|GetWeak)\\b",
+      "\\b(Close|Shutdown|Teardown|Cancel|Stop|Destroy)\\s*\\(",
+      "\\benum(\\s+class)?\\s+[A-Za-z0-9_]*(State|Status|Phase|Mode)[A-Za-z0-9_]*\\b",
+      "\\bComponent\\.(onCompleted|onDestruction)\\b",
+      "\\bonClosing\\s*:",
+      "\\b(State|Transition)\\s*\\{"
+    ]
+  }
+}

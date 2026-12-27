@@ -1,0 +1,180 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 12 and seed 3795385305147936388 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 10196] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\quick-launch-core-and-search\QuickLaunchCore.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module QuickLaunchCore
+Starting... (2026-12-22 19:41:45)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:41:46.
+Error: Invariant NoRetiredResultAcceptedInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ nextQid = 1
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 0, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 2: <SearchSubmit line 137, col 5 to line 159, col 13 of module QuickLaunchCore>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 1
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 1, gen |-> 1, cancelled |-> FALSE]
+
+State 3: <WorkerDequeue line 225, col 5 to line 248, col 9 of module QuickLaunchCore>
+/\ wActive = [qid |-> 1, gen |-> 1, cancelled |-> FALSE, idx |-> 1, phase |-> "Running"]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 1
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 4: <WorkerStepProvider line 252, col 5 to line 269, col 9 of module QuickLaunchCore>
+/\ wActive = [qid |-> 1, gen |-> 1, cancelled |-> FALSE, idx |-> 2, phase |-> "Running"]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 1
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 5: <WorkerStepProvider line 252, col 5 to line 269, col 9 of module QuickLaunchCore>
+/\ wActive = [ qid |-> 1,
+  gen |-> 1,
+  cancelled |-> FALSE,
+  idx |-> 2,
+  phase |-> "PassedCancelCheck" ]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 1
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 6: <Reconfigure line 196, col 5 to line 221, col 9 of module QuickLaunchCore>
+/\ wActive = [ qid |-> 1,
+  gen |-> 1,
+  cancelled |-> TRUE,
+  idx |-> 2,
+  phase |-> "PassedCancelCheck" ]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ retiredGens = {1}
+/\ finishedQueue = {}
+/\ svcGen = 2
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 7: <WorkerEmit line 273, col 5 to line 283, col 9 of module QuickLaunchCore>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ retiredGens = {1}
+/\ finishedQueue = {[qid |-> 1, gen |-> 1]}
+/\ svcGen = 2
+/\ searches = [s1 |-> [pending |-> 1, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 8: <Next line 351, col 8 to line 351, col 50 of module QuickLaunchCore>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ nextQid = 2
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ retiredResultFault = TRUE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ retiredGens = {1}
+/\ finishedQueue = {}
+/\ svcGen = 2
+/\ searches = [s1 |-> [pending |-> 0, lastQid |-> 1], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+956 states generated, 418 distinct states found, 110 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 00s at (2026-12-22 19:41:46)

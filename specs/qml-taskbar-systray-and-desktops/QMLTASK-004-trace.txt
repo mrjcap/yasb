@@ -1,0 +1,304 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 2 and seed -3888987296772457124 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 15896] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-taskbar-systray-and-desktops\QmlTaskbarSystrayDesktops.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlTaskbarSystrayDesktops
+Starting... (2026-12-23 21:56:41)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 21:56:41.
+Error: Invariant InvNoTaskbarTimerAfterDestroy is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = FALSE
+/\ prevVisible = FALSE
+/\ tbTimerRunning = FALSE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = FALSE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = FALSE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = FALSE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = FALSE
+
+State 2: <PreviewShow line 63, col 5 to line 70, col 74 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = FALSE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = FALSE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = FALSE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = FALSE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = FALSE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = FALSE
+
+State 3: <PreviewStartPeek line 73, col 5 to line 81, col 74 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = FALSE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = FALSE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = FALSE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = TRUE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = FALSE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = FALSE
+
+State 4: <TaskbarStartTimer line 203, col 5 to line 209, col 58 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = FALSE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = TRUE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = FALSE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = TRUE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = FALSE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = FALSE
+
+State 5: <PreviewDismissWithDwmFail line 86, col 5 to line 100, col 74 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = FALSE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = TRUE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = TRUE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = TRUE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = TRUE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = TRUE
+
+State 6: <TaskbarDestroy line 212, col 5 to line 218, col 45 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = TRUE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = TRUE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = FALSE
+/\ prevPeekRetryTimer = TRUE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = TRUE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = TRUE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = TRUE
+
+State 7: <TaskbarTimerFire line 221, col 5 to line 227, col 32 of module QmlTaskbarSystrayDesktops>
+/\ swCallLaterPending = FALSE
+/\ tbDestroyed = TRUE
+/\ prevVisible = TRUE
+/\ tbTimerRunning = FALSE
+/\ swClosing = FALSE
+/\ tbTimerFiredAfterDestroy = TRUE
+/\ prevPeekRetryTimer = TRUE
+/\ swSwitchedWhileClosing = FALSE
+/\ prevPeeking = TRUE
+/\ peekOffArmedDuringDismiss = FALSE
+/\ prevPeekOffTimer = FALSE
+/\ prevHiding = TRUE
+/\ prevDestroyed = FALSE
+/\ swOpen = FALSE
+/\ swHoldMods = FALSE
+/\ prevCallbackAfterDestroy = FALSE
+/\ prevHideFallbackTimer = TRUE
+
+The coverage statistics at 2026-12-23 21:56:41
+<Init line 41, col 1 to line 41, col 4 of module QmlTaskbarSystrayDesktops>: 2:2
+  line 42, col 5 to line 58, col 39 of module QmlTaskbarSystrayDesktops: 2
+<PreviewShow line 62, col 1 to line 62, col 11 of module QmlTaskbarSystrayDesktops>: 6:29
+  line 63, col 8 to line 63, col 21 of module QmlTaskbarSystrayDesktops: 151
+  |line 63, col 9 to line 63, col 21 of module QmlTaskbarSystrayDesktops: 122
+  line 64, col 8 to line 64, col 19 of module QmlTaskbarSystrayDesktops: 135
+  |line 64, col 9 to line 64, col 19 of module QmlTaskbarSystrayDesktops: 106
+  line 65, col 8 to line 65, col 26 of module QmlTaskbarSystrayDesktops: 29
+  line 66, col 8 to line 66, col 26 of module QmlTaskbarSystrayDesktops: 29
+  line 67, col 8 to line 70, col 74 of module QmlTaskbarSystrayDesktops: 29
+<PreviewStartPeek line 72, col 1 to line 72, col 16 of module QmlTaskbarSystrayDesktops>: 7:22
+  line 73, col 8 to line 73, col 21 of module QmlTaskbarSystrayDesktops: 143
+  |line 73, col 9 to line 73, col 21 of module QmlTaskbarSystrayDesktops: 121
+  line 74, col 8 to line 74, col 18 of module QmlTaskbarSystrayDesktops: 22
+  line 75, col 8 to line 75, col 18 of module QmlTaskbarSystrayDesktops: 99
+  |line 75, col 9 to line 75, col 18 of module QmlTaskbarSystrayDesktops: 77
+  line 76, col 8 to line 76, col 19 of module QmlTaskbarSystrayDesktops: 72
+  |line 76, col 9 to line 76, col 19 of module QmlTaskbarSystrayDesktops: 50
+  line 77, col 8 to line 77, col 26 of module QmlTaskbarSystrayDesktops: 22
+  line 78, col 8 to line 81, col 74 of module QmlTaskbarSystrayDesktops: 22
+<PreviewDismissWithDwmFail line 85, col 1 to line 85, col 25 of module QmlTaskbarSystrayDesktops>: 7:28
+  line 86, col 8 to line 86, col 21 of module QmlTaskbarSystrayDesktops: 148
+  |line 86, col 9 to line 86, col 21 of module QmlTaskbarSystrayDesktops: 120
+  line 87, col 8 to line 87, col 18 of module QmlTaskbarSystrayDesktops: 28
+  line 88, col 8 to line 88, col 18 of module QmlTaskbarSystrayDesktops: 104
+  |line 88, col 9 to line 88, col 18 of module QmlTaskbarSystrayDesktops: 76
+  line 89, col 8 to line 89, col 18 of module QmlTaskbarSystrayDesktops: 28
+  line 90, col 8 to line 90, col 25 of module QmlTaskbarSystrayDesktops: 28
+  line 91, col 8 to line 91, col 36 of module QmlTaskbarSystrayDesktops: 28
+  line 92, col 8 to line 92, col 33 of module QmlTaskbarSystrayDesktops: 28
+  line 93, col 11 to line 93, col 33 of module QmlTaskbarSystrayDesktops: 28
+  line 94, col 16 to line 94, col 40 of module QmlTaskbarSystrayDesktops: 28
+  line 95, col 16 to line 95, col 54 of module QmlTaskbarSystrayDesktops: 28
+  line 96, col 16 to line 96, col 39 of module QmlTaskbarSystrayDesktops: 0
+  line 97, col 16 to line 97, col 48 of module QmlTaskbarSystrayDesktops: 0
+  line 98, col 8 to line 100, col 74 of module QmlTaskbarSystrayDesktops: 28
+<PreviewFinishHiding line 102, col 1 to line 102, col 19 of module QmlTaskbarSystrayDesktops>: 7:27
+  line 103, col 8 to line 103, col 28 of module QmlTaskbarSystrayDesktops: 27
+  line 104, col 8 to line 104, col 37 of module QmlTaskbarSystrayDesktops: 27
+  line 105, col 11 to line 105, col 23 of module QmlTaskbarSystrayDesktops: 27
+  line 106, col 16 to line 106, col 47 of module QmlTaskbarSystrayDesktops: 0
+  line 107, col 16 to line 107, col 52 of module QmlTaskbarSystrayDesktops: 0
+  line 108, col 16 to line 108, col 35 of module QmlTaskbarSystrayDesktops: 27
+  line 109, col 16 to line 109, col 34 of module QmlTaskbarSystrayDesktops: 27
+  line 110, col 16 to line 110, col 53 of module QmlTaskbarSystrayDesktops: 27
+  line 111, col 8 to line 114, col 74 of module QmlTaskbarSystrayDesktops: 27
+<PreviewPeekRetryFire line 116, col 1 to line 116, col 20 of module QmlTaskbarSystrayDesktops>: 3:32
+  line 117, col 8 to line 117, col 25 of module QmlTaskbarSystrayDesktops: 32
+  line 118, col 8 to line 118, col 34 of module QmlTaskbarSystrayDesktops: 32
+  line 119, col 11 to line 119, col 23 of module QmlTaskbarSystrayDesktops: 32
+  line 120, col 16 to line 120, col 47 of module QmlTaskbarSystrayDesktops: 0
+  line 121, col 16 to line 121, col 40 of module QmlTaskbarSystrayDesktops: 0
+  line 122, col 16 to line 122, col 35 of module QmlTaskbarSystrayDesktops: 32
+  line 123, col 16 to line 123, col 53 of module QmlTaskbarSystrayDesktops: 32
+  line 124, col 8 to line 127, col 74 of module QmlTaskbarSystrayDesktops: 32
+<PreviewDestroy line 129, col 1 to line 129, col 14 of module QmlTaskbarSystrayDesktops>: 10:103
+  line 130, col 8 to line 130, col 21 of module QmlTaskbarSystrayDesktops: 222
+  |line 130, col 9 to line 130, col 21 of module QmlTaskbarSystrayDesktops: 119
+  line 131, col 8 to line 131, col 28 of module QmlTaskbarSystrayDesktops: 103
+  line 132, col 11 to line 132, col 31 of module QmlTaskbarSystrayDesktops: 103
+  line 133, col 13 to line 138, col 45 of module QmlTaskbarSystrayDesktops: 103
+  line 140, col 16 to line 140, col 69 of module QmlTaskbarSystrayDesktops: 0
+  line 141, col 16 to line 141, col 91 of module QmlTaskbarSystrayDesktops: 0
+  line 142, col 16 to line 142, col 85 of module QmlTaskbarSystrayDesktops: 0
+  line 143, col 16 to line 143, col 71 of module QmlTaskbarSystrayDesktops: 0
+  line 144, col 8 to line 146, col 74 of module QmlTaskbarSystrayDesktops: 103
+<SwitcherOpenWithHold line 150, col 1 to line 150, col 20 of module QmlTaskbarSystrayDesktops>: 9:44
+  line 151, col 8 to line 151, col 14 of module QmlTaskbarSystrayDesktops: 163
+  |line 151, col 9 to line 151, col 14 of module QmlTaskbarSystrayDesktops: 119
+  line 152, col 8 to line 152, col 21 of module QmlTaskbarSystrayDesktops: 44
+  line 153, col 8 to line 153, col 25 of module QmlTaskbarSystrayDesktops: 44
+  line 154, col 8 to line 154, col 25 of module QmlTaskbarSystrayDesktops: 44
+  line 155, col 8 to line 155, col 33 of module QmlTaskbarSystrayDesktops: 44
+  line 156, col 8 to line 159, col 74 of module QmlTaskbarSystrayDesktops: 44
+<SwitcherCancelClose line 161, col 1 to line 161, col 19 of module QmlTaskbarSystrayDesktops>: 9:28
+  line 162, col 8 to line 162, col 13 of module QmlTaskbarSystrayDesktops: 28
+  line 163, col 8 to line 163, col 17 of module QmlTaskbarSystrayDesktops: 103
+  |line 163, col 9 to line 163, col 17 of module QmlTaskbarSystrayDesktops: 75
+  line 164, col 8 to line 164, col 24 of module QmlTaskbarSystrayDesktops: 28
+  line 165, col 8 to line 168, col 74 of module QmlTaskbarSystrayDesktops: 28
+<SwitcherRunIfReleased line 170, col 1 to line 170, col 21 of module QmlTaskbarSystrayDesktops>: 27:60
+  line 171, col 8 to line 171, col 25 of module QmlTaskbarSystrayDesktops: 60
+  line 172, col 8 to line 172, col 34 of module QmlTaskbarSystrayDesktops: 60
+  line 173, col 11 to line 173, col 33 of module QmlTaskbarSystrayDesktops: 60
+  line 174, col 16 to line 174, col 49 of module QmlTaskbarSystrayDesktops: 60
+  |line 174, col 16 to line 174, col 35 of module QmlTaskbarSystrayDesktops: 60
+  ||line 174, col 16 to line 174, col 21 of module QmlTaskbarSystrayDesktops: 60
+  ||line 174, col 26 to line 174, col 35 of module QmlTaskbarSystrayDesktops: 50
+  |line 174, col 40 to line 174, col 49 of module QmlTaskbarSystrayDesktops: 28
+  line 175, col 21 to line 175, col 39 of module QmlTaskbarSystrayDesktops: 28
+  line 176, col 21 to line 176, col 37 of module QmlTaskbarSystrayDesktops: 28
+  line 177, col 21 to line 177, col 56 of module QmlTaskbarSystrayDesktops: 28
+  line 178, col 18 to line 178, col 76 of module QmlTaskbarSystrayDesktops: 32
+  line 180, col 21 to line 180, col 39 of module QmlTaskbarSystrayDesktops: 0
+  line 181, col 21 to line 181, col 83 of module QmlTaskbarSystrayDesktops: 0
+  line 182, col 21 to line 182, col 43 of module QmlTaskbarSystrayDesktops: 0
+  line 183, col 18 to line 183, col 76 of module QmlTaskbarSystrayDesktops: 0
+  line 184, col 8 to line 187, col 74 of module QmlTaskbarSystrayDesktops: 60
+<SwitcherFinishClose line 189, col 1 to line 189, col 19 of module QmlTaskbarSystrayDesktops>: 11:47
+  line 190, col 8 to line 190, col 13 of module QmlTaskbarSystrayDesktops: 47
+  line 191, col 8 to line 191, col 16 of module QmlTaskbarSystrayDesktops: 47
+  line 192, col 8 to line 192, col 22 of module QmlTaskbarSystrayDesktops: 47
+  line 193, col 8 to line 193, col 25 of module QmlTaskbarSystrayDesktops: 47
+  line 194, col 8 to line 194, col 26 of module QmlTaskbarSystrayDesktops: 47
+  line 195, col 8 to line 198, col 74 of module QmlTaskbarSystrayDesktops: 47
+<TaskbarStartTimer line 202, col 1 to line 202, col 17 of module QmlTaskbarSystrayDesktops>: 19:42
+  line 203, col 8 to line 203, col 19 of module QmlTaskbarSystrayDesktops: 161
+  |line 203, col 9 to line 203, col 19 of module QmlTaskbarSystrayDesktops: 119
+  line 204, col 8 to line 204, col 22 of module QmlTaskbarSystrayDesktops: 116
+  |line 204, col 9 to line 204, col 22 of module QmlTaskbarSystrayDesktops: 74
+  line 205, col 8 to line 205, col 29 of module QmlTaskbarSystrayDesktops: 42
+  line 206, col 8 to line 209, col 58 of module QmlTaskbarSystrayDesktops: 42
+<TaskbarDestroy line 211, col 1 to line 211, col 14 of module QmlTaskbarSystrayDesktops>: 49:73
+  line 212, col 8 to line 212, col 19 of module QmlTaskbarSystrayDesktops: 191
+  |line 212, col 9 to line 212, col 19 of module QmlTaskbarSystrayDesktops: 118
+  line 213, col 8 to line 213, col 26 of module QmlTaskbarSystrayDesktops: 73
+  line 214, col 8 to line 214, col 82 of module QmlTaskbarSystrayDesktops: 73
+  line 215, col 8 to line 218, col 45 of module QmlTaskbarSystrayDesktops: 73
+<TaskbarTimerFire line 220, col 1 to line 220, col 16 of module QmlTaskbarSystrayDesktops>: 16:48
+  line 221, col 8 to line 221, col 21 of module QmlTaskbarSystrayDesktops: 32
+  line 222, col 8 to line 222, col 30 of module QmlTaskbarSystrayDesktops: 32
+  |line 222, col 26 to line 222, col 30 of module QmlTaskbarSystrayDesktops: 48
+  line 223, col 8 to line 223, col 76 of module QmlTaskbarSystrayDesktops: 32
+  |line 223, col 37 to line 223, col 75 of module QmlTaskbarSystrayDesktops: 48
+  line 224, col 8 to line 227, col 32 of module QmlTaskbarSystrayDesktops: 32
+<Quiescent line 229, col 1 to line 229, col 9 of module QmlTaskbarSystrayDesktops>: 0:1
+  line 230, col 8 to line 230, col 20 of module QmlTaskbarSystrayDesktops: 1
+  line 230, col 25 to line 230, col 46 of module QmlTaskbarSystrayDesktops: 15
+  |line 230, col 26 to line 230, col 46 of module QmlTaskbarSystrayDesktops: 14
+  line 230, col 51 to line 230, col 69 of module QmlTaskbarSystrayDesktops: 15
+  |line 230, col 52 to line 230, col 69 of module QmlTaskbarSystrayDesktops: 14
+  line 230, col 74 to line 230, col 90 of module QmlTaskbarSystrayDesktops: 15
+  |line 230, col 75 to line 230, col 90 of module QmlTaskbarSystrayDesktops: 14
+  line 231, col 8 to line 231, col 14 of module QmlTaskbarSystrayDesktops: 15
+  |line 231, col 9 to line 231, col 14 of module QmlTaskbarSystrayDesktops: 14
+  line 231, col 19 to line 231, col 37 of module QmlTaskbarSystrayDesktops: 5
+  |line 231, col 20 to line 231, col 37 of module QmlTaskbarSystrayDesktops: 4
+  line 232, col 8 to line 232, col 18 of module QmlTaskbarSystrayDesktops: 1
+  line 232, col 23 to line 232, col 37 of module QmlTaskbarSystrayDesktops: 2
+  |line 232, col 24 to line 232, col 37 of module QmlTaskbarSystrayDesktops: 1
+  line 233, col 8 to line 233, col 21 of module QmlTaskbarSystrayDesktops: 1
+<TypeOK line 253, col 1 to line 253, col 6 of module QmlTaskbarSystrayDesktops>
+  line 254, col 5 to line 259, col 100 of module QmlTaskbarSystrayDesktops: 181
+<InvNoPreviewCallbackAfterDestroy line 261, col 1 to line 261, col 32 of module QmlTaskbarSystrayDesktops>
+  line 261, col 37 to line 261, col 61 of module QmlTaskbarSystrayDesktops: 181
+<InvNoPeekOffDuringDismiss line 262, col 1 to line 262, col 25 of module QmlTaskbarSystrayDesktops>
+  line 262, col 30 to line 262, col 55 of module QmlTaskbarSystrayDesktops: 181
+<InvNoSwitchWhileClosing line 263, col 1 to line 263, col 23 of module QmlTaskbarSystrayDesktops>
+  line 263, col 28 to line 263, col 50 of module QmlTaskbarSystrayDesktops: 181
+<InvNoTaskbarTimerAfterDestroy line 264, col 1 to line 264, col 29 of module QmlTaskbarSystrayDesktops>
+  line 264, col 34 to line 264, col 58 of module QmlTaskbarSystrayDesktops: 181
+End of statistics.
+568 states generated, 181 distinct states found, 49 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 6 and the 95th percentile is 5).
+Finished in 00s at (2026-12-23 21:56:41)
+

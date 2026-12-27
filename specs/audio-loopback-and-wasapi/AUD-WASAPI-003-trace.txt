@@ -1,0 +1,180 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 22 and seed -2586974268818318371 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 20084] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\audio-loopback-and-wasapi\AudioLoopbackWasapi.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module AudioLoopbackWasapi
+Starting... (2026-12-22 19:43:16)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:43:16.
+Error: Invariant NoDroppedReplugCallback is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 2: <CbDefaultCheck line 417, col 5 to line 432, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "CheckedDefault"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 3: <CbRemoveD1 line 451, col 5 to line 462, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "CheckedDefault"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = TRUE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 4: <CbDefaultStore line 435, col 5 to line 448, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = TRUE
+/\ cbLastDev = "D1"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 5: <CbReplugDefaultD1 line 465, col 5 to line 479, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = TRUE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = TRUE
+/\ cbLastDev = "D1"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = TRUE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+280 states generated, 137 distinct states found, 76 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 7 and the 95th percentile is 6).
+Finished in 00s at (2026-12-22 19:43:16)

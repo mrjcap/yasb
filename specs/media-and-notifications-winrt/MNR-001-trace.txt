@@ -1,0 +1,107 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 97 and seed -3342576691389588261 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 22720] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\media-and-notifications-winrt\MediaNotificationsWinRT.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module AsyncAwait
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module MediaNotificationsWinRT
+Starting... (2026-12-22 19:41:31)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:41:32.
+Error: Invariant NoMediaTaskLeakOnCloseInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ mediaLeakedTask = FALSE
+/\ notifStaleWnfEmitted = FALSE
+/\ notifWnfStaleDone = FALSE
+/\ mediaPropTask = [ epoch |-> 0,
+  pc |-> "Idle",
+  holdsResource |-> FALSE,
+  cancelled |-> FALSE,
+  strongRef |-> FALSE,
+  orphaned |-> FALSE ]
+/\ mediaPostTask = "Idle"
+/\ notifPostStopSubmit = FALSE
+/\ mediaStaleArtWrite = FALSE
+/\ mediaStopSet = FALSE
+/\ mediaInitAfterStop = FALSE
+/\ notifState = "Running"
+/\ notifActivateTask = "Idle"
+/\ notifCoroLeaked = FALSE
+/\ notifWnfStamp = 0
+/\ notifSubmitDone = FALSE
+/\ mediaObj = [state |-> "Alive", epoch |-> 1]
+/\ notifStopLock = [stop |-> "None"]
+/\ notifPostStopActivate = FALSE
+/\ notifStopped = FALSE
+/\ mediaState = "Starting"
+/\ mediaReadSeq = 0
+/\ mediaActiveRead = 0
+
+State 2: <MediaRequestStop line 98, col 5 to line 106, col 97 of module MediaNotificationsWinRT>
+/\ mediaLeakedTask = FALSE
+/\ notifStaleWnfEmitted = FALSE
+/\ notifWnfStaleDone = FALSE
+/\ mediaPropTask = [ epoch |-> 0,
+  pc |-> "Idle",
+  holdsResource |-> FALSE,
+  cancelled |-> FALSE,
+  strongRef |-> FALSE,
+  orphaned |-> FALSE ]
+/\ mediaPostTask = "Idle"
+/\ notifPostStopSubmit = FALSE
+/\ mediaStaleArtWrite = FALSE
+/\ mediaStopSet = TRUE
+/\ mediaInitAfterStop = FALSE
+/\ notifState = "Running"
+/\ notifActivateTask = "Idle"
+/\ notifCoroLeaked = FALSE
+/\ notifWnfStamp = 0
+/\ notifSubmitDone = FALSE
+/\ mediaObj = [state |-> "Alive", epoch |-> 1]
+/\ notifStopLock = [stop |-> "None"]
+/\ notifPostStopActivate = FALSE
+/\ notifStopped = FALSE
+/\ mediaState = "Starting"
+/\ mediaReadSeq = 0
+/\ mediaActiveRead = 0
+
+State 3: <MediaInitFinish line 110, col 5 to line 125, col 97 of module MediaNotificationsWinRT>
+/\ mediaLeakedTask = FALSE
+/\ notifStaleWnfEmitted = FALSE
+/\ notifWnfStaleDone = FALSE
+/\ mediaPropTask = [ epoch |-> 0,
+  pc |-> "Idle",
+  holdsResource |-> FALSE,
+  cancelled |-> FALSE,
+  strongRef |-> FALSE,
+  orphaned |-> FALSE ]
+/\ mediaPostTask = "Idle"
+/\ notifPostStopSubmit = FALSE
+/\ mediaStaleArtWrite = FALSE
+/\ mediaStopSet = TRUE
+/\ mediaInitAfterStop = TRUE
+/\ notifState = "Running"
+/\ notifActivateTask = "Idle"
+/\ notifCoroLeaked = FALSE
+/\ notifWnfStamp = 0
+/\ notifSubmitDone = FALSE
+/\ mediaObj = [state |-> "Alive", epoch |-> 1]
+/\ notifStopLock = [stop |-> "None"]
+/\ notifPostStopActivate = FALSE
+/\ notifStopped = FALSE
+/\ mediaState = "Running"
+/\ mediaReadSeq = 0
+/\ mediaActiveRead = 0
+
+7 states generated, 7 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 5 (minimum is 5, the maximum 5 and the 95th percentile is 5).
+Finished in 00s at (2026-12-22 19:41:32)
+

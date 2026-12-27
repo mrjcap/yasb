@@ -1,0 +1,70 @@
+stateDiagram-v2
+    [*] --> Active
+
+    state "WslProvider (wsl.py)" as WSL {
+        [*] --> WslIdle
+        WslIdle --> WslProbeRunning : "get_results() [!loaded & !fetching]"
+        WslIdle --> WslCmdRunning : "_run_cmd_then_reload(cmd) [!shutdown]"
+        WslProbeRunning --> WslCmdRunning : "_run_cmd_then_reload(cmd) [probe killed]"
+        WslProbeRunning --> WslIdle : "probe complete / on_deactivate() [gen++]"
+        WslCmdRunning --> WslIdle : "cmd complete [cmd NOT killed by deactivate/reload]"
+        WslCmdRunning --> WslCmdRunning : "_run_cmd_then_reload(cmd2) [guard: cmd in _cmd_procs]"
+        WslProbeRunning --> WslShutdown : "shutdown() [kill _load_procs]"
+        WslCmdRunning --> WslShutdown : "shutdown() [kill _cmd_procs]"
+        WslIdle --> WslShutdown : "shutdown()"
+        WslShutdown --> [*]
+        note right of WslCmdRunning
+            Forbidden: on_deactivate() or _run_cmd_then_reload()
+            killing an active management cmd process (QLSYS-001).
+        end note
+    }
+
+    state "FencedCache (clipboard_history.py, port_viewer.py)" as CACHE {
+        [*] --> CacheIdle
+        CacheIdle --> CacheFetching : "get_results() [capture gen]"
+        CacheFetching --> CacheFetching : "invalidate() [deactivate/delete/clear/kill, gen++]"
+        CacheFetching --> CacheReturnedFresh : "finish() [captured_gen == gen, commit cache]"
+        CacheFetching --> CacheReturnedCancelled : "finish() [captured_gen != gen, drop stale]"
+        CacheReturnedFresh --> CacheIdle : "next query / reset"
+        CacheReturnedCancelled --> CacheIdle : "next query / reset"
+        note right of CacheFetching
+            Forbidden: returning stale pre-invalidation
+            entries when captured_gen != gen (QLSYS-002, QLSYS-004).
+        end note
+    }
+
+    state "WindowSwitcherBridge (window_switcher.py)" as WS {
+        [*] --> WsIdle
+        WsIdle --> WsWorkerCaptured : "worker get_results() [lock: bridge != None, capture ref]"
+        WsWorkerCaptured --> WsEmitted : "bridge.refresh_requested.emit() [catch RuntimeError]"
+        WsWorkerCaptured --> WsShutdown : "shutdown() [lock: bridge = None, deleteLater]"
+        WsIdle --> WsShutdown : "shutdown() [lock: bridge = None, deleteLater]"
+        WsEmitted --> WsIdle : "GUI refresh scheduled"
+        WsShutdown --> [*]
+        note right of WsWorkerCaptured
+            Forbidden: AttributeError from reading self._bridge
+            outside lock after shutdown() sets None (QLSYS-003).
+        end note
+    }
+
+    state "LaunchHistory (apps.py)" as HIST {
+        [*] --> HistIdle
+        HistIdle --> HistPersisting : "record/remove [under _lock, version++]"
+        HistPersisting --> HistIdle : "_write_atomic(snapshot) [under _lock]"
+        note right of HistPersisting
+            Forbidden - stale snapshot overwriting newer
+            on-disk version via unlocked os.replace (QLSYS-005).
+        end note
+    }
+
+    state "AppsProvider DescriptionResolverWorker (apps.py)" as DESC {
+        [*] --> DescIdle
+        DescIdle --> DescRunning : "start_description_resolution() [pin in _active_desc_workers]"
+        DescRunning --> DescIdle : "finished [_retire_desc_worker() + deleteLater()]"
+        DescRunning --> DescShutdownPinned : "shutdown() wait(2000) timeout [keep pinned until finished]"
+        DescShutdownPinned --> DescIdle : "finished [_retire_desc_worker() + deleteLater()]"
+        note right of DescShutdownPinned
+            Forbidden - dropping last QThread ref while
+            running causing 0xC0000409 fatal abort (QLSYS-006).
+        end note
+    }

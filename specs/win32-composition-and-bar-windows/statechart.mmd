@@ -1,0 +1,38 @@
+stateDiagram-v2
+    direction LR
+    state "HotkeyListener (hotkeys.py)" as HK {
+        [*] --> HkInit
+        HkInit --> HkQueueReady : HkPublishQueue
+        HkQueueReady --> HkRegistered : HkRegister
+        HkRegistered --> HkUnregistering : HkBeginUnregister
+        HkUnregistering --> HkExited : HkFinishExit
+        HkExited --> HkExited : HkOsRecycleTid
+    }
+    state "SystemEventListener (event_listener.py)" as EV {
+        [*] --> EvInit
+        EvInit --> EvRunning : EvStart
+        EvRunning --> EvExited : EvStop+EvExit
+    }
+    state "Composition (composition.py)" as COMP {
+        [*] --> Active
+        Active --> ClosingBackdrops : CompBeginShutdown
+        ClosingBackdrops --> ClosingGraphics : CompCloseBackdrop
+        ClosingGraphics --> ClosingCompositor : CompCloseGraphics
+        ClosingCompositor --> ClosingDQ : CompCloseCompositor
+        ClosingDQ --> ShutDown : CompCloseDQ
+    }
+    state "AlertDialog (alert_dialog.py)" as ALERT {
+        [*] --> AlertIdle
+        AlertIdle --> AlertQueued : AlertQueue
+        AlertQueued --> AlertShown : AlertShow
+        AlertQueued --> AlertDropped : AlertShow (stale gen)
+        AlertShown --> AlertClosed : AlertCloseAll
+    }
+    state "Backdrop (backdrop.py - 1710116b)" as BD {
+        [*] --> Detached
+        Detached --> AttachedW1 : BdAttachW1
+        AttachedW1 --> AttachedW2 : BdAttachW2
+        AttachedW2 --> AttachedW2 : BdOldWindowHide (clobbers W2 if undisconnected)
+        AttachedW1 --> Destroyed : BdDestroy
+        AttachedW2 --> Destroyed : BdDestroy
+    }

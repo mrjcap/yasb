@@ -1,0 +1,42 @@
+stateDiagram-v2
+    classDef breaks fill:#fde2e1,stroke:#c93b37,color:#5a1210
+
+    [*] --> Idle
+    Idle --> Registered : register_widget(w)
+    Registered --> Idle : unregister_widget(last) [ready=False, _silence()]
+    Registered --> UnregValueError : unregister_widget(missing/dup) [CLK-003]
+    Registered --> CheckNoWidgets : check() when widgets empty [CLK-001]
+
+    Registered --> Ringing : check() due alarm/timer [_start_sound(), _save()]
+    Ringing --> RingingQueued : check() second alarm/timer due
+    RingingQueued --> RingingNonHeadDrop : _stop_alarm(tail) [CLK-005]
+    RingingNonHeadDrop --> Ringing : missing ringing_changed and _save()
+
+    Ringing --> RingingNoWidgets : last bar destroyed while ringing
+    RingingNoWidgets --> StartSoundIndexError : stop() with tail calls _start_sound() [CLK-001]
+
+    Ringing --> Stopping : stop() / snooze()
+    Stopping --> StopSoundRuntimeError : Notifier.stopSound() RuntimeError [CLK-008]
+    Stopping --> Idle : _silence(), emit, _save()
+    Stopping --> QmlStaleBinding : clocks.rings lags alarms.ringing [CLK-009]
+    QmlStaleBinding --> QmlNullTypeError : ringWindow.ring = null [CLK-009]
+    QmlStaleBinding --> Idle : guarded capture keeps last ring
+
+    Ringing --> OrphanRing : orphaned alarm ring in queue
+    OrphanRing --> IdCollision : _new_id() ignores self.ringing [CLK-004]
+
+    Idle --> PlayIndexError : queued _sound.timeout hits ringing[0] [CLK-002]
+
+    Registered --> SaveCorrupt : _save() write_text crash [CLK-006]
+    Idle --> LoadPartial : _load() unvalidated/partial JSON [CLK-007]
+
+    state UnregValueError:::breaks
+    state CheckNoWidgets:::breaks
+    state RingingNonHeadDrop:::breaks
+    state StartSoundIndexError:::breaks
+    state StopSoundRuntimeError:::breaks
+    state QmlNullTypeError:::breaks
+    state IdCollision:::breaks
+    state PlayIndexError:::breaks
+    state SaveCorrupt:::breaks
+    state LoadPartial:::breaks

@@ -1,0 +1,73 @@
+stateDiagram-v2
+    title Quick Launch Core & Search Lifecycle
+
+    [*] --> ServiceActive
+
+    state ServiceActive {
+        [*] --> Idle
+
+        state SearchInstance {
+            [*] --> SearchIdle
+            SearchIdle --> Pending : search(text) / async_query -> qid
+            Pending --> Pending : search(text2) / supersede qid -> qid2
+            Pending --> SearchIdle : _receive(qid, final_results)
+            Pending --> Pending : _receive(qid, loading_results)
+            Pending --> SearchIdle : _on_query_cancelled(qid)
+            Pending --> SearchIdle : deactivate() / cancel(qid)
+            Pending --> SearchIdle : search("") with homePage / cancel(qid)
+            note right of Pending
+                Guard: query_id == self._pending
+                Stale query results are ignored.
+                Scoped cancel: cancel(qid) only cancels active_query_id == qid.
+            end note
+        }
+
+        state QueryWorkerLifecycle {
+            [*] --> WorkerIdle
+            WorkerIdle --> PendingSlot : submit(qid, text, max, snapshot)
+            PendingSlot --> PendingSlot : submit(qid2) / cancel pending event, replace slot
+            PendingSlot --> WorkerIdle : cancel() / set pending event, clear slot
+            PendingSlot --> RunningP1 : dequeue [~shutdown]
+            RunningP1 --> RunningP2 : p1.get_results [~cancel_event.is_set()]
+            RunningP1 --> WorkerIdle : cancel_event.is_set() / abort
+            RunningP2 --> PassedCancelCheck : p2.get_results [~cancel_event.is_set()]
+            RunningP2 --> WorkerIdle : cancel_event.is_set() / abort
+            PassedCancelCheck --> WorkerIdle : finished.emit(qid, results)
+            PendingSlot --> WorkerExited : shutdown() / cancel pending, exit
+            RunningP1 --> WorkerExited : shutdown() / cancel active, wait exit
+            RunningP2 --> WorkerExited : shutdown() / cancel active, wait exit
+            PassedCancelCheck --> WorkerExited : finished.emit -> shutdown drain -> exit
+            note right of RunningP1
+                Guard: configure_providers() calls cancel() before
+                shutting down old providers, preventing calls to retired providers.
+                Guard: async_query passes list(self._providers) snapshot.
+            end note
+        }
+
+        state ProviderGeneration {
+            [*] --> GenActive
+            GenActive --> GenActive : configure_providers(new_cfg) [cancel active/pending, shutdown old gen, install new gen]
+        }
+
+        note left of ProviderGeneration
+            Forbidden transitions:
+            - Calling get_results() on a retired provider generation
+            - Accepting results from a retired provider generation
+            - Stale query_id overwriting a newer accepted query_id
+            - Emitting query_finished after _stop_workers()
+            - Deactivating one search cancelling another search's active query
+            - Search staying permanently in Pending after cancel/supersede/stop
+            - Dropping last QueryWorker reference while QThread is running (QLC-005)
+            - Leaving active providers running after _stop_workers()
+        end note
+    }
+
+    ServiceActive --> Stopping : aboutToQuit / _stop_workers() + shutdown providers
+    Stopping --> Stopped : worker.shutdown() + wait() or pin in _retiring_query_workers
+    Stopping --> RetiringPinned : wait(2000) timeout [GuardPinRetiringQueryWorker]
+    RetiringPinned --> Stopped : worker.finished / _retire_query_worker()
+
+    state Stopped {
+        [*] --> Drained
+        Drained --> Drained : drop late finished signal [_stopped == True]
+    }

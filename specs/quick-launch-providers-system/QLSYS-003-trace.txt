@@ -1,0 +1,97 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 130 and seed -7726133438407169683 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 24696] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\quick-launch-providers-system\QuickLaunchSysProviders.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module QuickLaunchSysProviders
+Starting... (2026-12-22 19:41:15)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:41:15.
+Error: Invariant NoBridgeCrashInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ histMemVer = 0
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 2: <WsWorkerEnter line 203, col 5 to line 210, col 72 of module QuickLaunchSysProviders>
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Checked"
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ histMemVer = 0
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 3: <WsShutdown line 224, col 5 to line 230, col 72 of module QuickLaunchSysProviders>
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Checked"
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = TRUE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ histMemVer = 0
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "None"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 4: <WsWorkerEmit line 213, col 5 to line 221, col 72 of module QuickLaunchSysProviders>
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = TRUE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = TRUE
+/\ histMemVer = 0
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "None"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+147 states generated, 59 distinct states found, 34 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 7 and the 95th percentile is 5).
+Finished in 00s at (2026-12-22 19:41:15)
+

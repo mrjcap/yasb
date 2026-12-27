@@ -1,0 +1,204 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 39 and seed 4833492983298921991 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 9656] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\clock-alarms-and-timers\ClockAlarmsLifecycle.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module ClockAlarmsLifecycle
+Starting... (2026-12-23 17:58:58)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 17:58:59.
+Error: Invariant InvDiskNotCorrupt is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ diskState = "ok"
+/\ errUnreg = FALSE
+/\ alarm1 = TRUE
+/\ alarm2 = FALSE
+/\ ringHead = "none"
+/\ errPlay = FALSE
+/\ errLoad = FALSE
+/\ ringTail2 = FALSE
+/\ soundState = "off"
+/\ errStopSound = FALSE
+/\ widgets = 0
+/\ ready = FALSE
+/\ errWidgets = FALSE
+/\ qmlState = "hidden"
+/\ idCollided = FALSE
+/\ ringingNotified = TRUE
+
+State 2: <SaveAlarmsCrash line 257, col 5 to line 263, col 73 of module ClockAlarmsLifecycle>
+/\ diskState = "corrupt"
+/\ errUnreg = FALSE
+/\ alarm1 = TRUE
+/\ alarm2 = FALSE
+/\ ringHead = "none"
+/\ errPlay = FALSE
+/\ errLoad = FALSE
+/\ ringTail2 = FALSE
+/\ soundState = "off"
+/\ errStopSound = FALSE
+/\ widgets = 0
+/\ ready = FALSE
+/\ errWidgets = FALSE
+/\ qmlState = "hidden"
+/\ idCollided = FALSE
+/\ ringingNotified = TRUE
+
+The coverage statistics at 2026-12-23 17:58:59
+<Init line 55, col 1 to line 55, col 4 of module ClockAlarmsLifecycle>: 1:1
+  line 56, col 5 to line 71, col 22 of module ClockAlarmsLifecycle: 1
+<RegisterWidget line 75, col 1 to line 75, col 14 of module ClockAlarmsLifecycle>: 1:2
+  line 76, col 8 to line 76, col 18 of module ClockAlarmsLifecycle: 2
+  line 77, col 8 to line 77, col 29 of module ClockAlarmsLifecycle: 2
+  line 78, col 8 to line 80, col 73 of module ClockAlarmsLifecycle: 2
+<UnregisterWidget line 82, col 1 to line 82, col 16 of module ClockAlarmsLifecycle>: 0:0
+  line 83, col 8 to line 83, col 18 of module ClockAlarmsLifecycle: 2
+  line 84, col 8 to line 84, col 29 of module ClockAlarmsLifecycle: 0
+  line 86, col 16 to line 86, col 29 of module ClockAlarmsLifecycle: 0
+  line 88, col 16 to line 88, col 91 of module ClockAlarmsLifecycle: 0
+  line 89, col 16 to line 89, col 80 of module ClockAlarmsLifecycle: 0
+  line 90, col 16 to line 90, col 56 of module ClockAlarmsLifecycle: 0
+  line 91, col 8 to line 93, col 73 of module ClockAlarmsLifecycle: 0
+<DuplicateUnregister line 96, col 1 to line 96, col 19 of module ClockAlarmsLifecycle>: 0:2
+  line 97, col 8 to line 97, col 16 of module ClockAlarmsLifecycle: 4
+  |line 97, col 9 to line 97, col 16 of module ClockAlarmsLifecycle: 2
+  line 98, col 11 to line 98, col 31 of module ClockAlarmsLifecycle: 2
+  line 99, col 16 to line 99, col 33 of module ClockAlarmsLifecycle: 2
+  line 100, col 16 to line 100, col 31 of module ClockAlarmsLifecycle: 0
+  line 101, col 8 to line 103, col 63 of module ClockAlarmsLifecycle: 2
+<CheckNoWidgets line 108, col 1 to line 108, col 14 of module ClockAlarmsLifecycle>: 0:2
+  line 109, col 8 to line 109, col 18 of module ClockAlarmsLifecycle: 4
+  |line 109, col 8 to line 109, col 14 of module ClockAlarmsLifecycle: 2
+  line 110, col 8 to line 110, col 13 of module ClockAlarmsLifecycle: 2
+  line 111, col 8 to line 111, col 24 of module ClockAlarmsLifecycle: 4
+  |line 111, col 8 to line 111, col 15 of module ClockAlarmsLifecycle: 2
+  line 112, col 8 to line 112, col 18 of module ClockAlarmsLifecycle: 4
+  |line 112, col 9 to line 112, col 18 of module ClockAlarmsLifecycle: 2
+  line 113, col 11 to line 113, col 29 of module ClockAlarmsLifecycle: 2
+  line 114, col 16 to line 114, col 79 of module ClockAlarmsLifecycle: 2
+  line 115, col 16 to line 115, col 28 of module ClockAlarmsLifecycle: 0
+  line 116, col 16 to line 116, col 35 of module ClockAlarmsLifecycle: 0
+  line 117, col 16 to line 117, col 33 of module ClockAlarmsLifecycle: 0
+  line 119, col 16 to line 119, col 35 of module ClockAlarmsLifecycle: 0
+  line 120, col 16 to line 120, col 35 of module ClockAlarmsLifecycle: 0
+  line 121, col 8 to line 122, col 73 of module ClockAlarmsLifecycle: 2
+<CheckDue line 124, col 1 to line 124, col 8 of module ClockAlarmsLifecycle>: 0:0
+  line 125, col 8 to line 125, col 18 of module ClockAlarmsLifecycle: 2
+  line 128, col 8 to line 128, col 20 of module ClockAlarmsLifecycle: 0
+  line 129, col 8 to line 129, col 58 of module ClockAlarmsLifecycle: 0
+  line 130, col 8 to line 130, col 29 of module ClockAlarmsLifecycle: 0
+  line 131, col 8 to line 131, col 24 of module ClockAlarmsLifecycle: 0
+  line 132, col 8 to line 132, col 28 of module ClockAlarmsLifecycle: 0
+  line 133, col 8 to line 133, col 30 of module ClockAlarmsLifecycle: 0
+  line 134, col 8 to line 135, col 73 of module ClockAlarmsLifecycle: 0
+<QueueSecondRing line 137, col 1 to line 137, col 15 of module ClockAlarmsLifecycle>: 0:0
+  line 138, col 8 to line 138, col 18 of module ClockAlarmsLifecycle: 2
+  line 141, col 8 to line 141, col 24 of module ClockAlarmsLifecycle: 0
+  line 142, col 8 to line 142, col 21 of module ClockAlarmsLifecycle: 0
+  line 143, col 8 to line 143, col 29 of module ClockAlarmsLifecycle: 0
+  line 144, col 8 to line 144, col 24 of module ClockAlarmsLifecycle: 0
+  line 145, col 8 to line 145, col 30 of module ClockAlarmsLifecycle: 0
+  line 146, col 8 to line 147, col 73 of module ClockAlarmsLifecycle: 0
+<StopHead line 152, col 1 to line 152, col 8 of module ClockAlarmsLifecycle>: 0:0
+  line 153, col 8 to line 153, col 24 of module ClockAlarmsLifecycle: 2
+  line 157, col 16 to line 157, col 35 of module ClockAlarmsLifecycle: 0
+  line 158, col 16 to line 158, col 33 of module ClockAlarmsLifecycle: 0
+  line 160, col 24 to line 160, col 41 of module ClockAlarmsLifecycle: 0
+  line 161, col 24 to line 161, col 43 of module ClockAlarmsLifecycle: 0
+  line 162, col 24 to line 162, col 74 of module ClockAlarmsLifecycle: 0
+  line 163, col 24 to line 163, col 78 of module ClockAlarmsLifecycle: 0
+  line 164, col 24 to line 164, col 40 of module ClockAlarmsLifecycle: 0
+  line 165, col 24 to line 165, col 80 of module ClockAlarmsLifecycle: 0
+  line 166, col 24 to line 166, col 46 of module ClockAlarmsLifecycle: 0
+  line 167, col 24 to line 167, col 43 of module ClockAlarmsLifecycle: 0
+  line 168, col 16 to line 168, col 33 of module ClockAlarmsLifecycle: 0
+  line 169, col 16 to line 169, col 33 of module ClockAlarmsLifecycle: 0
+  line 170, col 16 to line 170, col 91 of module ClockAlarmsLifecycle: 0
+  line 171, col 16 to line 171, col 32 of module ClockAlarmsLifecycle: 0
+  line 172, col 16 to line 172, col 84 of module ClockAlarmsLifecycle: 0
+  line 173, col 16 to line 173, col 38 of module ClockAlarmsLifecycle: 0
+  line 174, col 16 to line 174, col 35 of module ClockAlarmsLifecycle: 0
+  line 175, col 8 to line 176, col 61 of module ClockAlarmsLifecycle: 0
+<StopHeadAudioError line 179, col 1 to line 179, col 18 of module ClockAlarmsLifecycle>: 0:0
+  line 180, col 8 to line 180, col 24 of module ClockAlarmsLifecycle: 2
+  line 184, col 16 to line 184, col 67 of module ClockAlarmsLifecycle: 0
+  line 185, col 16 to line 185, col 33 of module ClockAlarmsLifecycle: 0
+  line 186, col 16 to line 186, col 34 of module ClockAlarmsLifecycle: 0
+  line 187, col 16 to line 187, col 32 of module ClockAlarmsLifecycle: 0
+  line 188, col 16 to line 188, col 85 of module ClockAlarmsLifecycle: 0
+  line 189, col 16 to line 189, col 38 of module ClockAlarmsLifecycle: 0
+  line 190, col 16 to line 190, col 37 of module ClockAlarmsLifecycle: 0
+  line 191, col 16 to line 191, col 35 of module ClockAlarmsLifecycle: 0
+  line 192, col 16 to line 192, col 35 of module ClockAlarmsLifecycle: 0
+  line 193, col 16 to line 193, col 87 of module ClockAlarmsLifecycle: 0
+  line 194, col 8 to line 195, col 59 of module ClockAlarmsLifecycle: 0
+<RemoveNonHeadAlarm2 line 198, col 1 to line 198, col 19 of module ClockAlarmsLifecycle>: 0:0
+  line 199, col 8 to line 199, col 24 of module ClockAlarmsLifecycle: 2
+  line 201, col 8 to line 201, col 25 of module ClockAlarmsLifecycle: 0
+  line 202, col 8 to line 202, col 22 of module ClockAlarmsLifecycle: 0
+  line 204, col 16 to line 204, col 38 of module ClockAlarmsLifecycle: 0
+  line 205, col 16 to line 205, col 32 of module ClockAlarmsLifecycle: 0
+  line 206, col 16 to line 206, col 39 of module ClockAlarmsLifecycle: 0
+  line 207, col 16 to line 207, col 35 of module ClockAlarmsLifecycle: 0
+  line 208, col 8 to line 209, col 85 of module ClockAlarmsLifecycle: 0
+<PlayTick line 214, col 1 to line 214, col 8 of module ClockAlarmsLifecycle>: 0:0
+  line 215, col 8 to line 215, col 48 of module ClockAlarmsLifecycle: 2
+  line 218, col 21 to line 218, col 39 of module ClockAlarmsLifecycle: 0
+  line 219, col 21 to line 219, col 37 of module ClockAlarmsLifecycle: 0
+  line 220, col 21 to line 220, col 35 of module ClockAlarmsLifecycle: 0
+  line 221, col 21 to line 221, col 40 of module ClockAlarmsLifecycle: 0
+  line 222, col 16 to line 222, col 34 of module ClockAlarmsLifecycle: 0
+  line 223, col 16 to line 223, col 32 of module ClockAlarmsLifecycle: 0
+  line 224, col 8 to line 226, col 64 of module ClockAlarmsLifecycle: 0
+<OrphanAlarm1Ring line 230, col 1 to line 230, col 16 of module ClockAlarmsLifecycle>: 0:0
+  line 231, col 8 to line 231, col 26 of module ClockAlarmsLifecycle: 2
+  line 233, col 8 to line 233, col 22 of module ClockAlarmsLifecycle: 0
+  line 234, col 8 to line 236, col 73 of module ClockAlarmsLifecycle: 0
+<CreateAlarmNewId line 239, col 1 to line 239, col 16 of module ClockAlarmsLifecycle>: 0:0
+  line 240, col 8 to line 240, col 26 of module ClockAlarmsLifecycle: 2
+  line 244, col 16 to line 244, col 29 of module ClockAlarmsLifecycle: 0
+  line 245, col 16 to line 245, col 47 of module ClockAlarmsLifecycle: 0
+  line 246, col 16 to line 246, col 29 of module ClockAlarmsLifecycle: 0
+  line 247, col 16 to line 247, col 33 of module ClockAlarmsLifecycle: 0
+  line 248, col 16 to line 248, col 31 of module ClockAlarmsLifecycle: 0
+  line 249, col 8 to line 251, col 73 of module ClockAlarmsLifecycle: 0
+<SaveAlarmsCrash line 256, col 1 to line 256, col 15 of module ClockAlarmsLifecycle>: 1:2
+  line 257, col 8 to line 257, col 28 of module ClockAlarmsLifecycle: 3
+  |line 257, col 8 to line 257, col 16 of module ClockAlarmsLifecycle: 2
+  line 258, col 11 to line 258, col 27 of module ClockAlarmsLifecycle: 2
+  line 259, col 16 to line 259, col 34 of module ClockAlarmsLifecycle: 0
+  line 260, col 13 to line 260, col 37 of module ClockAlarmsLifecycle: 1
+  line 261, col 8 to line 263, col 73 of module ClockAlarmsLifecycle: 1
+<LoadMalformedJson line 266, col 1 to line 266, col 17 of module ClockAlarmsLifecycle>: 0:0
+  line 269, col 16 to line 269, col 32 of module ClockAlarmsLifecycle: 0
+  line 270, col 16 to line 270, col 30 of module ClockAlarmsLifecycle: 0
+  line 271, col 8 to line 273, col 64 of module ClockAlarmsLifecycle: 0
+<QmlRingingSignalSkew line 278, col 1 to line 278, col 20 of module ClockAlarmsLifecycle>: 0:0
+  line 282, col 16 to line 282, col 35 of module ClockAlarmsLifecycle: 0
+  line 283, col 16 to line 283, col 41 of module ClockAlarmsLifecycle: 0
+  line 284, col 8 to line 286, col 73 of module ClockAlarmsLifecycle: 0
+<TypeOK line 37, col 1 to line 37, col 6 of module ClockAlarmsLifecycle>
+  line 38, col 5 to line 53, col 26 of module ClockAlarmsLifecycle: 3
+<InvWidgetsSafe line 310, col 1 to line 310, col 14 of module ClockAlarmsLifecycle>
+  line 310, col 19 to line 310, col 55 of module ClockAlarmsLifecycle: 3
+<InvPlayRingingSafe line 311, col 1 to line 311, col 18 of module ClockAlarmsLifecycle>
+  line 311, col 23 to line 311, col 30 of module ClockAlarmsLifecycle: 3
+<InvUnregisterSafe line 312, col 1 to line 312, col 17 of module ClockAlarmsLifecycle>
+  line 312, col 22 to line 312, col 30 of module ClockAlarmsLifecycle: 3
+<InvUniqueRingingIds line 313, col 1 to line 313, col 19 of module ClockAlarmsLifecycle>
+  line 313, col 24 to line 313, col 34 of module ClockAlarmsLifecycle: 3
+<InvNonHeadStopNotified line 314, col 1 to line 314, col 22 of module ClockAlarmsLifecycle>
+  line 314, col 27 to line 314, col 41 of module ClockAlarmsLifecycle: 3
+<InvDiskNotCorrupt line 315, col 1 to line 315, col 17 of module ClockAlarmsLifecycle>
+  line 315, col 22 to line 315, col 42 of module ClockAlarmsLifecycle: 3
+<InvLoadAtomicValid line 316, col 1 to line 316, col 18 of module ClockAlarmsLifecycle>
+  line 316, col 23 to line 316, col 30 of module ClockAlarmsLifecycle: 2
+<InvStopSoundSafe line 317, col 1 to line 317, col 16 of module ClockAlarmsLifecycle>
+  line 317, col 21 to line 317, col 33 of module ClockAlarmsLifecycle: 2
+<InvQmlNoNullRing line 318, col 1 to line 318, col 16 of module ClockAlarmsLifecycle>
+  line 318, col 21 to line 318, col 45 of module ClockAlarmsLifecycle: 2
+End of statistics.
+5 states generated, 3 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-12-23 17:58:59)

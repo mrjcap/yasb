@@ -1,0 +1,68 @@
+stateDiagram-v2
+    [*] --> Stopped
+
+    Stopped --> Running : start() / init_apartment + open_adapter_watch
+
+    state Running {
+        [*] --> Idle
+
+        state AdapterWatcher {
+            [*] --> WatcherAbsent
+            WatcherAbsent --> WatcherOpening : open_adapter_watch()
+            WatcherOpening --> WatcherActive : all tokens registered + watcher.start()
+            WatcherOpening --> WatcherClosed : add_* or start() raises [GUARD_WATCHER_SAFE_CLOSE: rollback tokens]
+            WatcherActive --> WatcherReady : on_enum_completed [!closed]
+            WatcherActive --> WatcherClosed : close_adapter_watch() [set closed=true, ready=false first]
+            WatcherReady --> WatcherReady : on_added / on_removed / on_updated [ready && !closed]
+            WatcherReady --> WatcherClosed : close_adapter_watch() [set closed=true, ready=false first]
+            note right of WatcherClosed
+                FORBIDDEN:
+                - WatcherClosed -> FireCallback
+                - WatcherClosed -> WatcherReady (on_enum_completed resurrection)
+                - WatcherOpening -> WatcherAbsent with leaked tokens
+            end note
+        }
+
+        state RadioAndEnum {
+            [*] --> RadioOn
+            RadioOn --> EnumInFlight : _refresh_async() / _scan_async() [capture adapterGen, radioGen]
+            EnumInFlight --> RadioOn : commit [adapterGen && radioGen valid]
+            EnumInFlight --> RadioOn : discard + pend refresh [adapterGen or radioGen stale]
+            EnumInFlight --> RadioOff : commit RADIO_OFF [radioGen valid && radio=False]
+            RadioOn --> RadioPowerChanging : set_radio(False) [!connect_running && !radio_running]
+            RadioOff --> RadioPowerChanging : set_radio(True) [!connect_running && !radio_running]
+            RadioPowerChanging --> RadioOff : set_radio_power(False)=True [bump radioGen, clear devices]
+            RadioPowerChanging --> RadioOn : set_radio_power(True)=True [bump radioGen, schedule refresh]
+            note right of RadioPowerChanging
+                FORBIDDEN:
+                - RadioPowerChanging && ConnectRunning
+                - StaleEnumInFlight -> RadioOn overwrite after set_radio(False) [GUARD_RADIO_GEN_FENCE]
+            end note
+        }
+
+        state ConnectAndBattery {
+            [*] --> Disconnected
+            Disconnected --> Connecting : connect_device() [supports_connect && !radio_running]
+            Connecting --> Connected : audio=True && gen==adapterGen
+            Connecting --> Disconnected : cancelled [connectCancel set] / error / timeout
+            Connected --> BatteryReading : _read_battery() [capture adapterGen]
+            BatteryReading --> Connected : write battery [connected && gen==adapterGen && alive]
+            BatteryReading --> Disconnected : device disconnected mid-read [GUARD_BATTERY_CHECK_CONNECTED: drop stale battery]
+            Connected --> Disconnected : _on_device_connection_changed(False) / _reset_backend()
+            note right of Disconnected
+                FORBIDDEN:
+                - Disconnected -> battery != None
+                - Connecting -> KsOneshot after connectCancel set
+            end note
+        }
+
+        Idle --> Idle : _on_adapter_changed() [_reset_backend: adapterGen++, connect_cancel.set()]
+    }
+
+    Running --> ShuttingDown : release() last user / _quit() [_stopping=true]
+    ShuttingDown --> Stopped : shutdown() + _cancel_tasks() + close watcher + uninit_apartment
+    Stopped --> Stopped : DoneStutter
+    note right of ShuttingDown
+        FORBIDDEN:
+        - ShuttingDown -> spawn new asyncio task
+    end note

@@ -1,0 +1,98 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 128 and seed 8256840701161069900 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 27856] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\cli-ipc-and-single-instance\CliIpcSingleInstance.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module AsyncAwait
+Semantic processing of module CliIpcSingleInstance
+Starting... (2026-12-22 19:35:32)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:35:32.
+Error: Invariant SingleActiveGeneration is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Idle", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "None", epoch |-> 0]
+/\ handleFieldEpoch = 0
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 2: <ServerStartPrimary line 114, col 5 to line 122, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Running", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "None", epoch |-> 0]
+/\ handleFieldEpoch = 0
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 3: <ServerRestartAttempt line 126, col 5 to line 144, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Running", stopSet |-> FALSE], [pc |-> "Running", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = TRUE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "None", epoch |-> 0]
+/\ handleFieldEpoch = 0
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = TRUE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 00s at (2026-12-22 19:35:32)
+

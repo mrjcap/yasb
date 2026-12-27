@@ -1,0 +1,40 @@
+stateDiagram-v2
+    direction TB
+
+    state "GlazeWM Client (glazewm/client.py)" as Glaze {
+        [*] --> Unconnected
+        Unconnected --> Connecting : WsConnect
+        Connecting --> Connected : WsHandshakeStateChanged [GuardOnConnectedClosed]
+        Connected --> Connected : WsOnConnected [GuardOnConnectedClosed]
+        Connected --> Connected : WsReceiveFrame [GuardDropStaleOnStop]
+        Connecting --> Closing : WsClose
+        Connected --> Closing : WsClose
+        Connecting --> Unconnected : WsClose
+        Connected --> Unconnected : WsClose
+        Closing --> Closing : WsReacquireDuringClosing [GuardClosingReacquire]
+        Closing --> Unconnected : WsFinishClose
+        Unconnected --> Terminated : WsReleaseAndEvict
+    }
+
+    state "Komorebi EventListener & Feed (event_listener.py, workspaces.py)" as Komo {
+        [*] --> Idle
+        Idle --> QueryPaused : KStartListener
+        QueryPaused --> QueryPaused : KQueryPausedOk
+        QueryPaused --> QueryPaused : KQueryPausedTimeout [GuardPausedQueryRetry]
+        QueryPaused --> ConnectingPipe : KQueryPausedTimeout [unpatched fallthrough]
+        QueryPaused --> QueryPaused : KQuitWhilePaused
+        QueryPaused --> WaitingSub : KResumeToSubscribe
+        WaitingSub --> ConnectingPipe : KSubscribeOk
+        ConnectingPipe --> QueryingState : KPipeConnected
+        ConnectingPipe --> QueryPaused : KPipeConnectTimeout [GuardPipeConnectTimeout]
+        QueryingState --> Streaming : KQueryOk
+        QueryingState --> QueryPaused : KQueryFail
+        Streaming --> QueryPaused : KBrokenPipe
+        QueryPaused --> Stopping : KRequestClose
+        WaitingSub --> Stopping : KRequestClose
+        ConnectingPipe --> Stopping : KRequestClose
+        QueryingState --> Stopping : KRequestClose
+        Streaming --> Stopping : KRequestClose
+        Stopping --> Stopping : KQueryPausedReturnsAfterStop [GuardPausedEmitCheckRunning]
+        Stopping --> Closed : KFinishStop
+    }

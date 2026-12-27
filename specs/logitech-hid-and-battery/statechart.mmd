@@ -1,0 +1,47 @@
+stateDiagram-v2
+    direction TB
+    classDef breaks fill:#ffdad6,stroke:#ba1a1a,stroke-width:2px,color:#410002
+
+    state "LogitechManager Singleton" as Mgr {
+        [*] --> Idle
+        Idle --> Running : acquire() [instance=None, CreateEvent, start, aboutToQuit.connect]
+        Running --> ReleasedLeaked : release() [users==0, instance=None, aboutToQuit STILL connected]
+        Running --> StoppedStale : aboutToQuit -> stop() [_stopping=True, instance NOT cleared]
+        ReleasedLeaked --> Running : acquire() [new instance, leaks prev in aboutToQuit]
+        StoppedStale --> DeadReused : acquire() [returns stopped dead _instance]
+    }
+
+    state "Worker Thread & _wake Event" as Worker {
+        [*] --> WakeOpen
+        WakeOpen --> WakeRunning : _thread.start() [HidArrivals registered]
+        WakeRunning --> ExitingNormal : _stopping == True
+        WakeRunning --> ExitingException : except Exception [_stopping stays False!]
+        ExitingNormal --> DrainingArrivals : finally arrivals.close() [CM_Unregister_Notification drains callbacks]
+        ExitingException --> DrainingArrivals : finally arrivals.close()
+        DrainingArrivals --> WakeClosed : close collections, CloseHandle(_wake)
+        WakeClosed --> UseAfterClose : _command() or stop() calls SetEvent(_wake) after CloseHandle
+    }
+
+    state "LogitechMonitor Refresh" as Mon {
+        [*] --> MonIdle
+        MonIdle --> MonLoading : refresh() [sets _loading=True unconditionally]
+        MonLoading --> MonIdle : refresh_finished emitted [after MIN_LOADING_MS]
+        MonLoading --> MonStuckLoading : manager stopped or crashed [refresh_finished never emitted]
+    }
+
+    state "_rescan Collection Cap" as Rescan {
+        [*] --> BelowCap
+        BelowCap --> OpeningNewEp : new endpoint not yet in _endpoints [sum(endpoints) < MAX_COLLECTIONS]
+        OpeningNewEp --> OpeningNewEp : open col [new endpoint cols ignored in sum()]
+        OpeningNewEp --> OverCapStarved : insert new ep [total > 63 and _wait slices first 63, drops reports]
+    }
+
+    state "Collection & _wake CreateEvent" as Evt {
+        [*] --> CreateEvt
+        CreateEvt --> ValidEvt : CreateEvent != NULL
+        CreateEvt --> NullEvtHazard : CreateEvent == NULL [unchecked]
+        NullEvtHazard --> WaitFailedSpin : WaitForMultipleObjects WAIT_FAILED 10Hz spin / CloseHandle(NULL)
+        NullEvtHazard --> SharedHandleWriteRace : write_event NULL -> GetOverlappedResult waits on hFile with pending ReadFile
+    }
+
+    class ReleasedLeaked,StoppedStale,DeadReused,ExitingException,UseAfterClose,MonStuckLoading,OverCapStarved,NullEvtHazard,WaitFailedSpin,SharedHandleWriteRace breaks

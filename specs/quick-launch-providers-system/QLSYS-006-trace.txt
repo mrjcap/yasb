@@ -1,0 +1,317 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 21 and seed -3141925138494972853 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 24560] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\quick-launch-providers-system\QuickLaunchSysProviders.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module QuickLaunchSysProviders
+Starting... (2026-12-23 20:29:00)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 20:29:01.
+Error: Invariant NoDescDestroyedRunningInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ descState = "Idle"
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ descDestroyedRunningFault = FALSE
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ descPinned = FALSE
+/\ histMemVer = 0
+/\ appsShutdown = FALSE
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 2: <WslStartProbe line 120, col 5 to line 128, col 83 of module QuickLaunchSysProviders>
+/\ descState = "Idle"
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ descDestroyedRunningFault = FALSE
+/\ wslLoadState = "Probe"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {"probe"}
+/\ wsBridgeCrash = FALSE
+/\ descPinned = FALSE
+/\ histMemVer = 0
+/\ appsShutdown = FALSE
+/\ histDiskVer = 0
+/\ wslShutdown = FALSE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 3: <WslShutdown line 174, col 5 to line 183, col 83 of module QuickLaunchSysProviders>
+/\ descState = "Idle"
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ descDestroyedRunningFault = FALSE
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ descPinned = FALSE
+/\ histMemVer = 0
+/\ appsShutdown = FALSE
+/\ histDiskVer = 0
+/\ wslShutdown = TRUE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 4: <DescStart line 296, col 5 to line 304, col 60 of module QuickLaunchSysProviders>
+/\ descState = "Running"
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ descDestroyedRunningFault = FALSE
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ descPinned = FALSE
+/\ histMemVer = 0
+/\ appsShutdown = FALSE
+/\ histDiskVer = 0
+/\ wslShutdown = TRUE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+State 5: <AppsShutdown line 318, col 5 to line 328, col 30 of module QuickLaunchSysProviders>
+/\ descState = "Running"
+/\ histClobbered = FALSE
+/\ wsWorkerPc = "Idle"
+/\ descDestroyedRunningFault = TRUE
+/\ wslLoadState = "Idle"
+/\ wslCmdProcs = {}
+/\ wsShutdown = FALSE
+/\ cacheLoadState = "Idle"
+/\ wslLoadProcs = {}
+/\ wsBridgeCrash = FALSE
+/\ descPinned = FALSE
+/\ histMemVer = 0
+/\ appsShutdown = TRUE
+/\ histDiskVer = 0
+/\ wslShutdown = TRUE
+/\ histPending = {}
+/\ cacheGen = 0
+/\ wsBridge = "Alive"
+/\ cacheReturnedStale = FALSE
+/\ wslCmdKilledEarly = FALSE
+/\ cacheLoadGen = 0
+
+The coverage statistics at 2026-12-23 20:29:01
+<Init line 69, col 1 to line 69, col 4 of module QuickLaunchSysProviders>: 2:2
+  line 70, col 5 to line 90, col 40 of module QuickLaunchSysProviders: 2
+<WslStartProbe line 119, col 1 to line 119, col 13 of module QuickLaunchSysProviders>: 1:12
+  line 120, col 8 to line 120, col 19 of module QuickLaunchSysProviders: 57
+  |line 120, col 9 to line 120, col 19 of module QuickLaunchSysProviders: 45
+  line 121, col 8 to line 121, col 28 of module QuickLaunchSysProviders: 45
+  |line 121, col 8 to line 121, col 19 of module QuickLaunchSysProviders: 33
+  line 122, col 8 to line 122, col 30 of module QuickLaunchSysProviders: 12
+  line 123, col 8 to line 123, col 32 of module QuickLaunchSysProviders: 12
+  line 124, col 8 to line 128, col 83 of module QuickLaunchSysProviders: 12
+<WslStartCmd line 130, col 1 to line 130, col 11 of module QuickLaunchSysProviders>: 1:11
+  line 131, col 8 to line 131, col 19 of module QuickLaunchSysProviders: 55
+  |line 131, col 9 to line 131, col 19 of module QuickLaunchSysProviders: 44
+  line 132, col 8 to line 132, col 28 of module QuickLaunchSysProviders: 43
+  |line 132, col 8 to line 132, col 19 of module QuickLaunchSysProviders: 32
+  line 133, col 8 to line 133, col 28 of module QuickLaunchSysProviders: 11
+  line 134, col 11 to line 134, col 26 of module QuickLaunchSysProviders: 11
+  line 135, col 13 to line 136, col 33 of module QuickLaunchSysProviders: 11
+  line 137, col 16 to line 137, col 38 of module QuickLaunchSysProviders: 0
+  line 138, col 16 to line 138, col 32 of module QuickLaunchSysProviders: 0
+  line 139, col 8 to line 143, col 83 of module QuickLaunchSysProviders: 11
+<WslDeactivateOrReload line 145, col 1 to line 145, col 21 of module QuickLaunchSysProviders>: 0:21
+  line 146, col 8 to line 146, col 19 of module QuickLaunchSysProviders: 65
+  |line 146, col 9 to line 146, col 19 of module QuickLaunchSysProviders: 44
+  line 147, col 8 to line 147, col 40 of module QuickLaunchSysProviders: 53
+  |line 147, col 8 to line 147, col 19 of module QuickLaunchSysProviders: 32
+  |line 147, col 25 to line 147, col 40 of module QuickLaunchSysProviders: 32
+  line 148, col 11 to line 148, col 32 of module QuickLaunchSysProviders: 21
+  line 149, col 13 to line 149, col 37 of module QuickLaunchSysProviders: 0
+  line 150, col 13 to line 150, col 39 of module QuickLaunchSysProviders: 21
+  line 151, col 8 to line 151, col 25 of module QuickLaunchSysProviders: 21
+  line 152, col 11 to line 152, col 32 of module QuickLaunchSysProviders: 21
+  line 153, col 13 to line 153, col 34 of module QuickLaunchSysProviders: 13
+  line 154, col 13 to line 154, col 34 of module QuickLaunchSysProviders: 8
+  line 155, col 8 to line 159, col 83 of module QuickLaunchSysProviders: 21
+<WslFinishWork line 161, col 1 to line 161, col 13 of module QuickLaunchSysProviders>: 0:21
+  line 162, col 8 to line 162, col 19 of module QuickLaunchSysProviders: 65
+  |line 162, col 9 to line 162, col 19 of module QuickLaunchSysProviders: 44
+  line 163, col 8 to line 163, col 40 of module QuickLaunchSysProviders: 53
+  |line 163, col 8 to line 163, col 19 of module QuickLaunchSysProviders: 32
+  |line 163, col 25 to line 163, col 40 of module QuickLaunchSysProviders: 32
+  line 164, col 8 to line 164, col 29 of module QuickLaunchSysProviders: 21
+  line 165, col 8 to line 165, col 25 of module QuickLaunchSysProviders: 21
+  line 166, col 8 to line 166, col 24 of module QuickLaunchSysProviders: 21
+  line 167, col 8 to line 171, col 83 of module QuickLaunchSysProviders: 21
+<WslShutdown line 173, col 1 to line 173, col 11 of module QuickLaunchSysProviders>: 3:32
+  line 174, col 8 to line 174, col 19 of module QuickLaunchSysProviders: 76
+  |line 174, col 9 to line 174, col 19 of module QuickLaunchSysProviders: 44
+  line 175, col 8 to line 175, col 26 of module QuickLaunchSysProviders: 32
+  line 176, col 8 to line 176, col 29 of module QuickLaunchSysProviders: 32
+  line 177, col 8 to line 177, col 25 of module QuickLaunchSysProviders: 32
+  line 178, col 8 to line 178, col 24 of module QuickLaunchSysProviders: 32
+  line 179, col 8 to line 183, col 83 of module QuickLaunchSysProviders: 32
+<CacheStartFetch line 189, col 1 to line 189, col 15 of module QuickLaunchSysProviders>: 7:21
+  line 190, col 8 to line 190, col 30 of module QuickLaunchSysProviders: 64
+  |line 190, col 8 to line 190, col 21 of module QuickLaunchSysProviders: 43
+  line 191, col 8 to line 191, col 19 of module QuickLaunchSysProviders: 52
+  |line 191, col 9 to line 191, col 19 of module QuickLaunchSysProviders: 31
+  line 192, col 8 to line 192, col 35 of module QuickLaunchSysProviders: 21
+  line 193, col 8 to line 193, col 31 of module QuickLaunchSysProviders: 21
+  line 194, col 8 to line 198, col 83 of module QuickLaunchSysProviders: 21
+<CacheInvalidate line 200, col 1 to line 200, col 15 of module QuickLaunchSysProviders>: 7:12
+  line 201, col 8 to line 201, col 34 of module QuickLaunchSysProviders: 55
+  |line 201, col 8 to line 201, col 21 of module QuickLaunchSysProviders: 43
+  line 202, col 8 to line 202, col 19 of module QuickLaunchSysProviders: 12
+  line 203, col 8 to line 203, col 31 of module QuickLaunchSysProviders: 12
+  line 204, col 8 to line 208, col 83 of module QuickLaunchSysProviders: 12
+<CacheFinishFetch line 210, col 1 to line 210, col 16 of module QuickLaunchSysProviders>: 2:12
+  line 211, col 8 to line 211, col 34 of module QuickLaunchSysProviders: 55
+  |line 211, col 8 to line 211, col 21 of module QuickLaunchSysProviders: 43
+  line 212, col 8 to line 212, col 31 of module QuickLaunchSysProviders: 12
+  line 213, col 11 to line 213, col 55 of module QuickLaunchSysProviders: 12
+  |line 213, col 11 to line 213, col 34 of module QuickLaunchSysProviders: 12
+  |line 213, col 39 to line 213, col 55 of module QuickLaunchSysProviders: 3
+  line 214, col 13 to line 214, col 38 of module QuickLaunchSysProviders: 0
+  line 215, col 13 to line 215, col 40 of module QuickLaunchSysProviders: 12
+  line 216, col 8 to line 220, col 83 of module QuickLaunchSysProviders: 12
+<WsWorkerEnter line 226, col 1 to line 226, col 13 of module QuickLaunchSysProviders>: 8:23
+  line 227, col 8 to line 227, col 26 of module QuickLaunchSysProviders: 66
+  |line 227, col 8 to line 227, col 17 of module QuickLaunchSysProviders: 43
+  line 228, col 8 to line 228, col 25 of module QuickLaunchSysProviders: 56
+  |line 228, col 8 to line 228, col 15 of module QuickLaunchSysProviders: 33
+  line 229, col 8 to line 229, col 18 of module QuickLaunchSysProviders: 46
+  |line 229, col 9 to line 229, col 18 of module QuickLaunchSysProviders: 23
+  line 230, col 8 to line 230, col 75 of module QuickLaunchSysProviders: 23
+  line 231, col 8 to line 235, col 83 of module QuickLaunchSysProviders: 23
+<WsWorkerEmit line 237, col 1 to line 237, col 12 of module QuickLaunchSysProviders>: 0:10
+  line 238, col 8 to line 238, col 45 of module QuickLaunchSysProviders: 53
+  |line 238, col 8 to line 238, col 17 of module QuickLaunchSysProviders: 43
+  |line 238, col 23 to line 238, col 45 of module QuickLaunchSysProviders: 43
+  line 239, col 8 to line 239, col 27 of module QuickLaunchSysProviders: 10
+  line 240, col 11 to line 240, col 53 of module QuickLaunchSysProviders: 10
+  line 241, col 13 to line 241, col 33 of module QuickLaunchSysProviders: 0
+  line 242, col 13 to line 242, col 35 of module QuickLaunchSysProviders: 10
+  line 243, col 8 to line 247, col 83 of module QuickLaunchSysProviders: 10
+<WsShutdown line 249, col 1 to line 249, col 10 of module QuickLaunchSysProviders>: 15:33
+  line 250, col 8 to line 250, col 18 of module QuickLaunchSysProviders: 76
+  |line 250, col 9 to line 250, col 18 of module QuickLaunchSysProviders: 43
+  line 251, col 8 to line 251, col 25 of module QuickLaunchSysProviders: 33
+  line 252, col 8 to line 252, col 25 of module QuickLaunchSysProviders: 33
+  line 253, col 8 to line 257, col 83 of module QuickLaunchSysProviders: 33
+<HistMutate line 263, col 1 to line 263, col 10 of module QuickLaunchSysProviders>: 18:29
+  line 264, col 8 to line 264, col 19 of module QuickLaunchSysProviders: 72
+  |line 264, col 9 to line 264, col 19 of module QuickLaunchSysProviders: 43
+  line 265, col 8 to line 265, col 21 of module QuickLaunchSysProviders: 29
+  |line 265, col 8 to line 265, col 17 of module QuickLaunchSysProviders: 31
+  line 266, col 9 to line 266, col 29 of module QuickLaunchSysProviders: 31
+  line 266, col 34 to line 266, col 49 of module QuickLaunchSysProviders: 60
+  |line 266, col 34 to line 266, col 44 of module QuickLaunchSysProviders: 31
+  |line 266, col 48 to line 266, col 49 of module QuickLaunchSysProviders: 31
+  line 268, col 11 to line 269, col 54 of module QuickLaunchSysProviders: 29
+  line 270, col 8 to line 274, col 83 of module QuickLaunchSysProviders: 29
+<HistFlushPending line 276, col 1 to line 276, col 16 of module QuickLaunchSysProviders>: 2:2
+  line 277, col 8 to line 277, col 24 of module QuickLaunchSysProviders: 45
+  |line 277, col 8 to line 277, col 18 of module QuickLaunchSysProviders: 43
+  |line 277, col 23 to line 277, col 24 of module QuickLaunchSysProviders: 43
+  line 279, col 12 to line 279, col 43 of module QuickLaunchSysProviders: 2
+  line 280, col 15 to line 280, col 29 of module QuickLaunchSysProviders: 2
+  line 281, col 20 to line 281, col 40 of module QuickLaunchSysProviders: 0
+  line 282, col 20 to line 282, col 35 of module QuickLaunchSysProviders: 0
+  line 283, col 20 to line 283, col 35 of module QuickLaunchSysProviders: 2
+  line 284, col 20 to line 284, col 42 of module QuickLaunchSysProviders: 2
+  line 278, col 17 to line 278, col 27 of module QuickLaunchSysProviders: 2
+  line 285, col 8 to line 289, col 83 of module QuickLaunchSysProviders: 2
+<DescStart line 295, col 1 to line 295, col 9 of module QuickLaunchSysProviders>: 21:37
+  line 296, col 8 to line 296, col 20 of module QuickLaunchSysProviders: 80
+  |line 296, col 9 to line 296, col 20 of module QuickLaunchSysProviders: 43
+  line 297, col 8 to line 297, col 25 of module QuickLaunchSysProviders: 79
+  |line 297, col 8 to line 297, col 16 of module QuickLaunchSysProviders: 42
+  line 298, col 8 to line 298, col 29 of module QuickLaunchSysProviders: 37
+  line 299, col 8 to line 299, col 45 of module QuickLaunchSysProviders: 37
+  line 300, col 8 to line 304, col 60 of module QuickLaunchSysProviders: 37
+<DescFinish line 306, col 1 to line 306, col 10 of module QuickLaunchSysProviders>: 0:5
+  line 307, col 8 to line 307, col 28 of module QuickLaunchSysProviders: 47
+  |line 307, col 8 to line 307, col 16 of module QuickLaunchSysProviders: 42
+  line 308, col 8 to line 308, col 26 of module QuickLaunchSysProviders: 5
+  line 309, col 8 to line 309, col 26 of module QuickLaunchSysProviders: 5
+  line 310, col 8 to line 310, col 96 of module QuickLaunchSysProviders: 5
+  line 311, col 8 to line 315, col 33 of module QuickLaunchSysProviders: 5
+<AppsShutdown line 317, col 1 to line 317, col 12 of module QuickLaunchSysProviders>: 27:41
+  line 318, col 8 to line 318, col 20 of module QuickLaunchSysProviders: 79
+  |line 318, col 9 to line 318, col 20 of module QuickLaunchSysProviders: 42
+  line 319, col 8 to line 319, col 27 of module QuickLaunchSysProviders: 37
+  |line 319, col 24 to line 319, col 27 of module QuickLaunchSysProviders: 41
+  line 320, col 11 to line 320, col 31 of module QuickLaunchSysProviders: 41
+  line 321, col 16 to line 321, col 53 of module QuickLaunchSysProviders: 1
+  |line 321, col 30 to line 321, col 53 of module QuickLaunchSysProviders: 5
+  line 322, col 16 to line 322, col 100 of module QuickLaunchSysProviders: 1
+  |line 322, col 46 to line 322, col 99 of module QuickLaunchSysProviders: 5
+  line 323, col 16 to line 323, col 66 of module QuickLaunchSysProviders: 36
+  line 324, col 8 to line 328, col 30 of module QuickLaunchSysProviders: 37
+<DoneStutter line 334, col 1 to line 334, col 11 of module QuickLaunchSysProviders>: 0:0
+  line 343, col 8 to line 343, col 21 of module QuickLaunchSysProviders: 0
+<TypeOK line 92, col 1 to line 92, col 6 of module QuickLaunchSysProviders>
+  line 93, col 5 to line 113, col 44 of module QuickLaunchSysProviders: 113
+<NoCmdKilledByDeactivateInv line 379, col 1 to line 379, col 26 of module QuickLaunchSysProviders>
+  line 379, col 31 to line 379, col 48 of module QuickLaunchSysProviders: 113
+<NoStaleCacheReturnInv line 380, col 1 to line 380, col 21 of module QuickLaunchSysProviders>
+  line 380, col 26 to line 380, col 44 of module QuickLaunchSysProviders: 113
+<NoBridgeCrashInv line 381, col 1 to line 381, col 16 of module QuickLaunchSysProviders>
+  line 381, col 21 to line 381, col 34 of module QuickLaunchSysProviders: 113
+<NoHistoryClobberInv line 382, col 1 to line 382, col 19 of module QuickLaunchSysProviders>
+  line 382, col 24 to line 382, col 37 of module QuickLaunchSysProviders: 113
+<DiskMatchesWhenIdleInv line 383, col 1 to line 383, col 22 of module QuickLaunchSysProviders>
+  line 383, col 27 to line 383, col 74 of module QuickLaunchSysProviders: 113
+  |line 383, col 28 to line 383, col 43 of module QuickLaunchSysProviders: 113
+  |line 383, col 50 to line 383, col 73 of module QuickLaunchSysProviders: 91
+<ShutdownDrainedInv line 384, col 1 to line 384, col 18 of module QuickLaunchSysProviders>
+  line 384, col 23 to line 384, col 101 of module QuickLaunchSysProviders: 113
+  |line 384, col 23 to line 384, col 33 of module QuickLaunchSysProviders: 113
+  |line 384, col 39 to line 384, col 100 of module QuickLaunchSysProviders: 19
+<NoDescDestroyedRunningInv line 385, col 1 to line 385, col 25 of module QuickLaunchSysProviders>
+  line 385, col 30 to line 385, col 55 of module QuickLaunchSysProviders: 113
+<AppsShutdownDrainedInv line 386, col 1 to line 386, col 22 of module QuickLaunchSysProviders>
+  line 386, col 27 to line 386, col 77 of module QuickLaunchSysProviders: 109
+  |line 386, col 28 to line 386, col 61 of module QuickLaunchSysProviders: 109
+  ||line 386, col 28 to line 386, col 39 of module QuickLaunchSysProviders: 109
+  ||line 386, col 44 to line 386, col 61 of module QuickLaunchSysProviders: 23
+  |line 386, col 67 to line 386, col 77 of module QuickLaunchSysProviders: 23
+End of statistics.
+219 states generated, 113 distinct states found, 81 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 4 (minimum is 0, the maximum 8 and the 95th percentile is 7).
+Finished in 00s at (2026-12-23 20:29:01)
+

@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> SignedInBackups : CloudWindow & AddonsWindow init
+    SignedInBackups --> SearchPending : searchTextChanged [searchDelay.restart()]
+    SearchPending --> SignedOut : page="connect" [searchText=""]
+    SignedOut --> SearchAfterSignOutHazard:::breaks : searchDelay fires search("") while signed out [unfixed]
+    SearchPending --> Closed : onClosing [searchDelay.stop(), cloud.shutdown()]
+    Closed --> SearchAfterShutdownHazard:::breaks : searchDelay fires after cloud.shutdown() [unfixed]
+    SignedInBackups --> PreviewRestArmed : AddonPreview mouseMoved [rest.restart()]
+    PreviewRestArmed --> PreviewDestroyed : Component.onDestruction [rest.stop(), reset()]
+    PreviewDestroyed --> [*]

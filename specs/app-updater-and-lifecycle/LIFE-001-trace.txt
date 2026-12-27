@@ -1,0 +1,131 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 0 and seed 983512918017555326 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 7060] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\app-updater-and-lifecycle\AppUpdaterLifecycle.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module AppUpdaterLifecycle
+Starting... (2026-12-22 19:35:20)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:35:20.
+Error: Invariant NoWatcherReopenAfterStop is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Idle"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = FALSE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 2: <RequestExit line 188, col 5 to line 195, col 80 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Idle"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = FALSE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Closing"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 3: <CleanupAndDestroy line 199, col 5 to line 213, col 56 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = TRUE
+/\ addonState = "Deleted"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Idle"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = TRUE
+/\ watcherStopped = TRUE
+/\ exitingEvt = FALSE
+/\ watchHandles = 0
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Destroyed"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 4: <LateConfigModified line 259, col 5 to line 268, col 80 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = TRUE
+/\ addonState = "Deleted"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Idle"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = TRUE
+/\ cb1Removed = TRUE
+/\ watcherStopped = TRUE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Destroyed"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+137 states generated, 80 distinct states found, 58 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 4 (minimum is 0, the maximum 7 and the 95th percentile is 7).
+Finished in 00s at (2026-12-22 19:35:20)
+

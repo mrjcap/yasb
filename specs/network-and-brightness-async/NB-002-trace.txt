@@ -1,0 +1,268 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 123 and seed 7777865203759290182 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 9460] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\network-and-brightness-async\NetworkBrightnessAsync.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module NetworkBrightnessAsync
+Starting... (2026-12-23 18:01:22)
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-23 18:01:22.
+Error: Invariant LocationConvergesInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = FALSE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = FALSE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Idle", l2 |-> "Idle"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 0
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> FALSE, l2 |-> FALSE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> FALSE]
+/\ lateSeq = 0
+
+State 2: <LocRead line 286, col 5 to line 292, col 87 of module NetworkBrightnessAsync>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = FALSE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = FALSE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Read", l2 |-> "Idle"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 0
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> FALSE, l2 |-> FALSE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> FALSE]
+/\ lateSeq = 0
+
+State 3: <LocFlip line 279, col 5 to line 283, col 85 of module NetworkBrightnessAsync>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = FALSE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = TRUE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Read", l2 |-> "Idle"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 1
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> FALSE, l2 |-> FALSE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> FALSE]
+/\ lateSeq = 0
+
+State 4: <LocRead line 286, col 5 to line 292, col 87 of module NetworkBrightnessAsync>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = FALSE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = TRUE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Read", l2 |-> "Read"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 1
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> FALSE, l2 |-> FALSE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> TRUE]
+/\ lateSeq = 0
+
+State 5: <LocCommit line 295, col 5 to line 304, col 79 of module NetworkBrightnessAsync>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = TRUE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = TRUE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Read", l2 |-> "Done"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 1
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> FALSE, l2 |-> TRUE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> TRUE]
+/\ lateSeq = 0
+
+State 6: <LocCommit line 295, col 5 to line 304, col 79 of module NetworkBrightnessAsync>
+/\ initPc = "Idle"
+/\ tsStopping = FALSE
+/\ uiEnabled = "OFF"
+/\ cwLoc = FALSE
+/\ initGen = 1
+/\ brReadSnapGen = 0
+/\ appliedSeq = 0
+/\ tsWorkerExiting = FALSE
+/\ domain = "location"
+/\ brPollSkipped = FALSE
+/\ brReceivers = 1
+/\ cbPc = [c1 |-> "Idle", c2 |-> "Idle"]
+/\ initSeq = 0
+/\ brReadVal = 40
+/\ watchActive = TRUE
+/\ cbGen = [c1 |-> 0, c2 |-> 0]
+/\ brHwVal = 40
+/\ brWriteActive = "None"
+/\ initVal = "OFF"
+/\ cbSeq = [c1 |-> 0, c2 |-> 0]
+/\ hwLoc = TRUE
+/\ hwRadio = "OFF"
+/\ watchGen = 1
+/\ locPc = [l1 |-> "Done", l2 |-> "Done"]
+/\ cbVal = [c1 |-> "OFF", c2 |-> "OFF"]
+/\ tsStopDone = FALSE
+/\ locFlips = 1
+/\ tsSubPc = "Idle"
+/\ locDone = [l1 |-> TRUE, l2 |-> TRUE]
+/\ brReaderPc = "Idle"
+/\ liveSeen = FALSE
+/\ brDone = FALSE
+/\ brVal = 40
+/\ radioFlips = 0
+/\ eventSeq = 0
+/\ tsWorkers = 0
+/\ brWriteGen = 0
+/\ locVal = [l1 |-> FALSE, l2 |-> TRUE]
+/\ lateSeq = 0
+
+314 states generated, 214 distinct states found, 96 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 4 and the 95th percentile is 4).
+Finished in 00s at (2026-12-23 18:01:22)

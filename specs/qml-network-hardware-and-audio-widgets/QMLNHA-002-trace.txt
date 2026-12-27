@@ -1,0 +1,173 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 49 and seed -4284372882439147924 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 28512] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-network-hardware-and-audio-widgets\QmlNetHwAudio.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlNetHwAudio
+Starting... (2026-12-23 22:04:04)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 22:04:05.
+Error: Invariant InvNoNetworkPasswordLeakOrHiddenFocus is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ netExpanded = FALSE
+/\ brTimerAfterDestroy = FALSE
+/\ netBadFocusOrLeak = FALSE
+/\ brTimerRunning = TRUE
+/\ netVisible = TRUE
+/\ pmFadeOutRunning = FALSE
+/\ netFocusPending = FALSE
+/\ pmVisible = TRUE
+/\ pmActionAfterClose = FALSE
+/\ pmPendingAction = FALSE
+/\ brDestroyed = FALSE
+/\ netPasswordSet = FALSE
+/\ pmDestroyed = FALSE
+
+State 2: <PowerMenuExternalCloseOrDestroy line 62, col 5 to line 72, col 69 of module QmlNetHwAudio>
+/\ netExpanded = FALSE
+/\ brTimerAfterDestroy = FALSE
+/\ netBadFocusOrLeak = FALSE
+/\ brTimerRunning = TRUE
+/\ netVisible = TRUE
+/\ pmFadeOutRunning = FALSE
+/\ netFocusPending = FALSE
+/\ pmVisible = FALSE
+/\ pmActionAfterClose = FALSE
+/\ pmPendingAction = FALSE
+/\ brDestroyed = FALSE
+/\ netPasswordSet = FALSE
+/\ pmDestroyed = TRUE
+
+State 3: <NetworkExpandAndTypePassword line 93, col 5 to line 100, col 69 of module QmlNetHwAudio>
+/\ netExpanded = TRUE
+/\ brTimerAfterDestroy = FALSE
+/\ netBadFocusOrLeak = FALSE
+/\ brTimerRunning = TRUE
+/\ netVisible = TRUE
+/\ pmFadeOutRunning = FALSE
+/\ netFocusPending = TRUE
+/\ pmVisible = FALSE
+/\ pmActionAfterClose = FALSE
+/\ pmPendingAction = FALSE
+/\ brDestroyed = FALSE
+/\ netPasswordSet = TRUE
+/\ pmDestroyed = TRUE
+
+State 4: <NetworkClosePopup line 103, col 5 to line 113, col 69 of module QmlNetHwAudio>
+/\ netExpanded = TRUE
+/\ brTimerAfterDestroy = FALSE
+/\ netBadFocusOrLeak = TRUE
+/\ brTimerRunning = TRUE
+/\ netVisible = FALSE
+/\ pmFadeOutRunning = FALSE
+/\ netFocusPending = TRUE
+/\ pmVisible = FALSE
+/\ pmActionAfterClose = FALSE
+/\ pmPendingAction = FALSE
+/\ brDestroyed = FALSE
+/\ netPasswordSet = TRUE
+/\ pmDestroyed = TRUE
+
+The coverage statistics at 2026-12-23 22:04:05
+<Init line 35, col 1 to line 35, col 4 of module QmlNetHwAudio>: 2:2
+  line 36, col 5 to line 48, col 34 of module QmlNetHwAudio: 2
+<PowerMenuPickAction line 52, col 1 to line 52, col 19 of module QmlNetHwAudio>: 5:10
+  line 53, col 8 to line 53, col 16 of module QmlNetHwAudio: 10
+  line 54, col 8 to line 54, col 24 of module QmlNetHwAudio: 29
+  |line 54, col 9 to line 54, col 24 of module QmlNetHwAudio: 19
+  line 55, col 8 to line 55, col 30 of module QmlNetHwAudio: 10
+  line 56, col 8 to line 56, col 31 of module QmlNetHwAudio: 10
+  line 57, col 8 to line 59, col 69 of module QmlNetHwAudio: 10
+<PowerMenuExternalCloseOrDestroy line 61, col 1 to line 61, col 31 of module QmlNetHwAudio>: 2:19
+  line 62, col 8 to line 62, col 19 of module QmlNetHwAudio: 58
+  |line 62, col 9 to line 62, col 19 of module QmlNetHwAudio: 39
+  line 63, col 8 to line 63, col 16 of module QmlNetHwAudio: 19
+  line 64, col 8 to line 64, col 25 of module QmlNetHwAudio: 19
+  line 65, col 8 to line 65, col 26 of module QmlNetHwAudio: 19
+  line 66, col 11 to line 66, col 34 of module QmlNetHwAudio: 19
+  line 67, col 13 to line 68, col 39 of module QmlNetHwAudio: 19
+  line 69, col 13 to line 69, col 59 of module QmlNetHwAudio: 0
+  line 70, col 8 to line 72, col 69 of module QmlNetHwAudio: 19
+<PowerMenuFadeOutFinish line 74, col 1 to line 74, col 22 of module QmlNetHwAudio>: 1:9
+  line 75, col 8 to line 75, col 23 of module QmlNetHwAudio: 9
+  line 76, col 8 to line 76, col 32 of module QmlNetHwAudio: 9
+  line 77, col 11 to line 77, col 34 of module QmlNetHwAudio: 9
+  line 78, col 16 to line 78, col 24 of module QmlNetHwAudio: 9
+  line 79, col 21 to line 79, col 38 of module QmlNetHwAudio: 9
+  line 80, col 21 to line 80, col 44 of module QmlNetHwAudio: 9
+  line 81, col 21 to line 81, col 52 of module QmlNetHwAudio: 9
+  line 82, col 18 to line 82, col 77 of module QmlNetHwAudio: 0
+  line 83, col 16 to line 83, col 92 of module QmlNetHwAudio: 0
+  line 84, col 16 to line 84, col 33 of module QmlNetHwAudio: 0
+  line 85, col 16 to line 85, col 39 of module QmlNetHwAudio: 0
+  line 86, col 8 to line 88, col 69 of module QmlNetHwAudio: 9
+<NetworkExpandAndTypePassword line 92, col 1 to line 92, col 28 of module QmlNetHwAudio>: 10:13
+  line 93, col 8 to line 93, col 17 of module QmlNetHwAudio: 13
+  line 94, col 8 to line 94, col 19 of module QmlNetHwAudio: 39
+  |line 94, col 9 to line 94, col 19 of module QmlNetHwAudio: 26
+  line 95, col 8 to line 95, col 26 of module QmlNetHwAudio: 13
+  line 96, col 8 to line 96, col 29 of module QmlNetHwAudio: 13
+  line 97, col 8 to line 97, col 30 of module QmlNetHwAudio: 13
+  line 98, col 8 to line 100, col 69 of module QmlNetHwAudio: 13
+<NetworkClosePopup line 102, col 1 to line 102, col 17 of module QmlNetHwAudio>: 17:25
+  line 103, col 8 to line 103, col 17 of module QmlNetHwAudio: 13
+  line 104, col 8 to line 104, col 26 of module QmlNetHwAudio: 13
+  |line 104, col 22 to line 104, col 26 of module QmlNetHwAudio: 25
+  line 105, col 11 to line 105, col 35 of module QmlNetHwAudio: 25
+  line 106, col 16 to line 106, col 35 of module QmlNetHwAudio: 0
+  line 107, col 16 to line 107, col 38 of module QmlNetHwAudio: 0
+  line 108, col 16 to line 108, col 46 of module QmlNetHwAudio: 0
+  line 109, col 16 to line 109, col 73 of module QmlNetHwAudio: 13
+  |line 109, col 38 to line 109, col 72 of module QmlNetHwAudio: 25
+  line 110, col 16 to line 110, col 56 of module QmlNetHwAudio: 13
+  line 111, col 8 to line 113, col 69 of module QmlNetHwAudio: 13
+<NetworkRunFocusInput line 115, col 1 to line 115, col 20 of module QmlNetHwAudio>: 0:0
+  line 117, col 8 to line 117, col 31 of module QmlNetHwAudio: 0
+  line 119, col 13 to line 119, col 43 of module QmlNetHwAudio: 0
+  line 120, col 13 to line 120, col 84 of module QmlNetHwAudio: 0
+  line 121, col 8 to line 123, col 69 of module QmlNetHwAudio: 0
+<BrightnessDestroy line 127, col 1 to line 127, col 17 of module QmlNetHwAudio>: 7:16
+  line 128, col 8 to line 128, col 19 of module QmlNetHwAudio: 40
+  |line 128, col 9 to line 128, col 19 of module QmlNetHwAudio: 24
+  line 129, col 8 to line 129, col 26 of module QmlNetHwAudio: 16
+  line 130, col 8 to line 130, col 81 of module QmlNetHwAudio: 16
+  line 131, col 8 to line 133, col 40 of module QmlNetHwAudio: 16
+<BrightnessTimerFire line 135, col 1 to line 135, col 19 of module QmlNetHwAudio>: 5:8
+  line 136, col 8 to line 136, col 21 of module QmlNetHwAudio: 8
+  line 137, col 8 to line 137, col 30 of module QmlNetHwAudio: 8
+  line 138, col 8 to line 138, col 66 of module QmlNetHwAudio: 8
+  line 139, col 8 to line 141, col 32 of module QmlNetHwAudio: 8
+<Quiescent line 143, col 1 to line 143, col 9 of module QmlNetHwAudio>: 0:2
+  line 144, col 8 to line 144, col 17 of module QmlNetHwAudio: 26
+  |line 144, col 9 to line 144, col 17 of module QmlNetHwAudio: 24
+  line 144, col 22 to line 144, col 38 of module QmlNetHwAudio: 14
+  |line 144, col 23 to line 144, col 38 of module QmlNetHwAudio: 12
+  line 145, col 8 to line 145, col 18 of module QmlNetHwAudio: 14
+  |line 145, col 9 to line 145, col 18 of module QmlNetHwAudio: 12
+  line 145, col 23 to line 145, col 38 of module QmlNetHwAudio: 8
+  |line 145, col 24 to line 145, col 38 of module QmlNetHwAudio: 6
+  line 146, col 8 to line 146, col 18 of module QmlNetHwAudio: 2
+  line 146, col 23 to line 146, col 37 of module QmlNetHwAudio: 4
+  |line 146, col 24 to line 146, col 37 of module QmlNetHwAudio: 2
+  line 147, col 8 to line 147, col 21 of module QmlNetHwAudio: 2
+<TypeOK line 162, col 1 to line 162, col 6 of module QmlNetHwAudio>
+  line 163, col 5 to line 167, col 95 of module QmlNetHwAudio: 48
+<InvNoPowerActionAfterClose line 169, col 1 to line 169, col 26 of module QmlNetHwAudio>
+  line 169, col 31 to line 169, col 49 of module QmlNetHwAudio: 48
+<InvNoNetworkPasswordLeakOrHiddenFocus line 170, col 1 to line 170, col 37 of module QmlNetHwAudio>
+  line 170, col 42 to line 170, col 95 of module QmlNetHwAudio: 48
+  |line 170, col 42 to line 170, col 59 of module QmlNetHwAudio: 48
+  |line 170, col 65 to line 170, col 94 of module QmlNetHwAudio: 36
+  ||line 170, col 65 to line 170, col 75 of module QmlNetHwAudio: 36
+  ||line 170, col 80 to line 170, col 94 of module QmlNetHwAudio: 12
+<InvNoBrightnessTimerAfterDestroy line 171, col 1 to line 171, col 32 of module QmlNetHwAudio>
+  line 171, col 37 to line 171, col 56 of module QmlNetHwAudio: 36
+End of statistics.
+99 states generated, 48 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 00s at (2026-12-23 22:04:05)
+

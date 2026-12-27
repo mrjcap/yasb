@@ -1,0 +1,38 @@
+stateDiagram-v2
+    [*] --> DiskIdle
+    [*] --> BhClosed
+    [*] --> EsPolling
+
+    state "DiskWorker & DriveSpeeds (disk_api.py / monitor.py)" as DiskSub {
+        DiskIdle --> DiskRunning : get_instance() creates w / connect(aboutToQuit, w.stop) / users++
+        DiskRunning --> DiskRunning : get_instance() / users++
+        DiskRunning --> DiskStopping : release() [users == 0] / _instance = None, stop_event.set()
+        DiskStopping --> DiskQuitSlotLeaked : aboutToQuit still connected to dead w.stop() [BUG DBE-002]
+        DiskStopping --> DiskStopped : GuardDisconnectQuit disconnects aboutToQuit on release() and stop()
+        DiskRunning --> DiskRefUnderflow : double release() yields users < 0 [BUG DBE-002]
+        DiskQuitSlotLeaked --> DiskInstanceClobbered : w_old.stop() clears _instance even when _instance == w_new [BUG DBE-001]
+        DiskRunning --> DiskPdhNullCall : PdhAddEnglishCounterW failed and _values(NULL) [BUG DBE-003]
+    }
+
+    state "BatteryHistory & SRUM (history.py / srumapi.py / Battery.qml Loader)" as BhSub {
+        BhClosed --> BhLoading : Loader active=true / _read() spawns worker (req, seq)
+        BhLoading --> BhQuerying : _query() calls CoInitialize()
+        BhQuerying --> BhComUnbalanced : RPC_E_CHANGED_MODE or hr < 0 then unconditional CoUninitialize() [BUG DBE-004]
+        BhQuerying --> BhSrumFault : SruFreeRecordSet(NULL) or missing SRU_CHARGE_* or NULL energies [BUG DBE-005]
+        BhLoading --> BhClosed : Popup closed (Loader active=false) while worker in flight
+        BhClosed --> BhLoading : Popup reopened and fresh worker finishes and writes class cache
+        BhLoading --> BhCachePoisoned : Older in-flight worker writes stale result to _cached_* before request check [BUG DBE-006]
+        BhLoading --> BhChartDivZero : sample.stamp >= chart.end gives onTime == 0 and NaN SVG [BUG DBE-008]
+        BhLoading --> BhReady : Fresh answer applied & cached (seq == latestSeq)
+        BhReady --> BhClosed : Popup closed
+    }
+
+    state "EnergySaver (energy_saver.py)" as EsSub {
+        EsPolling --> EsSwitching : setActive(on) calls GetSystemPowerStatus()
+        EsSwitching --> EsUnknownAsBattery : ACLineStatus == 255 treated as on_battery=True [BUG DBE-007]
+        EsSwitching --> EsNullSchemeDeref : PowerGetActiveScheme returns ERROR_SUCCESS with NULL scheme [BUG DBE-007]
+        EsSwitching --> EsPolling : RtlPublishWnfStateData(override) / timer.start(500ms)
+    }
+
+    classDef breaks fill:#ffdddd,stroke:#cc0000,stroke-width:2px,color:#660000
+    class DiskQuitSlotLeaked,DiskRefUnderflow,DiskInstanceClobbered,DiskPdhNullCall,BhComUnbalanced,BhSrumFault,BhCachePoisoned,BhChartDivZero,EsUnknownAsBattery,EsNullSchemeDeref breaks
