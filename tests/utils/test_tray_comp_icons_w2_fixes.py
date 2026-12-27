@@ -296,7 +296,6 @@ def test_tci_3_pending_alert_cancelled_before_comp_wait_and_off_thread_dispatch_
     qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(alert_mod, "user32", SimpleNamespace(MessageBeep=_const(None)))
-    monkeypatch.setattr(alert_mod, "enable_mica", _const(False))
     monkeypatch.setattr(ctrl_mod, "_shutting_down", False)
 
     # 1) Pending alert queued right before close_alerts() is cancelled even when ExcludeUserInputEvents loop pumps

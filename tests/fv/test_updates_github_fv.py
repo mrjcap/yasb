@@ -14,6 +14,7 @@ from core.services.github import auth
 from core.services.github.api import GitHubDataManager
 from core.services.github.notifications import GitHubNotifications
 from core.services.server_monitor import service as sm_service
+from core.services.server_monitor.servers import Server
 from core.services.server_monitor.service import ServerCheckFeed, ServerSettings
 from core.services.updates import monitor as updates_monitor
 from core.services.updates import scoop, winget
@@ -334,7 +335,7 @@ def test_ugs006_server_check_feed_stops_after_emit_and_rolls_back_worker_error(
 
     monkeypatch.setattr(sm_service, "run_in_worker", counting_worker)
     key = ServerSettings(
-        servers=(("Local", "http://127.0.0.1:8080"),),
+        servers=(Server("Local", "http://127.0.0.1:8080"),),
         ssl_verify=True,
         ssl_check=False,
         timeout=2,

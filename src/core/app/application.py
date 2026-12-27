@@ -41,7 +41,7 @@ class YASBApplication(QGuiApplication):
     _about_to_quit_emitted: bool = False
 
     def __init__(self, args: list[str]):
-        super().__init__([*args, "-style", "FluentWinUI3"])
+        super().__init__(args)
         # Alerts and popups are windows too, and closing the last one must not end YASB
         self.setQuitOnLastWindowClosed(False)
         register_qml_types()

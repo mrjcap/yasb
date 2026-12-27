@@ -20,8 +20,8 @@ from core.utils.feed import Feed
 from core.utils.qml import qml_property
 
 RPC_VERSION = 1
-# Events about the program scene, the outputs and the studio mode switch
-EVENTS = (1 << 2) | (1 << 6) | (1 << 10)
+# Events about scenes, inputs, outputs and the studio mode switch
+EVENTS = (1 << 2) | (1 << 3) | (1 << 6) | (1 << 10)
 RETRY_MS = 5000
 # How long a WebSocket connect + obs-websocket 5 handshake may take before aborting and retrying
 HANDSHAKE_TIMEOUT_MS = 10000
@@ -34,6 +34,7 @@ WRONG_PASSWORD = "OBS refused the password."
 
 PAUSED = "OBS_WEBSOCKET_OUTPUT_PAUSED"
 RECONNECTING = "OBS_WEBSOCKET_OUTPUT_RECONNECTING"
+SPECIAL_INPUTS = {"microphone": ("mic1", "mic2", "mic3", "mic4"), "desktopAudio": ("desktop1", "desktop2")}
 
 
 def authentication(password: str, salt: str, challenge: str) -> str:
@@ -53,14 +54,20 @@ def idle_state() -> dict[str, Any]:
             "skippedFrames": 0,
             "totalFrames": 0,
         },
+        "replayBuffer": {"available": False, "active": False},
         "virtualCam": False,
         "studioMode": False,
         "scene": "",
+        "scenes": [],
+        "microphone": {"name": "", "muted": False},
+        "desktopAudio": {"name": "", "muted": False},
     }
 
 
 class ObsConnection(Feed[tuple[str, int, str]]):
     """One connection to OBS and what it reports, keyed by host, port and password."""
+
+    replay_saved = pyqtSignal(str)
 
     _feeds: ClassVar[dict[Any, Any]] = {}
     error: str
@@ -122,13 +129,17 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             self._handshake_timer.start(HANDSHAKE_TIMEOUT_MS)
             self._socket.open(QUrl(f"ws://{self.host}:{self.port}"))
 
-    def request(self, kind: str, data: dict[str, Any] | None = None) -> None:
+    def request(self, kind: str, data: dict[str, Any] | None = None, request_id: str = "") -> None:
         if self._closed or not self.connected or self._socket.state() != QAbstractSocket.SocketState.ConnectedState:
             return
-        message: dict[str, Any] = {"requestType": kind, "requestId": uuid.uuid4().hex}
+        message: dict[str, Any] = {"requestType": kind, "requestId": request_id or uuid.uuid4().hex}
         if data is not None:
             message["requestData"] = data
         self._send(OP_REQUEST, message)
+
+    def ask_available(self) -> None:
+        self.request("GetReplayBufferStatus")
+        self.request("GetSpecialInputs")
 
     def _send(self, op: int, data: dict[str, Any]) -> None:
         self._socket.sendTextMessage(json.dumps({"op": op, "d": data}))
@@ -210,9 +221,10 @@ class ObsConnection(Feed[tuple[str, int, str]]):
                 "GetStreamStatus",
                 "GetVirtualCamStatus",
                 "GetStudioModeEnabled",
-                "GetCurrentProgramScene",
+                "GetSceneList",
             ):
                 self.request(kind)
+            self.ask_available()
         elif op == OP_EVENT:
             if not self.connected:
                 return
@@ -227,12 +239,18 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             if not isinstance(status, dict):
                 return
             status_dict = cast(dict[str, Any], status)
+            request_type = str(data.get("requestType", ""))
             if status_dict.get("result") is not True:
+                if request_type == "GetReplayBufferStatus":
+                    self._apply(request_type, {})
                 return
             response_data = data.get("responseData")
             if not isinstance(response_data, dict):
                 return
-            self._apply(str(data.get("requestType", "")), cast(dict[str, Any], response_data))
+            answer = dict(cast(dict[str, Any], response_data))
+            if request_type == "GetInputMute":
+                answer["inputName"] = data.get("requestId")
+            self._apply(request_type, answer)
 
     def _apply(self, kind: str, data: dict[str, Any]) -> None:
         recording, streaming = self.state["recording"], self.state["streaming"]
@@ -265,8 +283,29 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             state["virtualCam"] = bool(data.get("outputActive"))
         elif kind in ("StudioModeStateChanged", "GetStudioModeEnabled"):
             state["studioMode"] = bool(data.get("studioModeEnabled"))
-        elif kind in ("CurrentProgramSceneChanged", "GetCurrentProgramScene"):
-            state["scene"] = str(data.get("sceneName") or data.get("currentProgramSceneName") or "")
+        elif kind == "ReplayBufferStateChanged":
+            state["replayBuffer"] = {"available": True, "active": bool(data.get("outputActive"))}
+        elif kind == "GetReplayBufferStatus":
+            state["replayBuffer"] = {"available": "outputActive" in data, "active": bool(data.get("outputActive"))}
+        elif kind == "ReplayBufferSaved":
+            self.replay_saved.emit(str(data.get("savedReplayPath") or ""))
+        elif kind == "CurrentProgramSceneChanged":
+            state["scene"] = str(data.get("sceneName") or "")
+        elif kind == "SceneListChanged":
+            self.request("GetSceneList")
+        elif kind == "GetSceneList":
+            state["scenes"] = [str(scene["sceneName"]) for scene in reversed(data.get("scenes") or [])]
+            state["scene"] = str(data.get("currentProgramSceneName") or "")
+        elif kind == "GetSpecialInputs":
+            for name, inputs in SPECIAL_INPUTS.items():
+                source = next((str(data[key]) for key in inputs if data.get(key)), "")
+                state[name] = {**state[name], "name": source}
+                if source:
+                    self.request("GetInputMute", {"inputName": source}, source)
+        elif kind in ("GetInputMute", "InputMuteStateChanged"):
+            for name in SPECIAL_INPUTS:
+                if state[name]["name"] == data.get("inputName"):
+                    state[name] = {**state[name], "muted": bool(data.get("inputMuted"))}
         else:
             return
         running = state["recording"]["active"] or state["streaming"]["active"]
@@ -299,11 +338,11 @@ def _setting(kind: type | str, name: str, notify: pyqtSignal) -> pyqtProperty[An
 
 
 class ObsStudio(QObject):
-    """What OBS Studio is doing, for one widget, and controlling it: recording, streaming, the virtual camera and
-    studio mode. Durations are in milliseconds."""
+    """What OBS Studio is doing, for one widget, and controlling it. Durations are in milliseconds."""
 
     settingsChanged = pyqtSignal()
     obsChanged = pyqtSignal()
+    replaySaved = pyqtSignal(str, arguments=["path"])
 
     host = _setting(str, "host", settingsChanged)
     port = _setting(int, "port", settingsChanged)
@@ -335,9 +374,11 @@ class ObsStudio(QObject):
             if self._connection.key == key:
                 return
             self._connection.changed.disconnect(self.obsChanged)
+            self._connection.replay_saved.disconnect(self.replaySaved)
             self._connection.leave(self)
         self._connection = ObsConnection.join(key, self)
         self._connection.changed.connect(self.obsChanged)
+        self._connection.replay_saved.connect(self.replaySaved)
         self.obsChanged.emit()
 
     def _state(self, name: str) -> Any:
@@ -362,6 +403,10 @@ class ObsStudio(QObject):
     def streaming(self) -> dict[str, Any]:
         return self._state("streaming")
 
+    @qml_property("QVariantMap", notify=obsChanged)
+    def replayBuffer(self) -> dict[str, Any]:
+        return self._state("replayBuffer")
+
     @qml_property(bool, notify=obsChanged)
     def virtualCam(self) -> bool:
         return self._state("virtualCam")
@@ -374,6 +419,18 @@ class ObsStudio(QObject):
     @qml_property(str, notify=obsChanged)
     def scene(self) -> str:
         return self._state("scene")
+
+    @qml_property("QStringList", notify=obsChanged)
+    def scenes(self) -> list[str]:
+        return self._state("scenes")
+
+    @qml_property("QVariantMap", notify=obsChanged)
+    def microphone(self) -> dict[str, Any]:
+        return self._state("microphone")
+
+    @qml_property("QVariantMap", notify=obsChanged)
+    def desktopAudio(self) -> dict[str, Any]:
+        return self._state("desktopAudio")
 
     def _request(self, kind: str, data: dict[str, Any] | None = None) -> None:
         if self._connection is not None:
@@ -398,3 +455,32 @@ class ObsStudio(QObject):
     @pyqtSlot()
     def toggleStudioMode(self) -> None:
         self._request("SetStudioModeEnabled", {"studioModeEnabled": not self.studioMode})
+
+    @pyqtSlot()
+    def toggleReplayBuffer(self) -> None:
+        self._request("ToggleReplayBuffer")
+
+    @pyqtSlot()
+    def saveReplay(self) -> None:
+        self._request("SaveReplayBuffer")
+
+    @pyqtSlot(str)
+    def showScene(self, name: str) -> None:
+        self._request("SetCurrentProgramScene", {"sceneName": name})
+
+    @pyqtSlot()
+    def toggleMicrophone(self) -> None:
+        self._toggle_mute("microphone")
+
+    @pyqtSlot()
+    def toggleDesktopAudio(self) -> None:
+        self._toggle_mute("desktopAudio")
+
+    def _toggle_mute(self, name: str) -> None:
+        if source := self._state(name)["name"]:
+            self._request("ToggleInputMute", {"inputName": source})
+
+    @pyqtSlot()
+    def refresh(self) -> None:
+        if self._connection is not None:
+            self._connection.ask_available()

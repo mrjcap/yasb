@@ -439,6 +439,7 @@ Item {
     Row {
         id: row
 
+        x: Math.max(0, Math.round((parent.width - width) / 2))
         height: parent.height
         spacing: 6
 
@@ -467,7 +468,7 @@ Item {
         Label {
             objectName: "label"
             anchors.verticalCenter: parent.verticalCenter
-            visible: text !== ""
+            visible: text !== "" && (!weather.bar.vertical || !weather.settings.showIcon)
             text: weather.text
             textFormat: Text.PlainText
             color: weather.settings.textColor
@@ -500,7 +501,8 @@ Item {
                 qsTr("Min %1 / Max %2").arg(weather.values.min_temp).arg(weather.values.max_temp)].join("\n")
             : forecast.error || qsTr("Fetching the forecast...")
         // Away from the bar's edge
-        y: weather.edge === "bottom" ? -implicitHeight - 6 : weather.height + 6
+        x: weather.edge === "left" ? weather.width + 6 : weather.edge === "right" ? -implicitWidth - 6 : (weather.width - implicitWidth) / 2
+        y: weather.bar.vertical ? (weather.height - implicitHeight) / 2 : weather.edge === "bottom" ? -implicitHeight - 6 : weather.height + 6
     }
 
     BackdropPopup {
@@ -555,7 +557,8 @@ Item {
             border.color: weather.settings.popupBorderColor
             opacity: popup.reveal
             scale: 0.85 + popup.reveal * 0.15
-            transformOrigin: weather.edge === "bottom" ? Item.Bottom : Item.Top
+            transformOrigin: weather.edge === "bottom" ? Item.Bottom : weather.edge === "left" ? Item.Left
+                : weather.edge === "right" ? Item.Right : Item.Top
 
             ColumnLayout {
                 id: popupContent

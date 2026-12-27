@@ -43,10 +43,6 @@ def _noop_flag(_flag: object) -> None:
     pass
 
 
-def _no_mica(_hwnd: int) -> bool:
-    return False
-
-
 def _noop_sleep(_seconds: float) -> None:
     pass
 
@@ -63,7 +59,6 @@ def _reset_shared_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(power_commands, "_pending_exit_cmd", None)
     monkeypatch.setattr(power_commands, "_exit_dispatched", False)
     monkeypatch.setattr(alert_dialog, "user32", SimpleNamespace(MessageBeep=_noop_flag))
-    monkeypatch.setattr(alert_dialog, "enable_mica", _no_mica)
     if ctrl_mod._reload_lock.locked():
         ctrl_mod._reload_lock.release()
     yield
@@ -386,7 +381,7 @@ def test_did_04_alert_dialog_qml_loads_without_warnings_and_guards_ok_button(qap
     qml_path = Path(QML_IMPORT_PATH, "Yasb", "Common", "AlertDialog.qml")
     source = qml_path.read_text(encoding="utf-8")
     assert "(standardButton(DialogButtonBox.Ok) as Button).highlighted = true" not in source
-    assert "if (ok)" in source
+    assert "defaultStandardButton: DialogButtonBox.Ok" in source
 
     engine = QQmlEngine()
     warnings: list[str] = []

@@ -65,16 +65,17 @@ def launch_installer(path: Path) -> None:
     resolved = Path(os.path.abspath(path))
     if not INSTALLER_ASSET_NAME.fullmatch(resolved.name):
         raise ValueError(f"Invalid installer filename: {resolved.name!r}")
-    if is_process_running("yasbc.exe"):
-        try:
-            subprocess.run(
-                ["taskkill", "/f", "/im", "yasbc.exe"],
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                timeout=10,
-                check=False,
-            )
-        except subprocess.TimeoutExpired, OSError:
-            logging.warning("Failed to stop yasbc.exe before launching installer")
+    for program in ("yasbc.exe", "yasb_addons.exe", "yasb_cloud.exe"):
+        if is_process_running(program):
+            try:
+                subprocess.run(
+                    ["taskkill", "/f", "/im", program],
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=10,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired, OSError:
+                logging.warning("Failed to stop %s before launching installer", program)
     env = os.environ.copy()
     env["YASB_MSI_PATH"] = str(resolved)
     env["YASB_PID"] = str(os.getpid())
