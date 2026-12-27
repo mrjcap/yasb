@@ -53,4 +53,7 @@ order: `Sub-features`, `How to get to it (user POV)`,
   copying, index cache epoch fencing, ZIP security validation, and rollback.
 - [Config schema, FileStore, and QML compilation](./config-and-qml.md) covers
   YAML validation, `schema.json` parity, `FileStore.dataPath` guards, and
-  compiling all 100 QML files.
+  compiling all 101 QML files.
+- [Upstream widgets, hot-reload, and persistence](./upstream-widgets-and-reload.md)
+  covers Clock cities, ServerMonitor CRUD and shared feed handoff, OBS Studio
+  WebSocket 5, BarManager widget-only hot reload, and AlertDialog.

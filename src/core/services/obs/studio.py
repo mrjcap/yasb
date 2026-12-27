@@ -294,12 +294,23 @@ class ObsConnection(Feed[tuple[str, int, str]]):
         elif kind == "SceneListChanged":
             self.request("GetSceneList")
         elif kind == "GetSceneList":
-            state["scenes"] = [str(scene["sceneName"]) for scene in reversed(data.get("scenes") or [])]
+            raw_scenes = data.get("scenes")
+            if isinstance(raw_scenes, list):
+                scene_names: list[str] = []
+                for entry in reversed(cast(list[Any], raw_scenes)):
+                    if isinstance(entry, dict):
+                        scene_dict = cast(dict[str, Any], entry)
+                        if scene_dict.get("sceneName") is not None:
+                            scene_names.append(str(scene_dict["sceneName"]))
+                state["scenes"] = scene_names
             state["scene"] = str(data.get("currentProgramSceneName") or "")
         elif kind == "GetSpecialInputs":
             for name, inputs in SPECIAL_INPUTS.items():
                 source = next((str(data[key]) for key in inputs if data.get(key)), "")
-                state[name] = {**state[name], "name": source}
+                if source != state[name]["name"]:
+                    state[name] = {"name": source, "muted": False}
+                else:
+                    state[name] = {**state[name], "name": source}
                 if source:
                     self.request("GetInputMute", {"inputName": source}, source)
         elif kind in ("GetInputMute", "InputMuteStateChanged"):

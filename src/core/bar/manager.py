@@ -130,9 +130,11 @@ class BarManager(QObject):
         logging.info("Configuration updated, reloading the bars.")
         if only_widgets_changed:
             for bar in self.bars:
-                if bar.config != config.bars[bar.name]:
+                if bar.name in config.bars and bar.config != config.bars[bar.name]:
+                    previous_config = bar.config
                     bar.config = config.bars[bar.name]
-                    bar.rebuild()
+                    if not bar.rebuild():
+                        bar.config = previous_config
             self._finish_loading()
             return
         old_bars = self.bars
