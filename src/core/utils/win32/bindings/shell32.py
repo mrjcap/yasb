@@ -138,14 +138,14 @@ class IDesktopWallpaper(comtypes.IUnknown):
     _methods_ = [
         COMMETHOD([], HRESULT, "SetWallpaper", (["in"], c_wchar_p, "monitorID"), (["in"], c_wchar_p, "wallpaper")),
         COMMETHOD(
-            [], HRESULT, "GetWallpaper", (["in"], c_wchar_p, "monitorID"), (["out"], POINTER(c_wchar_p), "wallpaper")
+            [], HRESULT, "GetWallpaper", (["in"], c_wchar_p, "monitorID"), (["out"], POINTER(c_void_p), "wallpaper")
         ),
         COMMETHOD(
             [],
             HRESULT,
             "GetMonitorDevicePathAt",
             (["in"], c_uint, "monitorIndex"),
-            (["out"], POINTER(c_wchar_p), "monitorID"),
+            (["out"], POINTER(c_void_p), "monitorID"),
         ),
         COMMETHOD([], HRESULT, "GetMonitorDevicePathCount", (["out"], POINTER(c_uint), "count")),
         COMMETHOD(
@@ -156,13 +156,32 @@ class IDesktopWallpaper(comtypes.IUnknown):
     if TYPE_CHECKING:
 
         def SetWallpaper(self, monitorID: str | None, wallpaper: str) -> None: ...
-        def GetWallpaper(self, monitorID: str | None) -> str: ...
-        def GetMonitorDevicePathAt(self, monitorIndex: int) -> str: ...
+        def GetWallpaper(self, monitorID: str | None) -> int | None: ...
+        def GetMonitorDevicePathAt(self, monitorIndex: int) -> int | None: ...
         def GetMonitorDevicePathCount(self) -> int: ...
         def GetMonitorRECT(self, monitorID: str) -> RECT: ...
 
 
 CLSID_DesktopWallpaper = GUID("{C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD}")
+
+
+def _read_cotaskmem_wstr(address: int | str | None) -> str:
+    if not address:
+        return ""
+    if isinstance(address, str):
+        return address
+    try:
+        return wstring_at(address)
+    finally:
+        CoTaskMemFree(address)
+
+
+def get_desktop_wallpaper(desktop: IDesktopWallpaper, monitor_id: str | None) -> str:
+    return _read_cotaskmem_wstr(desktop.GetWallpaper(monitor_id))
+
+
+def get_monitor_device_path_at(desktop: IDesktopWallpaper, monitor_index: int) -> str:
+    return _read_cotaskmem_wstr(desktop.GetMonitorDevicePathAt(monitor_index))
 
 
 IID_IPropertyStore = GUID("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")

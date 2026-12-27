@@ -43,19 +43,26 @@ Item {
         return qsTr("Set your bar's %1 to %2 in %3").arg(addon.type).arg(addon.id).arg(host.addons.configFile)
     }
 
+    function resetScroll() {
+        flick.contentY = 0
+    }
+
     onAddonChanged: {
         viewer.close()
+        copied.stop()
         about = ""
         changes = ""
         if (addon) {
             readmeLoading = true
             host.addons.loadReadme(addon.id)
             // Later, once the opening animation runs, so the header's colour fades in with it
-            Qt.callLater(() => flick.contentY = 0)
+            Qt.callLater(page.resetScroll)
             sliding.stop()
             strip.contentX = 0
         }
     }
+
+    Component.onDestruction: copied.stop()
 
     Connections {
         target: page.host.addons

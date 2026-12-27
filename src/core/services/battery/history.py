@@ -27,7 +27,7 @@ from core.utils.win32.bindings.kernel32 import QueryDosDevice
 from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.utils.win32.bindings.srumapi import SruFreeRecordSet, SruQueryStats, SruRetrieveEnergyRecord
 from core.utils.win32.bindings.version import get_version_strings
-from core.utils.win32.constants import ERROR_SUCCESS
+from core.utils.win32.constants import ERROR_SUCCESS, RPC_E_CHANGED_MODE, S_FALSE, S_OK
 from core.utils.win32.structs import SRU_STATS_RECORD, SRU_STATS_RECORD_SET, SYSTEMTIME
 from core.utils.win32.undocumented import (
     SRU_CHARGE,
@@ -62,7 +62,9 @@ def _system_time(time: datetime) -> SYSTEMTIME:
 def _query(provider: int, flags: int, hours: int) -> Generator[Iterable[SRU_STATS_RECORD]]:
     """The records of the last hours, freed on exit."""
     now = datetime.now(UTC)
-    CoInitialize()
+    hr = CoInitialize()
+    if hr < 0 and hr != RPC_E_CHANGED_MODE:
+        raise ctypes.WinError(hr)
     try:
         found = POINTER(SRU_STATS_RECORD_SET)()
         start, end = _system_time(now - timedelta(hours=hours)), _system_time(now)
@@ -70,11 +72,17 @@ def _query(provider: int, flags: int, hours: int) -> Generator[Iterable[SRU_STAT
         if result != ERROR_SUCCESS:
             raise ctypes.WinError(result)
         try:
-            yield found.contents.Records[: found.contents.Count] if found else ()
+            yield (
+                found.contents.Records[: found.contents.Count]
+                if found and found.contents.Records and found.contents.Count
+                else ()
+            )
         finally:
-            SruFreeRecordSet(found)
+            if found:
+                SruFreeRecordSet(found)
     finally:
-        CoUninitialize()
+        if hr in (S_OK, S_FALSE):
+            CoUninitialize()
 
 
 def read_levels(hours: int) -> Entries:
@@ -82,20 +90,20 @@ def read_levels(hours: int) -> Entries:
     readings: list[tuple[int, int, int, int]] = []
     with _query(SRU_CHARGE, SRU_CHARGE_FLAGS, hours) as records:
         for record in records:
+            if not record.Fields or not record.FieldCount:
+                continue
             # A field of type 0 only fills the lower half of its value
             fields = {
                 field.Id: field.Value if field.Type else field.Value & 0xFFFFFFFF
                 for field in record.Fields[: record.FieldCount]
             }
-            if fields[SRU_CHARGE_FULL_CAPACITY]:
-                readings.append(
-                    (
-                        fields[SRU_CHARGE_TIME],
-                        fields[SRU_CHARGE_STATE],
-                        fields[SRU_CHARGE_CAPACITY],
-                        fields[SRU_CHARGE_FULL_CAPACITY],
-                    )
-                )
+            time = fields.get(SRU_CHARGE_TIME)
+            state = fields.get(SRU_CHARGE_STATE)
+            capacity = fields.get(SRU_CHARGE_CAPACITY)
+            full_capacity = fields.get(SRU_CHARGE_FULL_CAPACITY)
+            if time is None or state is None or capacity is None or full_capacity is None or full_capacity <= 0:
+                continue
+            readings.append((time, state, capacity, full_capacity))
     readings.sort()
 
     levels: Entries = []
@@ -142,7 +150,8 @@ def read_apps(hours: int, include_plugged_in: bool) -> Entries:
         for record in records:
             result = SruRetrieveEnergyRecord(byref(record), *answers)
             if result == ERROR_SUCCESS and (include_plugged_in or state.value & SRU_ENERGY_ON_BATTERY):
-                used[record.AppId or ""] += sum(energies[: count.value])
+                if count.value > 0 and energies:
+                    used[record.AppId or ""] += sum(energies[: count.value])
 
     total = used.total()
     if not total:
@@ -176,6 +185,8 @@ class BatteryHistory(QObject):
     # popup's own object is gone once it closes
     _cached_levels: ClassVar[dict[tuple[int, ...], Entries]] = {}
     _cached_apps: ClassVar[dict[tuple[int, ...], Entries]] = {}
+    _latest_seq: ClassVar[dict[tuple[int, tuple[int, ...]], int]] = {}
+    _cached_seq: ClassVar[dict[tuple[int, tuple[int, ...]], int]] = {}
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -268,12 +279,16 @@ class BatteryHistory(QObject):
     ) -> None:
         """Publishes the last answer to the question, if there is one, and then the new one."""
         request = self._request
+        key = (id(cache), question)
+        seq = BatteryHistory._latest_seq.get(key, 0) + 1
+        BatteryHistory._latest_seq[key] = seq
         if question in cache:
             publish(cache[question])
 
         def answered(result: object, error: str) -> None:
-            if not error:
+            if not error and seq > BatteryHistory._cached_seq.get(key, 0):
                 # Also when the popup closed meanwhile, for the next time it opens
+                BatteryHistory._cached_seq[key] = seq
                 cache[question] = cast(Entries, result)
             if sip.isdeleted(self) or request != self._request:
                 return
@@ -281,7 +296,7 @@ class BatteryHistory(QObject):
             if error:
                 self._error = error
             else:
-                publish(cache[question])
+                publish(cache.get(question, cast(Entries, result)))
             self.stateChanged.emit()
 
         run_in_worker(partial(read, *question), answered, "Could not read the battery history.")

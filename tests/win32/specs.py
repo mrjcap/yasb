@@ -72,6 +72,7 @@ STRUCTS: dict[str, Sdk | Vendored] = {
     "core.utils.win32.bindings.adl.ADLTemperature": Vendored("ADLTemperature"),
     "core.utils.win32.bindings.adl.ADLFanSpeedValue": Vendored("ADLFanSpeedValue"),
     "core.utils.win32.bindings.adl.ADLODNFanControl": Vendored("ADLODNFanControl"),
+    "core.utils.win32.bindings.adl.ADLAdapterInfo": Vendored("ADLAdapterInfo"),
     "core.utils.win32.bindings.nvml.nvmlMemory_t": Vendored("nvmlMemory_t"),
 }
 
@@ -157,6 +158,23 @@ typedef struct ADLODNFanControl {
     int iMinPerformanceClock;
     int iMinFanLimit;
 } ADLODNFanControl;
+typedef struct ADLAdapterInfo {
+    int iSize;
+    int iAdapterIndex;
+    char strUDID[256];
+    int iBusNumber;
+    int iDeviceNumber;
+    int iFunctionNumber;
+    int iVendorID;
+    char strAdapterName[256];
+    char strDisplayName[256];
+    int iPresent;
+    int iExist;
+    char strDriverPath[256];
+    char strDriverPathExt[256];
+    char strPNPString[256];
+    int iOSDisplayIndex;
+} ADLAdapterInfo;
 
 // nvml.h, NVIDIA Management Library.
 typedef struct nvmlMemory_st { unsigned long long total; unsigned long long free; unsigned long long used; } nvmlMemory_t;
@@ -267,6 +285,7 @@ FIELD_SIGN_EXCEPTIONS: dict[str, str] = {
 # Constants from vendor SDKs in the bindings, by name pattern. constants.py gets no exceptions: an
 # undocumented Windows value goes in core/utils/win32/undocumented.py.
 CONSTANTS_NOT_IN_SDK: dict[str, str] = {
+    "ADL_*": "AMD Display Library",
     "EVERYTHING_*": "voidtools Everything SDK",
     "NVML_*": "NVIDIA Management Library",
     "VCP_*": "VESA MCCS VCP code",

@@ -54,12 +54,19 @@ def register_activator() -> None:
             logging.warning("Clicks on YASB's notifications can't reach it", exc_info=True)
 
 
+def _escape_attr(value: str) -> str:
+    return escape(value, {'"': "&quot;"})
+
+
 def revoke_activator() -> None:
     global _factory
-    if _factory is not None:
-        # comtypes has no public way to revoke
-        _factory._revoke_class()  # pyright: ignore[reportPrivateUsage]
-        _factory = None
+    factory, _factory = _factory, None
+    if factory is not None:
+        try:
+            # comtypes has no public way to revoke
+            factory._revoke_class()  # pyright: ignore[reportPrivateUsage]
+        except OSError:
+            logging.warning("Failed to revoke toast notification activator", exc_info=True)
 
 
 @lru_cache(maxsize=1)
@@ -113,23 +120,25 @@ class ToastNotifier:
         message: str,
         duration: str = "short",
         launch_url: str | None = None,
-        launch_label: str = "Download &amp; Install",
+        launch_label: str = "Download & Install",
         scenario: str | None = None,
         action: str | None = None,
     ) -> None:
         """A click on the toast or its button runs what on_toast gave for action, in place of opening launch_url."""
         # refer to https://learn.microsoft.com/en-us/uwp/schemas/tiles/toastschema/schema-root
-        scenario = ' scenario="reminder"' if scenario else ""
-        activation = f'activationType="foreground" launch="{action}"' if action else 'activationType="protocol"'
+        scenario_attr = ' scenario="reminder"' if scenario else ""
+        escaped_action = _escape_attr(action) if action else ""
+        escaped_url = _escape_attr(launch_url) if launch_url else ""
+        activation = f'activationType="foreground" launch="{escaped_action}"' if action else 'activationType="protocol"'
         button = (
-            f'activationType="foreground" arguments="{action}"'
+            f'activationType="foreground" arguments="{escaped_action}"'
             if action
-            else f'activationType="protocol" arguments="{launch_url}"'
+            else f'activationType="protocol" arguments="{escaped_url}"'
         )
         actions = (
             f"""
             <actions>
-                <action content="{launch_label}" {button}/>
+                <action content="{_escape_attr(launch_label)}" {button}/>
             </actions>
             """
             if action or launch_url
@@ -137,10 +146,10 @@ class ToastNotifier:
         )
         xml = XmlDocument()
         xml.load_xml(f"""
-        <toast {activation} duration="{duration}"{scenario}>
+        <toast {activation} duration="{_escape_attr(duration)}"{scenario_attr}>
             <visual>
                 <binding template="ToastGeneric">
-                    <image placement="appLogoOverride" hint-crop="circle" src="{icon_path}"/>
+                    <image placement="appLogoOverride" hint-crop="circle" src="{_escape_attr(icon_path)}"/>
                     <text>{escape(title)}</text>
                     <text>{escape(message)}</text>
                 </binding>

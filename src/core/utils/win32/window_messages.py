@@ -59,3 +59,6 @@ def remove_window_message(message: int, handler: MessageHandler) -> None:
     """Stops calling handler for `message`."""
     if _filter is not None and handler in (handlers := _filter.handlers.get(message, [])):
         handlers.remove(handler)
+        if not handlers:
+            _filter.handlers.pop(message, None)
+            _filter.stopped.discard(message)

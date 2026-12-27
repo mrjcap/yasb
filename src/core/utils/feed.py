@@ -15,6 +15,11 @@ class Feed[K: Hashable](QObject):
 
     _feeds: ClassVar[dict[Any, Any]] = {}
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if "_feeds" not in cls.__dict__:
+            cls._feeds = {}
+
     def __init__(self, key: K) -> None:
         super().__init__()
         self.key = key
@@ -38,10 +43,15 @@ class Feed[K: Hashable](QObject):
         return feed
 
     def leave(self, user: QObject) -> None:
-        user.destroyed.disconnect(self._user_destroyed)
+        try:
+            user.destroyed.disconnect(self._user_destroyed)
+        except TypeError, RuntimeError:
+            return
         self._user_destroyed()
 
     def _user_destroyed(self) -> None:
+        if self._users <= 0:
+            return
         self._users -= 1
         if self._users > 0:
             return

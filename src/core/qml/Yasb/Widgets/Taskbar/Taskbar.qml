@@ -350,7 +350,31 @@ Item {
         sync()
         ready = true
     }
-    Component.onDestruction: previewPopup.dismiss()
+    Component.onDestruction: {
+        leaveTimer.stop()
+        fileTimer.stop()
+        if (menu) {
+            const openMenu = menu
+            menu = null
+            if (openMenu.visible)
+                openMenu.close()
+            else
+                openMenu.destroy()
+        }
+        previewPopup.dismiss()
+    }
+
+    Connections {
+        target: taskbar.Window.window
+
+        function onVisibleChanged() {
+            if (!taskbar.Window.window?.visible) {
+                fileTimer.stop()
+                dropArea.fileOver = ""
+                taskbar.menu?.close()
+            }
+        }
+    }
 
     // A hidden widget takes no room on the bar, as its slot keeps the size it asks for
     readonly property bool shown: !settings.hideWhenEmpty || buttons.length > 0
@@ -441,15 +465,17 @@ Item {
             break
         case "close":
             for (const window of button.windows)
-                apps.close(window.hwnd)
+                apps.close(window.hwnd, window.pid ?? 0)
             break
         }
     }
 
     function openMenu(button: Item) {
         menu?.close()
-        const start = button.mapToGlobal(0, 0)
         const screen = taskbar.Screen
+        if (!screen)
+            return
+        const start = button.mapToGlobal(0, 0)
         menu = menuComponent.createObject(null, {
             entries: menuEntries(button),
             button: { app: button.app, windows: button.windows },
@@ -475,6 +501,7 @@ Item {
             required property var button
             required property rect anchor
             required property rect area
+            readonly property QtObject ownerBar: taskbar.Window.window ?? null
             readonly property int gap: 6
             readonly property int iconSize: 16
 
@@ -710,7 +737,7 @@ Item {
                 const windows = taskbar.buttonsByKey[dropArea.fileOver]?.windows ?? []
                 const window = windows.find(window => window.active) ?? windows[0]
                 if (window)
-                    apps.focus(window.hwnd)
+                    apps.focus(window.hwnd, window.pid ?? 0)
             }
         }
     }
@@ -765,11 +792,12 @@ Item {
                         return
                     }
                     if (windows.length === 1) {
-                        apps.activate(windows[0].hwnd)
+                        apps.activate(windows[0].hwnd, windows[0].pid ?? 0)
                         return
                     }
                     const index = windows.findIndex(window => window.active)
-                    apps.activate(windows[(index + 1) % windows.length].hwnd)
+                    const next = windows[(index + 1) % windows.length]
+                    apps.activate(next.hwnd, next.pid ?? 0)
                 }
 
                 // Moves animate once the button has its first place
@@ -1003,7 +1031,7 @@ Item {
                         else if (taskbar.settings.middleClick === "launch")
                             apps.launch(button.app.id)
                         else if (taskbar.settings.middleClick === "close" && button.window)
-                            apps.close(button.window.hwnd)
+                            apps.close(button.window.hwnd, button.window.pid ?? 0)
                     }
                 }
 

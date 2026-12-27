@@ -93,6 +93,8 @@ Item {
     readonly property string mimeType: "application/x-yasb-systray-icon"
     // While an icon is dragged, from the bar or the popup
     property bool dragging: false
+    // Held so destruction closes any open context menu
+    property Window openedMenu: null
 
     function clamp(value: real, low: real, high: real): real {
         return Math.max(low, Math.min(value, high))
@@ -116,8 +118,11 @@ Item {
     }
 
     function openMenu(position: point) {
+        openedMenu?.close()
         const screen = systray.Screen
-        toggleMenu.createObject(null, {
+        if (!screen)
+            return
+        openedMenu = toggleMenu.createObject(null, {
             position: position,
             area: Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
         })
@@ -154,7 +159,12 @@ Item {
     implicitWidth: layout.implicitWidth
     implicitHeight: layout.implicitHeight
 
-    Component.onDestruction: popup.hide()
+    Component.onDestruction: {
+        if (typeof tray.saveState === "function")
+            tray.saveState()
+        openedMenu?.close()
+        popup.hide()
+    }
 
     // Restore popup focus after a drop so clicks elsewhere can close it.
     onDraggingChanged: {
@@ -183,8 +193,10 @@ Item {
         target: systray.Window.window
 
         function onVisibleChanged() {
-            if (!systray.Window.window?.visible)
+            if (!systray.Window.window?.visible) {
+                systray.openedMenu?.close()
                 popup.hide()
+            }
         }
 
         function onXChanged() {
@@ -459,6 +471,7 @@ Item {
 
             required property point position
             required property rect area
+            readonly property QtObject ownerBar: systray.Window.window ?? null
 
             // Open at the click, away from the bar edge and within the screen.
             readonly property real wantedX: systray.edge === "right" ? position.x - width : position.x

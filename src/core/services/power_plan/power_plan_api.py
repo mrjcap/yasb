@@ -1,6 +1,7 @@
 import ctypes
 import logging
 import winreg
+from collections.abc import Callable
 from ctypes import byref, wintypes
 from dataclasses import dataclass
 from itertools import count
@@ -99,8 +100,10 @@ class PowerPlans(QObject):
         super().__init__(parent)
         self._snapshot = Snapshot([], "")
         self._loading = False
+        self._selecting = False
         self._error = ""
         self._refresh_pending = False
+        self._watch_pending = False
         self._chosen_id = ""
         self._watch()
         self.refresh()
@@ -126,8 +129,23 @@ class PowerPlans(QObject):
         if self._loading:
             self._refresh_pending = True
             return
-        self._start()
-        run_in_worker(_read_plans, self._receive, "Could not read Windows power plans.")
+        self._start_refresh(clear_error=True)
+
+    def _start_refresh(self, *, clear_error: bool) -> None:
+        self._launch(
+            _read_plans,
+            lambda result, error: self._receive(result, error, clear_error=clear_error),
+            "Could not read Windows power plans.",
+            selecting=False,
+            clear_error=clear_error,
+        )
+
+    def _on_watch_change(self) -> None:
+        if self._loading:
+            if not self._selecting:
+                self._watch_pending = True
+            return
+        self._start_refresh(clear_error=False)
 
     @pyqtSlot(str)
     def selectPlan(self, plan_id: str) -> None:
@@ -139,40 +157,88 @@ class PowerPlans(QObject):
             return
         if not any(plan["id"] == plan_id for plan in self._snapshot.plans):
             return
-        self._start()
-        run_in_worker(
+        self._launch(
             lambda: _select_plan(plan_id),
             lambda result, error: self._receive(result, error, plan_id),
             "Could not change the power plan.",
+            selecting=True,
+            clear_error=True,
         )
 
-    def _start(self) -> None:
+    def _launch(
+        self,
+        work: Callable[[], object],
+        done: Callable[[object, str], None],
+        failure: str,
+        *,
+        selecting: bool,
+        clear_error: bool,
+    ) -> None:
+        self._selecting = selecting
+        self._start(clear_error=clear_error)
+        if sip.isdeleted(self):
+            return
+        try:
+            run_in_worker(work, done, failure)
+        except RuntimeError:
+            logger.warning("Could not start worker thread: %s", failure, exc_info=True)
+            self._loading = False
+            self._selecting = False
+            self._refresh_pending = False
+            self._watch_pending = False
+            self._chosen_id = ""
+            if clear_error or not self._error:
+                self._error = failure
+            if not sip.isdeleted(self):
+                self.changed.emit()
+
+    def _start(self, *, clear_error: bool = True) -> None:
         self._loading = True
-        self._error = ""
+        if clear_error:
+            self._error = ""
         self.changed.emit()
 
-    def _receive(self, result: object, error: str, requested_id: str = "") -> None:
+    def _receive(
+        self,
+        result: object,
+        error: str,
+        requested_id: str = "",
+        *,
+        clear_error: bool = True,
+    ) -> None:
         if sip.isdeleted(self):
             return
         previous_plans = self._snapshot.plans
+        previous_active_id = self._snapshot.active_id
         if isinstance(result, Snapshot):
             self._snapshot = result
             if requested_id and result.active_id != requested_id:
                 error = "Windows did not activate the selected power plan."
         self._loading = False
-        self._error = error
+        self._selecting = False
+        if error or clear_error or self._snapshot.active_id != previous_active_id:
+            self._error = error
         pending, self._refresh_pending = self._refresh_pending, False
+        watch_pending, self._watch_pending = self._watch_pending, False
         chosen, self._chosen_id = self._chosen_id, ""
         if self._snapshot.plans != previous_plans:
             self.plansChanged.emit()
+            if sip.isdeleted(self):
+                return
         self.changed.emit()
+        if sip.isdeleted(self) or self._loading:
+            return
         if chosen and chosen != self._snapshot.active_id:
             # Selecting reads the plans again after, so it also covers a pending refresh
             self.selectPlan(chosen)
-            if self._loading:
+            if sip.isdeleted(self) or self._loading:
                 return
+        if requested_id and isinstance(result, Snapshot):
+            return
         if pending:
             self.refresh()
+        elif watch_pending:
+            self._start_refresh(clear_error=False)
 
     def _watch(self) -> None:
         try:
@@ -198,7 +264,7 @@ class PowerPlans(QObject):
 
         def changed() -> None:
             arm()
-            self.refresh()
+            self._on_watch_change()
 
         def close() -> None:
             notifier.setEnabled(False)

@@ -1,5 +1,6 @@
 """The Addons window's backend."""
 
+import inspect
 import logging
 import re
 import threading
@@ -97,6 +98,13 @@ def _install(addon_id: str, kind: str, unpack: Callable[[Path], None], title: st
     return "" if backup is None else f"{title} is installed. Your old config is in {backup.parent}."
 
 
+def _update_accepts_replace_changed(fn: Callable[..., str]) -> bool:
+    try:
+        return "replace_changed" in inspect.signature(fn).parameters
+    except TypeError, ValueError:
+        return False
+
+
 class Addons(QObject):
     stateChanged = pyqtSignal()
     listsChanged = pyqtSignal()
@@ -105,6 +113,8 @@ class Addons(QObject):
     popularChanged = pyqtSignal()
     # title, message
     messageRequested = pyqtSignal(str, str)
+    # id, title when files changed between the initial check and the worker swap
+    updateNeedsConfirm = pyqtSignal(str, str)
     # id, the README's text and what's new, "" when it can't be read
     readmeLoaded = pyqtSignal(str, str, str)
     # A GitHub link's manifest, or only error
@@ -125,8 +135,23 @@ class Addons(QObject):
         self._writes: set[threading.Thread] = set()
         # Counts checkLink calls, as only the last one's answer is sent
         self._checks = 0
+        # Monotonic epoch (per refresh) and per-addon request counters so stale loadReadme replies are dropped
+        self._readme_epoch = 0
+        self._readme_reqs: dict[str, int] = {}
+        # Monotonic token for installed() scans so slower threads never overwrite newer state
+        self._scan_lock = threading.Lock()
+        self._scan_seq = 0
+        self._installed_seq = 0
+        # Rows awaiting user confirmation from updateAll() or updateNeedsConfirm, so an intervening rescan can't drop them
+        self._pending_updates: dict[str, dict[str, Any]] = {}
         self._finished.connect(self._call)
         self.reopening: str | None = None
+
+    def _scan_installed(self) -> tuple[int, list[dict[str, Any]]]:
+        with self._scan_lock:
+            self._scan_seq += 1
+            seq = self._scan_seq
+        return seq, [_installed_row(*addon) for addon in operations.installed()]
 
     @staticmethod
     def _call(done: Callable[[], None]) -> None:
@@ -235,13 +260,21 @@ class Addons(QObject):
 
     @pyqtSlot(str)
     def reopen(self, addon_id: str) -> None:
-        self.reopening = addon_id
+        normalized = addon_id.strip().casefold()
+        if not operations.is_valid_addon_id(normalized):
+            logging.warning("Ignoring invalid addon id for reopen: %r", addon_id)
+            return
+        self.reopening = normalized
         QGuiApplication.quit()
 
     @pyqtSlot()
     def refresh(self) -> None:
         self._state = "loading"
         self.stateChanged.emit()
+        self._readme_epoch += 1
+        epoch = self._readme_epoch
+        self._readme_reqs.clear()
+        self._pending_updates.clear()
         operations.forget_index()
 
         def work() -> Callable[[], None]:
@@ -259,10 +292,10 @@ class Addons(QObject):
             except _FAILED as e:
                 logging.warning("Could not read %s: %s", operations.ADDONS_REPOSITORY, e)
                 rows, error = [], str(e)
-            installed = [_installed_row(*addon) for addon in operations.installed()]
-            return partial(self._loaded, rows, installed, error)
+            seq, installed = self._scan_installed()
+            return partial(self._loaded, rows, installed, error, seq, epoch)
 
-        self._run(work, lambda error: self._loaded([], self._installed, error))
+        self._run(work, lambda error: self._loaded([], self._installed, error, 0, epoch))
 
         def popular() -> Callable[[], None]:
             try:
@@ -270,59 +303,113 @@ class Addons(QObject):
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 logging.info("Could not read how popular the addons are: %s", e)
                 found = {}
-            return partial(self._popular_loaded, found)
+            return partial(self._popular_loaded, found, epoch)
 
         self._run(popular, lambda _error: None)
 
-    def _popular_loaded(self, popular: dict[str, dict[str, int]]) -> None:
+    def _popular_loaded(self, popular: dict[str, dict[str, int]], epoch: int | None = None) -> None:
+        if epoch is not None and epoch != self._readme_epoch:
+            return
         self._popular = popular
         self.popularChanged.emit()
 
-    def _loaded(self, rows: list[dict[str, Any]], installed: list[dict[str, Any]], error: str) -> None:
-        self._addons, self._installed = rows, installed
+    def _loaded(
+        self,
+        rows: list[dict[str, Any]],
+        installed: list[dict[str, Any]],
+        error: str,
+        seq: int | None = None,
+        epoch: int | None = None,
+    ) -> None:
+        installed_updated = False
+        if seq is None or seq > self._installed_seq:
+            if seq is not None:
+                self._installed_seq = seq
+            self._installed = installed
+            installed_updated = True
+        if epoch is not None and epoch != self._readme_epoch:
+            if installed_updated:
+                self.listsChanged.emit()
+            return
+        self._addons = rows
         self._state, self._error = ("failed", error) if error else ("ready", "")
         self.listsChanged.emit()
         self.stateChanged.emit()
 
-    def _went_offline(self, error: str) -> None:
+    def _went_offline(self, error: str, epoch: int | None = None) -> None:
+        if epoch is not None and epoch != self._readme_epoch:
+            return
         if self._state == "ready":
             self._state, self._error = "failed", error
             self.stateChanged.emit()
 
-    def _rescanned(self, installed: list[dict[str, Any]]) -> None:
+    def _rescanned(self, installed: list[dict[str, Any]], seq: int | None = None) -> None:
+        if seq is not None and seq <= self._installed_seq:
+            return
+        if seq is not None:
+            self._installed_seq = seq
         self._installed = installed
         self.listsChanged.emit()
 
-    def _work_on(self, addon_id: str, kind: str, title: str, work: Callable[[], str]) -> None:
-        if addon_id in self._busy:
+    def _work_on(
+        self,
+        addon_id: str,
+        kind: str,
+        title: str,
+        work: Callable[[], str],
+        confirm_row: dict[str, Any] | None = None,
+    ) -> None:
+        key = addon_id.casefold()
+        if any(item.casefold() == key for item in self._busy):
             return
-        if self._config_busy or (kind == "config" and self._busy):
+        exclusive = kind in ("config", "")
+        if self._config_busy or (exclusive and self._busy):
             self.messageRequested.emit(
                 "Please wait",
                 "Another install is still running. Try again when it's done.",
             )
             return
         self._busy.append(addon_id)
-        self._config_busy = kind == "config"
+        self._config_busy = exclusive
         self.busyChanged.emit()
 
         def run() -> Callable[[], None]:
+            needs_confirm = False
             try:
                 message, failed = work(), ""
+            except operations.AddonChangedError as e:
+                logging.info("%s: %s", title, e)
+                message, failed, needs_confirm = "", "", True
             except _FAILED as e:
                 logging.warning("%s: %s", title, e)
                 message, failed = str(e), title
-            installed = [_installed_row(*addon) for addon in operations.installed()]
-            return partial(self._worked, addon_id, failed, message, installed)
+            seq, installed = self._scan_installed()
+            return partial(self._worked, addon_id, failed, message, installed, seq, needs_confirm, confirm_row)
 
-        self._run(run, lambda error: self._worked(addon_id, title, error, self._installed), writes=True)
+        self._run(run, lambda error: self._worked(addon_id, title, error, self._installed, 0), writes=True)
 
-    def _worked(self, addon_id: str, failed: str, message: str, installed: list[dict[str, Any]]) -> None:
+    def _worked(
+        self,
+        addon_id: str,
+        failed: str,
+        message: str,
+        installed: list[dict[str, Any]],
+        seq: int | None = None,
+        needs_confirm: bool = False,
+        confirm_row: dict[str, Any] | None = None,
+    ) -> None:
         self._busy.remove(addon_id)
         self._config_busy = False
         self.busyChanged.emit()
-        self._rescanned(installed)
-        if message:
+        self._rescanned(installed, seq)
+        if needs_confirm:
+            if confirm_row is not None:
+                self._pending_updates[addon_id.casefold()] = confirm_row
+                confirm_title = str(confirm_row["title"])
+            else:
+                confirm_title = addon_id
+            self.updateNeedsConfirm.emit(addon_id, confirm_title)
+        elif message:
             self.messageRequested.emit(failed or "Done", message[:1].upper() + message[1:])
 
     @pyqtSlot(str)
@@ -336,7 +423,13 @@ class Addons(QObject):
                 entry["id"], entry["type"], partial(operations.install_release, entry, chosen), entry["title"]
             )
 
-        kind = next((row["type"] for row in self._addons if row["id"] == addon_id), "")
+        key = addon_id.casefold()
+        kind = next((str(row["type"]) for row in self._addons if str(row["id"]).casefold() == key), "")
+        if not kind:
+            try:
+                kind = str(operations.addons_index().get(key, {}).get("type", ""))
+            except _FAILED:
+                kind = ""
         self._work_on(addon_id, kind, f"Couldn't install {addon_id}", work)
 
     @pyqtSlot(str)
@@ -373,47 +466,92 @@ class Addons(QObject):
         self._work_on(manifest["id"], str(manifest["type"]), f"Couldn't install {repository}", work)
 
     @pyqtSlot(str)
-    def update(self, addon_id: str) -> None:
-        row = next((row for row in self._installed if row["id"] == addon_id), None)
+    @pyqtSlot(str, bool)
+    def update(self, addon_id: str, replace_changed: bool = False) -> None:
+        key = addon_id.casefold()
+        row = next((row for row in self._installed if str(row["id"]).casefold() == key), None)
+        pending = self._pending_updates.pop(key, None)
+        if row is None:
+            row = pending
         if row is None:
             return
+        canonical_id = str(row["id"])
         folder = Path(row["folder"])
 
         def work() -> str:
             data = operations.read_manifest(folder) or {}
             if row["type"] != "config":
-                message = operations.update(folder, data)
+                if not replace_changed and operations.changed(folder):
+                    raise operations.AddonChangedError(
+                        f"you changed files in {row['title']}. Updating replaces your changes."
+                    )
+                if _update_accepts_replace_changed(operations.update):
+                    message = operations.update(folder, data, replace_changed=replace_changed)
+                else:
+                    message = operations.update(folder, data)
                 return "" if re.fullmatch(r"updated to v\d+", message) else f"{row['title']}: {message}"
             if "source" in data:
                 repository = str(data["source"])
                 unpack = partial(operations.install_repository, repository, operations.repository_manifest(repository))
             else:
-                entry = operations.addons_index()[addon_id.casefold()]
+                entry = operations.addons_index()[canonical_id.casefold()]
                 unpack = partial(operations.install_release, entry, operations.release(entry))
-            return _install(addon_id, "config", unpack, row["title"])
+            return _install(canonical_id, "config", unpack, row["title"])
 
-        self._work_on(addon_id, row["type"], f"Couldn't update {addon_id}", work)
+        self._work_on(
+            canonical_id,
+            row["type"],
+            f"Couldn't update {canonical_id}",
+            work,
+            confirm_row=row,
+        )
 
     @pyqtSlot(str, result="bool")
     def changed(self, addon_id: str) -> bool:
-        row = next((row for row in self._installed if row["id"] == addon_id), None)
+        key = addon_id.casefold()
+        row = next((row for row in self._installed if str(row["id"]).casefold() == key), None)
         return row is not None and operations.changed(Path(row["folder"]))
 
     @pyqtSlot(result="QStringList")
     def updateAll(self) -> list[str]:
         """Updates everything but a config and the addons the user changed, whose ids it returns."""
-        waiting = [row for row in self._installed if row["update"] and row["type"] != "config"]
+        if self._config_busy:
+            self.messageRequested.emit(
+                "Please wait",
+                "Another install is still running. Try again when it's done.",
+            )
+            return []
+        waiting: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        busy_keys = {item.casefold() for item in self._busy}
+        for row in self._installed:
+            key = str(row["id"]).casefold()
+            if row["update"] and row["type"] != "config" and key not in busy_keys and key not in seen_keys:
+                waiting.append(row)
+                seen_keys.add(key)
         changed = [row["id"] for row in waiting if operations.changed(Path(row["folder"]))]
+        changed_keys = {addon_id.casefold() for addon_id in changed}
         for row in waiting:
-            if row["id"] not in changed:
+            key = str(row["id"]).casefold()
+            if key in changed_keys:
+                self._pending_updates[key] = row
+            else:
                 self.update(row["id"])
         return changed
 
     @pyqtSlot(str)
     def loadReadme(self, addon_id: str) -> None:
+        req = self._readme_reqs.get(addon_id, 0) + 1
+        self._readme_reqs[addon_id] = req
+        epoch = self._readme_epoch
+
+        def emit(about: str, changes: str) -> None:
+            if epoch == self._readme_epoch and self._readme_reqs.get(addon_id) == req:
+                self.readmeLoaded.emit(addon_id, about, changes)
+
         row = next((row for row in self._addons if row["id"] == addon_id), None)
         if row is None:
-            self.readmeLoaded.emit(addon_id, "", "")
+            emit("", "")
             return
 
         def work() -> Callable[[], None]:
@@ -423,7 +561,7 @@ class Addons(QObject):
                 logging.warning("Could not read the README of %s: %s", addon_id, e)
                 # No answer from the server: offline
                 if isinstance(e, operations.DownloadError) and not e.code:
-                    return partial(self._went_offline, str(e))
+                    return partial(self._went_offline, str(e), epoch)
                 text = ""
             changes = ""
             # Only updates have notes
@@ -433,9 +571,9 @@ class Addons(QObject):
                     changes = operations.addons_file(path).decode("utf-8").strip()
                 except _FAILED as e:
                     logging.warning("Could not read what changed in %s: %s", addon_id, e)
-            return partial(self.readmeLoaded.emit, addon_id, _readme(text), changes)
+            return partial(emit, _readme(text), changes)
 
-        self._run(work, lambda _error: self.readmeLoaded.emit(addon_id, "", ""))
+        self._run(work, lambda _error: emit("", ""))
 
     @pyqtSlot(str)
     def openFolder(self, folder: str) -> None:

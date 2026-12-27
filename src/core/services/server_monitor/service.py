@@ -84,8 +84,17 @@ class ServerCheckFeed(Feed[ServerSettings]):
         self.loading = True
         self.error = ""
         self.changed.emit()
+        if self._stopped.is_set():
+            self.loading = False
+            return
         key, stopped = self.key, self._stopped
-        run_in_worker(lambda: _check(key, stopped), self._receive, "Could not check servers.")
+        try:
+            run_in_worker(lambda: _check(key, stopped), self._receive, "Could not check servers.")
+        except BaseException:
+            self.loading = False
+            if not self._stopped.is_set():
+                self._timer.start(self.key.interval * 1000)
+            raise
 
     def _receive(self, result: object, error: str) -> None:
         if self._stopped.is_set():

@@ -4,7 +4,6 @@ import json
 import os
 import re
 import time
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +11,14 @@ import pytest
 from PyQt6 import sip
 from PyQt6.QtCore import Q_ARG, QMessageLogContext, QMetaObject, QObject, QtMsgType, QUrl, qInstallMessageHandler
 from PyQt6.QtGui import QGuiApplication
-from PyQt6.QtQml import QQmlComponent, QQmlEngine, qmlRegisterUncreatableType
+from PyQt6.QtQml import QQmlComponent, QQmlEngine
 
 from core.addons import operations
 from core.addons import settings as addon_settings
 from core.addons.window import Addons, _installed_row, _readme
 from core.qml_types import register_qml_types
 from settings import QML_IMPORT_PATH
+from tests.support.qt import register_addons_type as _register_addons_type
 from tests.support.qt import wait
 
 # As yasb-addons' process-addon.py writes it
@@ -174,11 +174,6 @@ def test_a_link_with_an_id_the_addons_repository_has_is_refused(qapp: QGuiApplic
     operations.forget_index()
     assert len(checked) == 1
     assert checked[0]["error"].startswith("Someone.note is already an addon in")
-
-
-@cache
-def _register_addons_type() -> None:
-    qmlRegisterUncreatableType(Addons, "Yasb", 1, 0, "Addons is created by the Addons window", "Addons")
 
 
 def _offline(_url: str) -> bytes:

@@ -33,6 +33,9 @@ QtObject {
     property bool closing: false
     // Windows can take focus away for a moment while the popup shows
     property bool opening: false
+    property bool lostFocusWhileOpening: false
+    property int openEpoch: 0
+    property bool _destroyed: false
     property alias visible: popupWindow.visible
     property alias title: popupWindow.title
     property alias color: popupWindow.color
@@ -68,6 +71,9 @@ QtObject {
         readonly property rect frame: Qt.rect(Math.round(popup.x) - roomX, Math.round(popup.y) - roomY,
             Math.ceil(Math.max(popup.windowWidth, popup.width)), Math.ceil(Math.max(popup.windowHeight, popup.height)))
 
+        // Logical bar window owner for autohide tracking while transientParent stays null
+        readonly property QtObject ownerBar: popup.bar
+
         // A window owned by the bar would be destroyed by Windows together with it, before QML cleans up
         transientParent: null
         flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint
@@ -87,11 +93,17 @@ QtObject {
         height: frame.height
 
         onActiveChanged: {
-            if (!active && !popup.opening && !popup.pinned) {
-                Qt.callLater(() => {
-                    if (popupWindow.visible && !popupWindow.active && !popup.opening && !popup.pinned && !popup.anchor?.Window.active)
-                        popup.close()
-                })
+            if (active) {
+                popup.lostFocusWhileOpening = false
+                activationCheck.stop()
+                return
+            }
+            if (popup.opening) {
+                popup.lostFocusWhileOpening = true
+                return
+            }
+            if (!popup.pinned) {
+                Qt.callLater(popup.closeIfInactive)
             }
         }
         // Qt's close() would destroy the native window, and the blur with it
@@ -130,12 +142,36 @@ QtObject {
             enabled: popupWindow.visible
             onActivated: popup.close()
         }
+
+        // Closes an unpinned popup if Windows denied activation during open()
+        Timer {
+            id: activationCheck
+
+            interval: 50
+            onTriggered: {
+                if (!popup._destroyed && popupWindow.visible && !popupWindow.active && !popup.opening && !popup.pinned && !popup.anchor?.Window.active)
+                    popup.close()
+            }
+        }
+    }
+
+    function closeIfInactive() {
+        if (_destroyed)
+            return
+        if (popupWindow.visible && !popupWindow.active && !popup.opening && !popup.pinned && !popup.anchor?.Window.active)
+            popup.close()
     }
 
     function open() {
-        exit?.stop()
+        if (_destroyed)
+            return
+        activationCheck.stop()
         closing = false
+        exit?.stop()
         opening = true
+        lostFocusWhileOpening = false
+        openEpoch += 1
+        const epoch = openEpoch
         side = sideOfAnchor()
         makeRoom()
         // Windows rescales only visible windows, so one hidden during a scale change is sized again here
@@ -146,10 +182,32 @@ QtObject {
         popupWindow.show()
         popupWindow.requestActivate()
         enter?.restart()
-        Qt.callLater(() => opening = false)
+        Qt.callLater(popup.finishOpening, epoch)
+    }
+
+    function finishOpening(epoch) {
+        if (_destroyed || (epoch !== undefined && epoch !== openEpoch) || closing || !popupWindow.visible)
+            return
+        opening = false
+        if (popup.pinned || popupWindow.active || popup.anchor?.Window.active)
+            return
+        if (lostFocusWhileOpening) {
+            lostFocusWhileOpening = false
+            popup.close()
+            return
+        }
+        activationCheck.restart()
     }
 
     function close() {
+        activationCheck.stop()
+        opening = false
+        lostFocusWhileOpening = false
+        openEpoch += 1
+        if (_destroyed) {
+            popupWindow.hide()
+            return
+        }
         if (!popupWindow.visible || closing)
             return
         enter?.stop()
@@ -163,7 +221,20 @@ QtObject {
 
 
     function hide() {
+        activationCheck.stop()
+        enter?.stop()
+        exit?.stop()
+        closing = false
+        opening = false
+        lostFocusWhileOpening = false
+        openEpoch += 1
         popupWindow.hide()
+    }
+
+    Component.onDestruction: {
+        _destroyed = true
+        openEpoch += 1
+        hide()
     }
 
     // Puts the popup `gap` past `item` on the side away from the bar's `edge`, lined up with `anchor` by `alignment`:
@@ -210,10 +281,12 @@ QtObject {
         }
 
         const screen = item.Screen
+        if (!screen)
+            return
         x = Math.round(Math.max(screen.virtualX + 8,
             Math.min(px + horizontalOffset, screen.virtualX + screen.width - width - 8)))
         y = Math.round(Math.max(screen.virtualY + 8,
-            Math.min(py + verticalOffset, screen.virtualY + screen.desktopAvailableHeight - height - 8)))
+            Math.min(py + verticalOffset, screen.virtualY + screen.height - height - 8)))
     }
 
     function sideOfAnchor(): string {
@@ -249,7 +322,7 @@ QtObject {
         target: popup.exit
 
         function onFinished() {
-            if (popup.closing)
+            if (!popup._destroyed && popup.closing)
                 popupWindow.hide()
         }
     }
@@ -260,6 +333,8 @@ QtObject {
         ignoreUnknownSignals: true
 
         function onPressed(position: point) {
+            if (popup._destroyed)
+                return
             const anchor = popup.anchor
             if (popupWindow.visible && !popup.pinned && !(anchor && anchor.contains(anchor.mapFromItem(null, position))))
                 popup.close()

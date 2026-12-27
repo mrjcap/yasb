@@ -1,3 +1,4 @@
+from contextlib import suppress
 from typing import ClassVar
 
 from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
@@ -18,15 +19,26 @@ class _SharedClient(QObject):
 
     def __init__(self, uri: str, messages: list[str]) -> None:
         super().__init__()
+        self._key = (uri, tuple(messages))
         self.client = GlazewmClient(uri, messages, parent=self)
         self._users = 0
         # The last model leaves from its destroyed signal, while it is still connected to the client's signals
         self._close_timer = QTimer(self)
         self._close_timer.setSingleShot(True)
         self._close_timer.setInterval(0)
-        self._close_timer.timeout.connect(self.client.close)
+        self._close_timer.timeout.connect(self._close)
         if (app := QCoreApplication.instance()) is not None:
             app.aboutToQuit.connect(self.client.close)
+
+    def _close(self) -> None:
+        if self._users > 0:
+            return
+        if self._shared.get(self._key) is self:
+            del self._shared[self._key]
+        if (app := QCoreApplication.instance()) is not None:
+            with suppress(TypeError):
+                app.aboutToQuit.disconnect(self.client.close)
+        self.client.close()
 
     @classmethod
     def acquire(cls, uri: str, messages: list[str]) -> _SharedClient:

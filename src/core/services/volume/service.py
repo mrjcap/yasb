@@ -4,6 +4,7 @@ from collections.abc import Callable
 from ctypes import COMError
 from typing import Any, Protocol, TypedDict
 
+import comtypes
 from comtypes import CLSCTX_ALL, GUID
 from pycaw.api.audioclient import ISimpleAudioVolume
 from pycaw.api.audiopolicy import IAudioSessionControl2, IAudioSessionManager2
@@ -30,6 +31,17 @@ BLACKLISTED_PROCESSES = [
 DEVICE_PROPERTIES = GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}")
 FRIENDLY_NAME = 14
 DEVICE_DESCRIPTION = 2
+
+_DEFAULT_ROLE = ERole.eMultimedia
+_DEFAULT_ROLES = [ERole.eConsole, ERole.eMultimedia, ERole.eCommunications]
+_RPC_E_CHANGED_MODE = (-2147417850, 0x80010106)
+
+
+class _UnsetType:
+    pass
+
+
+_UNSET = _UnsetType()
 
 
 def _device_name(device: IMMDevice) -> str | None:
@@ -60,7 +72,7 @@ def _audio_device(device: IMMDevice) -> AudioDevice:
 
 def _default_output(enumerator: IMMDeviceEnumerator) -> IMMDevice:
     # The device and role pycaw's GetSpeakers uses
-    return enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender.value, ERole.eMultimedia.value)
+    return enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender.value, _DEFAULT_ROLE.value)
 
 
 def _active_outputs() -> list[tuple[str, str | None]]:
@@ -131,6 +143,7 @@ class AudioOutputService(QObject):
         self._cached_speakers: AudioDevice | None = None
         self._cached_devices: list[tuple[str, str | None]] | None = None
         self._cache_lock = threading.Lock()
+        self._cache_generation = 0
         self._initializing = False
         self._speakers_checked = False
 
@@ -148,26 +161,49 @@ class AudioOutputService(QObject):
         The volume interface is resolved on the main thread only: replacing it from here
         would release the interface that holds the volume change callback.
         """
-        if self._initializing:
-            return
-        self._initializing = True
+        with self._cache_lock:
+            if self._initializing:
+                return
+            self._initializing = True
+            generation = self._cache_generation
 
         def fetch():
+            com_initialized = False
             try:
-                with self._cache_lock:
-                    if self._cached_devices is None:
-                        self._cached_devices = _active_outputs()
+                try:
+                    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)  # pyright: ignore[reportUnknownMemberType]
+                    com_initialized = True
+                except OSError as e:
+                    if e.winerror not in _RPC_E_CHANGED_MODE:
+                        raise
 
+                with self._cache_lock:
+                    if self._cache_generation != generation or self._cached_devices is not None:
+                        return
+
+                devices = _active_outputs()
+                with self._cache_lock:
+                    if self._cache_generation == generation and self._cached_devices is None:
+                        self._cached_devices = devices
             except Exception as e:
                 logging.warning("AudioOutputService prefetch failed: %s", e)
             finally:
-                self._initializing = False
+                if com_initialized:
+                    comtypes.CoUninitialize()
+                with self._cache_lock:
+                    self._initializing = False
 
-        threading.Thread(target=fetch, daemon=True).start()
+        try:
+            threading.Thread(target=fetch, daemon=True).start()
+        except Exception:
+            with self._cache_lock:
+                self._initializing = False
+            raise
 
     def _invalidate_cache(self):
         """Clear cached data when devices change."""
         with self._cache_lock:
+            self._cache_generation += 1
             self._cached_speakers = None
             self._cached_devices = None
             self._speakers_checked = False
@@ -187,6 +223,8 @@ class AudioOutputService(QObject):
             self._widgets.remove(widget)
             if not self._widgets:
                 self._unregister_callbacks()
+                self._invalidate_cache()
+                self._volume_interface = None
 
     def _register_callbacks(self):
         """Hook up device and volume change notifications."""
@@ -207,7 +245,7 @@ class AudioOutputService(QObject):
                 self._enumerator.UnregisterEndpointNotificationCallback(self._device_callback)
             except Exception as e:
                 logging.warning("Failed to unregister audio device callback: %s", e)
-            self._device_callback = None
+        self._device_callback = None
 
         self._unregister_volume_callback()
 
@@ -255,8 +293,7 @@ class AudioOutputService(QObject):
 
         if self._widgets:
             self._register_volume_callback()
-
-        self._initialize_audio()
+            self._initialize_audio()
 
         for widget in self._widgets[:]:
             try:
@@ -280,11 +317,13 @@ class AudioOutputService(QObject):
         with self._cache_lock:
             if self._cached_devices is not None:
                 return self._cached_devices
+            generation = self._cache_generation
 
         try:
             result = _active_outputs()
             with self._cache_lock:
-                self._cached_devices = result
+                if self._cache_generation == generation:
+                    self._cached_devices = result
             return result
         except Exception:
             return []
@@ -317,7 +356,7 @@ class AudioOutputService(QObject):
         """Return the ID of the current default audio output device."""
         try:
             enumerator = self._enumerator or AudioUtilities.GetDeviceEnumerator()
-            default = enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender.value, ERole.eConsole.value)
+            default = enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender.value, _DEFAULT_ROLE.value)
             if default:
                 return str(default.GetId())
         except Exception:
@@ -327,7 +366,7 @@ class AudioOutputService(QObject):
     def set_default_device(self, device_id: str) -> bool:
         """Switch default audio output."""
         try:
-            AudioUtilities.SetDefaultDevice(device_id, roles=[ERole.eConsole])
+            AudioUtilities.SetDefaultDevice(device_id, roles=_DEFAULT_ROLES)
             return True
         except Exception as e:
             logging.error("Failed to set default audio device: %s", e)
@@ -418,23 +457,45 @@ class _SharedDeviceCallback(MMNotificationClient):
     def __init__(self, service: AudioOutputService):
         super().__init__()
         self.service = service
-        self._last_device_id: str | None = None
+        self._state_lock = threading.Lock()
+        self._last_device_id: str | None | _UnsetType = _UNSET
         self._last_state_changes: dict[str, int] = {}
 
     def on_default_device_changed(
         self, flow: str, flow_id: int, role: str, role_id: int, default_device_id: str | None
     ) -> None:
-        if flow_id != EDataFlow.eRender.value or role_id != ERole.eConsole.value:
+        if flow_id != EDataFlow.eRender.value or role_id != _DEFAULT_ROLE.value:
             return
-        if default_device_id == self._last_device_id:
-            return
-        self._last_device_id = default_device_id
+        with self._state_lock:
+            if default_device_id == self._last_device_id:
+                return
+            self._last_device_id = default_device_id
         self.service.device_change_requested.emit()
 
     def on_device_state_changed(self, device_id: str, new_state: str, new_state_id: int) -> None:
-        if new_state_id not in (DEVICE_STATE.DISABLED.value, DEVICE_STATE.ACTIVE.value, DEVICE_STATE.UNPLUGGED.value):
+        if new_state_id not in (
+            DEVICE_STATE.ACTIVE.value,
+            DEVICE_STATE.DISABLED.value,
+            DEVICE_STATE.NOTPRESENT.value,
+            DEVICE_STATE.UNPLUGGED.value,
+        ):
             return
-        if self._last_state_changes.get(device_id) == new_state_id:
-            return
-        self._last_state_changes[device_id] = new_state_id
+        with self._state_lock:
+            if self._last_state_changes.get(device_id) == new_state_id:
+                return
+            self._last_state_changes[device_id] = new_state_id
+            if new_state_id != DEVICE_STATE.ACTIVE.value and device_id == self._last_device_id:
+                self._last_device_id = _UNSET
+        self.service.device_change_requested.emit()
+
+    def on_device_added(self, added_device_id: str) -> None:
+        with self._state_lock:
+            self._last_state_changes.pop(added_device_id, None)
+        self.service.device_change_requested.emit()
+
+    def on_device_removed(self, removed_device_id: str) -> None:
+        with self._state_lock:
+            self._last_state_changes.pop(removed_device_id, None)
+            if removed_device_id == self._last_device_id:
+                self._last_device_id = _UNSET
         self.service.device_change_requested.emit()

@@ -1,6 +1,9 @@
 """What the automatic backup remembers between runs."""
 
 import json
+import os
+import tempfile
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -42,18 +45,28 @@ def read_state() -> State:
 
 
 def write_state(last_seen: str, last_backed_up: str, files: dict[str, str] | None = None) -> bool:
+    path = state_path()
+    payload = json.dumps(
+        {
+            "last_seen": last_seen,
+            "last_backed_up": last_backed_up,
+            "files": files if files is not None else {},
+        },
+        indent=2,
+    )
+    tmp_path: Path | None = None
     try:
-        state_path().write_text(
-            json.dumps(
-                {
-                    "last_seen": last_seen,
-                    "last_backed_up": last_backed_up,
-                    "files": files if files is not None else {},
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, raw_tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+        os.replace(tmp_path, path)
+        tmp_path = None
         return True
     except OSError:
+        if tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
         return False

@@ -1,4 +1,5 @@
 import ctypes
+from ctypes import COMError
 
 from core.utils.win32.bindings.dwmapi import DwmGetWindowAttribute
 from core.utils.win32.bindings.ole32 import create_com_object
@@ -38,6 +39,7 @@ class ApplicationWindow:
     """
 
     _vdm: IVirtualDesktopManager | None = None
+    _VDM_PER_WINDOW_HRESULTS = frozenset({0x8002802B, 0x80070005, 0x80070057})
 
     DEFAULT_IGNORED_PROCESSES = {"SearchHost.exe"}
 
@@ -212,19 +214,31 @@ class ApplicationWindow:
         if not self.is_cloaked():
             return False
 
-        try:
-            if ApplicationWindow._vdm is None:
-                ApplicationWindow._vdm = create_com_object(
-                    CLSID_VirtualDesktopManager, IVirtualDesktopManager, CLSCTX_INPROC_SERVER
-                )
-            manager = ApplicationWindow._vdm
-            if manager is None:
-                return True
+        for attempt in range(2):
+            try:
+                if ApplicationWindow._vdm is None:
+                    ApplicationWindow._vdm = create_com_object(
+                        CLSID_VirtualDesktopManager, IVirtualDesktopManager, CLSCTX_INPROC_SERVER
+                    )
+                manager = ApplicationWindow._vdm
+                if manager is None:
+                    return True
 
-            # A window that belongs to no desktop has the null desktop ID
-            return bytes(manager.GetWindowDesktopId(int(self.hwnd))) == b"\x00" * 16
-        except Exception:
-            return True
+                # A window that belongs to no desktop has the null desktop ID
+                return bytes(manager.GetWindowDesktopId(int(self.hwnd))) == b"\x00" * 16
+            except COMError as exc:
+                if (exc.hresult & 0xFFFFFFFF) in self._VDM_PER_WINDOW_HRESULTS:
+                    return True
+                ApplicationWindow._vdm = None
+                if attempt == 1:
+                    return True
+            except OSError:
+                ApplicationWindow._vdm = None
+                if attempt == 1:
+                    return True
+            except Exception:
+                return True
+        return True
 
     def can_minimize(self) -> bool:
         """Return True if the window has a minimize box and is enabled."""

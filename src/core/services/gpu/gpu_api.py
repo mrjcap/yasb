@@ -1,13 +1,18 @@
 import ctypes
 import logging
+import math
 import threading
+import time
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from ctypes import Array, COMError, byref, c_byte, c_char, wintypes
-from typing import NamedTuple, NotRequired, TypedDict
+from typing import ClassVar, NamedTuple, NotRequired, TypedDict, cast
 
-from PyQt6.QtCore import QCoreApplication, QObject, QThread, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, QThread, pyqtSignal, pyqtSlot
 
 from core.utils.win32.bindings.adl import (
     ADL_MAIN_MALLOC_CALLBACK,
+    ADLAdapterInfo,
     ADLFanSpeedValue,
     AdlLibrary,
     ADLODNFanControl,
@@ -24,6 +29,7 @@ logger = logging.getLogger("gpu_widget")
 _VENDOR_NVIDIA = 0x10DE
 _VENDOR_AMD = 0x1002
 _VENDOR_WARP = 0x1414
+_PDH_MORE_DATA = 0x800007D2
 
 
 class GpuData(NamedTuple):
@@ -103,27 +109,31 @@ def _read_dxgi_gpus() -> list[_DxgiGpu]:
 class _NvmlState:
     def __init__(self) -> None:
         self.dll: NvmlLibrary | None = None
-        self.name_map: dict[str, ctypes.c_void_p] = {}
+        self.name_map: dict[str, list[ctypes.c_void_p]] = {}
 
     def load(self) -> None:
         try:
             dll = NvmlLibrary()
             if dll.nvmlInit_v2() != 0:
                 return
+        except OSError:
+            return
 
+        self.dll = dll
+        try:
             count = ctypes.c_uint()
-            dll.nvmlDeviceGetCount_v2(byref(count))
+            if dll.nvmlDeviceGetCount_v2(byref(count)) != 0:
+                return
             for i in range(count.value):
                 handle = ctypes.c_void_p()
                 if dll.nvmlDeviceGetHandleByIndex_v2(i, byref(handle)) != 0:
                     continue
                 buf = ctypes.create_string_buffer(96)
                 if dll.nvmlDeviceGetName(handle, buf, 96) == 0:
-                    self.name_map[buf.value.decode("utf-8", "replace")] = handle
-
-            self.dll = dll
-        except OSError:
-            pass
+                    name = buf.value.decode("utf-8", "replace")
+                    self.name_map.setdefault(name, []).append(handle)
+        except Exception:
+            self.shutdown()
 
     def get_mem_total(self, handle: ctypes.c_void_p) -> int:
         if self.dll is None:
@@ -152,6 +162,7 @@ class _NvmlState:
             except Exception:
                 pass
             self.dll = None
+        self.name_map.clear()
 
 
 class _AdlState:
@@ -181,29 +192,108 @@ class _AdlState:
         self._malloc_blocks[addr] = buf
         return addr
 
+    @staticmethod
+    def _resolve_adl_export(
+        dll: AdlLibrary,
+        name: str,
+        argtypes: list[object],
+        restype: object,
+    ) -> Callable[..., int] | None:
+        fn = getattr(dll, name, None)
+        if callable(fn):
+            return cast(Callable[..., int], fn)
+        raw_dll = getattr(dll, "_dll", None)
+        if raw_dll is None:
+            return None
+        try:
+            raw_fn = getattr(raw_dll, name)
+        except AttributeError:
+            return None
+        raw_fn.argtypes = argtypes
+        raw_fn.restype = restype
+        return cast(Callable[..., int], raw_fn)
+
+    def _collect_physical_active_indices(self, dll: AdlLibrary, ctx: ctypes.c_void_p, count: int) -> list[int]:
+        """Collect one active ADL adapter index per physical GPU."""
+        pci_by_adapter: dict[int, tuple[int, int, int]] = {}
+        info_fn = self._resolve_adl_export(
+            dll,
+            "ADL2_Adapter_AdapterInfo_Get",
+            [ctypes.c_void_p, ctypes.POINTER(ADLAdapterInfo), ctypes.c_int],
+            ctypes.c_int,
+        )
+        if info_fn is not None:
+            infos = (ADLAdapterInfo * count)()
+            if info_fn(ctx, infos, ctypes.sizeof(infos)) == 0:
+                for k in range(count):
+                    item = infos[k]
+                    pci_by_adapter[item.iAdapterIndex] = (
+                        item.iBusNumber,
+                        item.iDeviceNumber,
+                        item.iFunctionNumber,
+                    )
+
+        id_fn = (
+            None
+            if pci_by_adapter
+            else self._resolve_adl_export(
+                dll,
+                "ADL2_Adapter_ID_Get",
+                [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)],
+                ctypes.c_int,
+            )
+        )
+
+        active_indices: list[int] = []
+        seen_pci: set[tuple[int, int, int]] = set()
+        seen_ids: set[int] = set()
+        for i in range(count):
+            active = ctypes.c_int()
+            if dll.ADL2_Adapter_Active_Get(ctx, i, byref(active)) != 0 or not active.value:
+                continue
+            if i in pci_by_adapter:
+                pci_key = pci_by_adapter[i]
+                if pci_key in seen_pci:
+                    continue
+                seen_pci.add(pci_key)
+            elif id_fn is not None:
+                adapter_id = ctypes.c_int()
+                if id_fn(ctx, i, byref(adapter_id)) == 0:
+                    if adapter_id.value in seen_ids:
+                        continue
+                    seen_ids.add(adapter_id.value)
+            active_indices.append(i)
+        return active_indices
+
     def load(self) -> None:
         try:
             dll = AdlLibrary()
-            self._odn_temp = dll.has_overdrive_n_temperature
-            self._odn_fan = dll.has_overdrive_n_fan_control
-            self._od5_temp = dll.has_overdrive5_temperature
-            self._od5_fan = dll.has_overdrive5_fan_speed
-
-            ctx = ctypes.c_void_p()
-            if dll.ADL2_Main_Control_Create(self._malloc_cb, 1, byref(ctx)) != 0:
-                return
-
-            count = ctypes.c_int()
-            dll.ADL2_Adapter_NumberOfAdapters_Get(ctx, byref(count))
-            for i in range(count.value):
-                active = ctypes.c_int()
-                if dll.ADL2_Adapter_Active_Get(ctx, i, byref(active)) == 0 and active.value:
-                    self.active_indices.append(i)
-
-            self.dll = dll
-            self.ctx = ctx
         except OSError:
-            pass
+            return
+
+        self._odn_temp = dll.has_overdrive_n_temperature
+        self._odn_fan = dll.has_overdrive_n_fan_control
+        self._od5_temp = dll.has_overdrive5_temperature
+        self._od5_fan = dll.has_overdrive5_fan_speed
+
+        ctx = ctypes.c_void_p()
+        try:
+            if dll.ADL2_Main_Control_Create(self._malloc_cb, 1, byref(ctx)) != 0 or not ctx:
+                self._malloc_blocks.clear()
+                return
+        except Exception:
+            self._malloc_blocks.clear()
+            return
+
+        self.dll = dll
+        self.ctx = ctx
+        try:
+            count = ctypes.c_int()
+            if dll.ADL2_Adapter_NumberOfAdapters_Get(ctx, byref(count)) != 0 or count.value <= 0:
+                return
+            self.active_indices = self._collect_physical_active_indices(dll, ctx, count.value)
+        except Exception:
+            self.shutdown()
 
     def query(self, adapter_index: int) -> tuple[int, int]:
         """Returns (temp_c, fan_pct)."""
@@ -238,14 +328,16 @@ class _AdlState:
                 self.dll.ADL2_Main_Control_Destroy(self.ctx)
             except Exception:
                 pass
-            self.dll = None
-            # Safe only now that ADL has torn down and cannot touch them again.
-            self._malloc_blocks.clear()
+        self.dll = None
+        self.ctx = ctypes.c_void_p()
+        self.active_indices.clear()
+        # Safe only now that ADL has torn down and cannot touch them again.
+        self._malloc_blocks.clear()
 
 
 class GpuApi:
-    def __init__(self, gpu_indices: set[int]) -> None:
-        self._gpu_indices = gpu_indices
+    def __init__(self, gpu_indices: Iterable[int]) -> None:
+        self._gpu_indices: frozenset[int] = frozenset(gpu_indices)
         self._luid_info: dict[str, _LuidInfo] = {}
         self._dxgi_gpus: list[_DxgiGpu] = []
         self._ready = False
@@ -254,19 +346,34 @@ class GpuApi:
         self._nvml = _NvmlState()
         self._adl = _AdlState()
 
-        self._query = wintypes.HANDLE()
-        self._h_util = wintypes.HANDLE()
-        self._h_mem_ded = wintypes.HANDLE()
-        self._h_mem_shr = wintypes.HANDLE()
-        if pdh.PdhOpenQueryW(None, None, byref(self._query)) != 0:
+        self._query: wintypes.HANDLE | None = None
+        self._h_util: wintypes.HANDLE | None = None
+        self._h_mem_ded: wintypes.HANDLE | None = None
+        self._h_mem_shr: wintypes.HANDLE | None = None
+
+        query = wintypes.HANDLE()
+        if pdh.PdhOpenQueryW(None, None, byref(query)) != 0:
             logger.error("GpuApi: PdhOpenQueryW failed")
             return
-        pdh.PdhAddEnglishCounterW(self._query, r"\GPU Engine(*)\Utilization Percentage", None, byref(self._h_util))
-        pdh.PdhAddEnglishCounterW(self._query, r"\GPU Adapter Memory(*)\Dedicated Usage", None, byref(self._h_mem_ded))
-        pdh.PdhAddEnglishCounterW(self._query, r"\GPU Adapter Memory(*)\Shared Usage", None, byref(self._h_mem_shr))
+        self._query = query
+
+        h_util = wintypes.HANDLE()
+        if pdh.PdhAddEnglishCounterW(self._query, r"\GPU Engine(*)\Utilization Percentage", None, byref(h_util)) == 0:
+            self._h_util = h_util
+        h_mem_ded = wintypes.HANDLE()
+        if (
+            pdh.PdhAddEnglishCounterW(self._query, r"\GPU Adapter Memory(*)\Dedicated Usage", None, byref(h_mem_ded))
+            == 0
+        ):
+            self._h_mem_ded = h_mem_ded
+        h_mem_shr = wintypes.HANDLE()
+        if pdh.PdhAddEnglishCounterW(self._query, r"\GPU Adapter Memory(*)\Shared Usage", None, byref(h_mem_shr)) == 0:
+            self._h_mem_shr = h_mem_shr
 
     def prime(self) -> None:
         """Seed PDH baseline, enumerate DXGI adapters, load vendor sensor libs."""
+        if not self._query:
+            return
         pdh.PdhCollectQueryData(self._query)
         util_rows = self._pdh_read_array(self._h_util)
         mem_rows = self._pdh_read_array(self._h_mem_ded)
@@ -292,7 +399,7 @@ class GpuApi:
 
     def collect(self) -> list[GpuData]:
         """Collect current GPU data."""
-        if not self._ready:
+        if not self._ready or not self._query:
             return []
 
         pdh.PdhCollectQueryData(self._query)
@@ -348,32 +455,58 @@ class GpuApi:
         return {info["index"] for info in self._luid_info.values()}
 
     def close(self) -> None:
-        pdh.PdhCloseQuery(self._query)
+        if self._query:
+            try:
+                pdh.PdhCloseQuery(self._query)
+            except Exception:
+                pass
+        self._query = None
+        self._h_util = None
+        self._h_mem_ded = None
+        self._h_mem_shr = None
         self._nvml.shutdown()
         self._adl.shutdown()
         self._pdh_bufs.clear()
         self._ready = False
 
-    def _pdh_read_array(self, counter: wintypes.HANDLE) -> list[tuple[str, float]]:
-        """Read a PDH formatted counter array and reusing buffers."""
+    def _pdh_read_array(self, counter: wintypes.HANDLE | None) -> list[tuple[str, float]]:
+        """Read a PDH formatted counter array, reusing buffers and retrying once on PDH_MORE_DATA."""
+        if not counter:
+            return []
         buf_size = wintypes.DWORD(0)
         count = wintypes.DWORD(0)
         pdh.PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, byref(buf_size), byref(count), None)
-        if not count.value:
+        if not count.value or not buf_size.value:
             return []
-        needed = buf_size.value
         key = counter.value or 0
-        buf = self._pdh_bufs.get(key)
-        if buf is None or ctypes.sizeof(buf) < needed:
-            buf = (ctypes.c_byte * needed)()
-            self._pdh_bufs[key] = buf
-        buf_size.value = ctypes.sizeof(buf)
-        if pdh.PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, byref(buf_size), byref(count), buf) != 0:
+        status = -1
+        for _ in range(2):
+            needed = buf_size.value
+            if not needed:
+                return []
+            buf = self._pdh_bufs.get(key)
+            if buf is None or ctypes.sizeof(buf) < needed:
+                buf = (ctypes.c_byte * needed)()
+                self._pdh_bufs[key] = buf
+            buf_size.value = ctypes.sizeof(buf)
+            status = pdh.PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, byref(buf_size), byref(count), buf)
+            if status == 0:
+                break
+            if (status & 0xFFFFFFFF) != _PDH_MORE_DATA:
+                return []
+        if status != 0:
             return []
+        buf = self._pdh_bufs[key]
         items = ctypes.cast(buf, ctypes.POINTER(PDH_FMT_COUNTERVALUE_ITEM_W))
         result: list[tuple[str, float]] = []
         for i in range(count.value):
-            result.append((items[i].szName or "", items[i].FmtValue.doubleValue))
+            fmt = items[i].FmtValue
+            if fmt.CStatus != 0:
+                continue
+            val = fmt.doubleValue
+            if not math.isfinite(val):
+                continue
+            result.append((items[i].szName or "", max(0.0, val)))
         return result
 
     def _build_luid_info(self, all_luids: list[str]) -> dict[str, _LuidInfo]:
@@ -396,21 +529,26 @@ class GpuApi:
 
     def _bind_nvml(self) -> None:
         """Bind NVML handles to luid_info entries for NVIDIA GPUs."""
-        for luid, info in self._luid_info.items():
+        consumed: dict[str, int] = {}
+        for luid, info in sorted(self._luid_info.items(), key=lambda x: x[1]["index"]):
             dg = next((g for g in self._dxgi_gpus if g["luid_str"] == luid), None)
             if dg and dg["vendor_id"] == _VENDOR_NVIDIA:
-                handle = self._nvml.name_map.get(dg["name"])
-                if handle:
-                    info["nvml_handle"] = handle
-                    vram = self._nvml.get_mem_total(handle)
-                    if vram:
-                        info["vram_total"] = vram
+                handles = self._nvml.name_map.get(dg["name"])
+                if handles:
+                    pos = consumed.get(dg["name"], 0)
+                    if pos < len(handles):
+                        handle = handles[pos]
+                        consumed[dg["name"]] = pos + 1
+                        info["nvml_handle"] = handle
+                        vram = self._nvml.get_mem_total(handle)
+                        if vram:
+                            info["vram_total"] = vram
 
     def _bind_adl(self) -> None:
         """Bind ADL adapter indices to luid_info entries for AMD GPUs."""
         amd_luids = [
             luid
-            for luid in self._luid_info
+            for luid, _ in sorted(self._luid_info.items(), key=lambda x: x[1]["index"])
             if any(g["luid_str"] == luid and g["vendor_id"] == _VENDOR_AMD for g in self._dxgi_gpus)
         ]
         for luid, adl_idx in zip(amd_luids, self._adl.active_indices):
@@ -418,70 +556,320 @@ class GpuApi:
 
 
 class GpuWorker(QThread):
-    _instance: GpuWorker | None = None
+    _class_lock: ClassVar[threading.Lock] = threading.Lock()
+    _instance: ClassVar[GpuWorker | None] = None
+    _quitting: ClassVar[bool] = False
+    _retiring: ClassVar[set[GpuWorker]] = set()
     data_ready = pyqtSignal(list)
 
     @classmethod
-    def get_instance(cls, update_interval: int) -> GpuWorker:
-        if cls._instance is None:
-            cls._instance = cls(update_interval)
-        cls._instance._users += 1
-        return cls._instance
+    def is_quitting(cls) -> bool:
+        return cls._quitting or QCoreApplication.closingDown()
+
+    @classmethod
+    def get_instance(cls, update_interval: int) -> GpuWorker | None:
+        with cls._class_lock:
+            if cls.is_quitting():
+                return None
+            if cls._instance is None:
+                cls._instance = cls(update_interval)
+            with cls._instance._lock:
+                cls._instance._users += 1
+            return cls._instance
+
+    def release_user(self) -> None:
+        """Decrement the caller reference count without stopping an idle reusable singleton."""
+        with self._lock:
+            if self._users > 0:
+                self._users -= 1
 
     def release(self) -> None:
-        self._users -= 1
-        if not self._users:
-            self.stop()
-
-    def watch(self, index: int) -> None:
-        """Collect this GPU too. Sensor libraries load when the worker starts, so a new index restarts it."""
-        if index in self._gpu_indices and self.isRunning():
-            return
-        self._gpu_indices.add(index)
-        if self.isRunning():
-            self._stop_event.set()
-            self.wait(2000)
-        self._stop_event.clear()
-        self.start()
-
-    def set_update_interval(self, update_interval: int) -> None:
-        self._update_interval = update_interval
+        """Decrement the reference count and stop the worker when no users or watchers remain."""
+        cls = type(self)
+        should_stop = False
+        running = False
+        with cls._class_lock:
+            with self._lock:
+                if self._users > 0:
+                    self._users -= 1
+                if self._users == 0 and not self._has_active_watchers_locked():
+                    should_stop = True
+                    self._stop_event.set()
+                    self._released = True
+                    self._wake_event.set()
+                    running = self.isRunning()
+            if should_stop:
+                if cls._instance is self:
+                    cls._instance = None
+                if running:
+                    cls._retiring.add(self)
+        if should_stop:
+            self._finish_stop(running)
 
     def __init__(self, update_interval: int, parent: QObject | None = None):
         super().__init__(parent)
+        self._lock = threading.Lock()
         self._users = 0
         self.last: list[GpuData] | None = None
         self._update_interval = update_interval
-        self._gpu_indices: set[int] = set()
+        self._subscribers: dict[int, tuple[int, int]] = {}
+        self._subscribers_managed = False
+        self._manual_indices: set[int] = set()
+        self._force_poll = False
+        self._restart_if_active = False
+        self._released = False
         self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self._reload_event = threading.Event()
+        self.finished.connect(self._on_thread_finished)
         app = QCoreApplication.instance()
         if app is not None:
-            app.aboutToQuit.connect(self.stop)
+            app.aboutToQuit.connect(self._on_about_to_quit)
 
-    def stop(self) -> None:
-        self._stop_event.set()
-        self.wait(2000)
-        GpuWorker._instance = None
+    def _effective_indices_locked(self) -> frozenset[int]:
+        indices = {gpu_idx for gpu_idx, _ in self._subscribers.values()}
+        indices.update(self._manual_indices)
+        return frozenset(indices)
+
+    def _effective_interval_locked(self) -> int:
+        if self._subscribers:
+            return min(interval for _, interval in self._subscribers.values())
+        return self._update_interval
+
+    def _has_active_watchers_locked(self) -> bool:
+        if not self._subscribers_managed:
+            return bool(self._manual_indices)
+        return bool(self._subscribers) or bool(self._manual_indices)
+
+    def subscribe(self, subscriber_id: int, gpu_index: int, update_interval: int) -> None:
+        """Register or update a GPU monitor subscriber without blocking the GUI thread."""
+        with self._lock:
+            if self._released or type(self).is_quitting():
+                return
+            old_indices = self._effective_indices_locked()
+            is_new = subscriber_id not in self._subscribers
+            self._subscribers_managed = True
+            self._subscribers[subscriber_id] = (gpu_index, update_interval)
+            self._update_interval = self._effective_interval_locked()
+            new_indices = self._effective_indices_locked()
+            if new_indices != old_indices:
+                self._reload_event.set()
+                self._restart_if_active = True
+            if not self.isRunning():
+                self._stop_event.clear()
+                self._wake_event.clear()
+                self._force_poll = False
+                self._restart_if_active = False
+                self.start()
+            else:
+                if is_new:
+                    self._force_poll = True
+                    self._restart_if_active = True
+                self._wake_event.set()
+
+    def unsubscribe(self, subscriber_id: int) -> None:
+        """Remove a subscriber; re-prime if watched GPUs shrank or stop when none remain."""
+        should_wait = False
+        with self._lock:
+            old_indices = self._effective_indices_locked()
+            self._subscribers.pop(subscriber_id, None)
+            if self._subscribers:
+                self._update_interval = self._effective_interval_locked()
+            new_indices = self._effective_indices_locked()
+            if new_indices != old_indices and new_indices:
+                self._reload_event.set()
+            elif not self._has_active_watchers_locked():
+                should_wait = self._subscribers_managed and self.isRunning()
+            self._wake_event.set()
+        if should_wait and QThread.currentThread() is not self:
+            self.wait(2000)
+
+    def watch(self, index: int) -> None:
+        """Collect this GPU too. Re-primes vendor libraries on the worker thread without blocking."""
+        with self._lock:
+            if self._released or type(self).is_quitting():
+                return
+            old_indices = self._effective_indices_locked()
+            if index in old_indices and self.isRunning():
+                return
+            self._manual_indices.add(index)
+            new_indices = self._effective_indices_locked()
+            if new_indices != old_indices:
+                self._reload_event.set()
+                self._restart_if_active = True
+            if not self.isRunning():
+                self._stop_event.clear()
+                self._wake_event.clear()
+                self._force_poll = False
+                self._restart_if_active = False
+                self.start()
+            else:
+                self._force_poll = True
+                self._restart_if_active = True
+                self._wake_event.set()
+
+    def set_update_interval(self, update_interval: int) -> None:
+        with self._lock:
+            self._update_interval = update_interval
+            self._wake_event.set()
+
+    def _release_singleton(self) -> None:
+        app = QCoreApplication.instance()
+        if app is not None:
+            with suppress(TypeError, RuntimeError):
+                app.aboutToQuit.disconnect(self._on_about_to_quit)
+        with type(self)._class_lock:
+            if type(self)._instance is self:
+                type(self)._instance = None
+            type(self)._retiring.discard(self)
+
+    @pyqtSlot()
+    def _on_about_to_quit(self) -> None:
+        type(self)._quitting = True
+        if not self.stop():
+            if self.wait(2000):
+                self._release_singleton()
+            else:
+                logger.warning("GpuWorker still running at quit after 2000ms; keeping tracked until exit.")
+
+    @pyqtSlot()
+    def _on_thread_finished(self) -> None:
+        release = False
+        with self._lock:
+            if type(self).is_quitting():
+                release = True
+                self._released = True
+            elif (
+                self._restart_if_active
+                and not self._stop_event.is_set()
+                and not self._released
+                and not self.isRunning()
+                and self._has_active_watchers_locked()
+            ):
+                self._restart_if_active = False
+                self._stop_event.clear()
+                self._wake_event.clear()
+                self._force_poll = False
+                self.start()
+            elif self._stop_event.is_set():
+                release = True
+                self._released = True
+        if release:
+            self._release_singleton()
+        else:
+            with type(self)._class_lock:
+                type(self)._retiring.discard(self)
+
+    def _finish_stop(self, running: bool, timeout_ms: int = 2000) -> bool:
+        stopped = self.wait(timeout_ms) if running else True
+        if stopped:
+            self._release_singleton()
+        else:
+            logger.warning("GpuWorker did not stop within %dms; keeping tracked until exit.", timeout_ms)
+        return stopped
+
+    def stop(self, timeout_ms: int = 2000) -> bool:
+        cls = type(self)
+        with cls._class_lock:
+            with self._lock:
+                self._stop_event.set()
+                self._released = True
+                self._wake_event.set()
+                running = self.isRunning()
+            if cls._instance is self:
+                cls._instance = None
+            if running:
+                cls._retiring.add(self)
+        return self._finish_stop(running, timeout_ms)
 
     def run(self) -> None:
-        api = GpuApi(self._gpu_indices)
-        try:
-            api.prime()
-            available = api.available_indices()
-            missing = self._gpu_indices - available
-            if missing:
-                logger.warning("GpuWorker gpu_index %s not found. Available indices: %s", missing, sorted(available))
-            if not (self._gpu_indices & available):
-                return
-            while not self._stop_event.is_set():
+        while True:
+            with self._lock:
+                if self._stop_event.is_set():
+                    return
+                if not self._has_active_watchers_locked():
+                    self._restart_if_active = True
+                    return
+                indices = self._effective_indices_locked()
+                if not indices:
+                    return
+                self._reload_event.clear()
+                self._force_poll = False
+                self._restart_if_active = False
+                self._wake_event.clear()
+
+            api = GpuApi(indices)
+            try:
                 try:
-                    data = self.last = api.collect()
-                    if not self._stop_event.is_set():
-                        self.data_ready.emit(data)
+                    api.prime()
                 except Exception as e:
-                    logger.error("GpuWorker %s", e)
-                    if not self._stop_event.is_set():
-                        self.data_ready.emit([])
-                self._stop_event.wait(self._update_interval / 1000)
-        finally:
-            api.close()
+                    logger.error("GpuWorker prime error: %s", e)
+                    return
+                if self._stop_event.is_set():
+                    return
+                if self._reload_event.is_set():
+                    continue
+                available = api.available_indices()
+                missing = indices - available
+                if missing:
+                    logger.warning(
+                        "GpuWorker gpu_index %s not found. Available indices: %s", missing, sorted(available)
+                    )
+                if not (indices & available):
+                    with self._lock:
+                        if self._reload_event.is_set() and not self._stop_event.is_set():
+                            continue
+                    return
+
+                while True:
+                    with self._lock:
+                        if self._stop_event.is_set():
+                            return
+                        if not self._has_active_watchers_locked():
+                            self._restart_if_active = True
+                            return
+                        if self._reload_event.is_set():
+                            break
+                        self._force_poll = False
+                        self._restart_if_active = False
+                        self._wake_event.clear()
+
+                    started = time.perf_counter()
+                    try:
+                        data = api.collect()
+                        with self._lock:
+                            should_emit = not self._stop_event.is_set() and self._has_active_watchers_locked()
+                        if should_emit:
+                            self.last = data
+                            self.data_ready.emit(data)
+                    except Exception as e:
+                        logger.error("GpuWorker %s", e)
+                        with self._lock:
+                            should_emit = not self._stop_event.is_set() and self._has_active_watchers_locked()
+                        if should_emit:
+                            self.data_ready.emit([])
+
+                    while True:
+                        with self._lock:
+                            if self._stop_event.is_set():
+                                return
+                            if not self._has_active_watchers_locked():
+                                self._restart_if_active = True
+                                return
+                            if self._reload_event.is_set():
+                                break
+                            if self._force_poll:
+                                self._force_poll = False
+                                break
+                            interval_ms = self._effective_interval_locked()
+                            elapsed_ms = (time.perf_counter() - started) * 1000.0
+                            remaining_s = (interval_ms - elapsed_ms) / 1000.0
+                            if remaining_s <= 0:
+                                break
+                            self._wake_event.clear()
+                        self._wake_event.wait(remaining_s)
+
+                    if self._reload_event.is_set():
+                        break
+            finally:
+                api.close()

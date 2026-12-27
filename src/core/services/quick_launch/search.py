@@ -119,9 +119,11 @@ class QuickLaunchSearch(QObject):
         self._results = ResultModel(self)
         self._query = ""
         self._pending: str | None = None
+        self._in_search = False
         self._prediction = ""
         self._service = QuickLaunchService.instance()
         self._service.query_finished.connect(self._receive)
+        self._service.query_cancelled.connect(self._on_query_cancelled)
         self._service.request_refresh.connect(self.refresh)
         IconService.instance().icons_changed.connect(self._results.refresh_icons)
 
@@ -200,9 +202,16 @@ class QuickLaunchSearch(QObject):
         self._query = text
         self._prediction = ""
         if text.strip() or not self._home_page:
-            self._pending = self._service.async_query(text, self._max_results)
+            self._in_search = True
+            try:
+                self._pending = self._service.async_query(text, self._max_results)
+            finally:
+                self._in_search = False
         else:
+            prev_pending = self._pending
             self._pending = None
+            if prev_pending is not None:
+                self._service.cancel(prev_pending)
             self._results.set_results(self._home_results())
         self.stateChanged.emit()
 
@@ -223,6 +232,13 @@ class QuickLaunchSearch(QObject):
             for p in self._service.providers
             if p.prefix
         ]
+
+    @pyqtSlot(str)
+    def _on_query_cancelled(self, query_id: str) -> None:
+        if query_id != self._pending or self._in_search:
+            return
+        self._pending = None
+        self.stateChanged.emit()
 
     @pyqtSlot(str, list)
     def _receive(self, query_id: str, results: list[ProviderResult]) -> None:
@@ -323,8 +339,15 @@ class QuickLaunchSearch(QObject):
 
     @pyqtSlot()
     def deactivate(self) -> None:
+        prev_pending = self._pending
+        had_state = prev_pending is not None or bool(self._prediction)
         self._pending = None
+        self._prediction = ""
+        if prev_pending is not None:
+            self._service.cancel(prev_pending)
         self._results.set_results([])
+        if had_state:
+            self.stateChanged.emit()
         for provider in self._service.providers:
             try:
                 provider.on_deactivate()

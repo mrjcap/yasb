@@ -41,6 +41,7 @@ from core.utils.win32.structs import OVERLAPPED
 
 KOMOREBI_PIPE_BUFF_SIZE = 64 * 1024 * 8
 KOMOREBI_PIPE_NAME = "yasb"
+KOMOREBI_CONNECT_TIMEOUT_MS = 5_000
 
 
 class KomorebiEventListener(QThread):
@@ -119,7 +120,8 @@ class KomorebiEventListener(QThread):
             should_reconnect = True
             try:
                 self._create_pipe()
-                self._wait_until_komorebi_online()
+                if not self._wait_until_komorebi_online():
+                    continue
                 pipe = self.pipe
 
                 while self._app_running and pipe is not None:
@@ -166,11 +168,11 @@ class KomorebiEventListener(QThread):
             if self._wake:
                 SetEvent(self._wake)
 
-    def _wait(self, pipe: int, overlapped: OVERLAPPED) -> bool:
-        """Sleeps until the pipe operation completes, True, or stop() is called, False. A stopped operation is
-        cancelled and has finished before this returns, as its OVERLAPPED and buffer must outlive it."""
+    def _wait(self, pipe: int, overlapped: OVERLAPPED, timeout_ms: int = INFINITE) -> bool:
+        """Sleeps until the pipe operation completes, True, or stop()/timeout comes first, False. A cancelled
+        operation has finished before this returns, as its OVERLAPPED and buffer must outlive it."""
         handles = (HANDLE * 2)(self._io_event, self._wake)
-        result = WaitForMultipleObjects(2, handles, False, INFINITE)
+        result = WaitForMultipleObjects(2, handles, False, timeout_ms)
         if result == WAIT_OBJECT_0:
             return True
         error = GetLastError() if result == WAIT_FAILED else 0
@@ -180,8 +182,8 @@ class KomorebiEventListener(QThread):
             raise WinError(error)
         return False
 
-    def _connect_pipe(self, pipe: int) -> bool:
-        """Waits for komorebi to open the pipe; False when stop() came first."""
+    def _connect_pipe(self, pipe: int, timeout_ms: int | None = None) -> bool:
+        """Waits for komorebi to open the pipe; False when stop() or timeout came first."""
         overlapped = OVERLAPPED(hEvent=self._io_event)
         if ConnectNamedPipe(pipe, byref(overlapped)):
             return True
@@ -191,7 +193,8 @@ class KomorebiEventListener(QThread):
             return True
         if error != ERROR_IO_PENDING:
             raise WinError(error)
-        if not self._wait(pipe, overlapped):
+        wait_timeout = KOMOREBI_CONNECT_TIMEOUT_MS if timeout_ms is None else timeout_ms
+        if not self._wait(pipe, overlapped, wait_timeout):
             return False
         ok, _ = GetOverlappedResult(pipe, byref(overlapped), False)
         if not ok:
@@ -219,7 +222,7 @@ class KomorebiEventListener(QThread):
             if ok:
                 return b"".join(chunks)
 
-    def _wait_until_komorebi_online(self):
+    def _wait_until_komorebi_online(self) -> bool:
         warned = False
         paused = False
         while self._app_running:
@@ -227,22 +230,32 @@ class KomorebiEventListener(QThread):
             error_message = ""
             if is_process_running("komorebi.exe"):
                 state = self._komorebic.query_state()
-                if state is not None and state.get("is_paused"):
+                if not self._app_running:
+                    return False
+                if state is None:
+                    if paused:
+                        # Keep waiting while paused so a timed-out query_state() cannot subscribe blindly
+                        if self._stop_event.wait(5):
+                            return False
+                        continue
+                    error_message = "Failed to query komorebi state"
+                elif state.get("is_paused"):
                     # Komorebi ignores subscribe while paused, but komorebic still reports success
                     if not paused:
                         logging.info("Komorebi is paused, YASB connects once it resumes")
                         paused = True
                     self.state_changed.emit(state)
                     if self._stop_event.wait(5):
-                        return
+                        return False
                     continue
-                stderr, proc = self._komorebic.wait_until_subscribed_to_pipe(self.pipe_name)
-                if proc.returncode == 0:
-                    break
-                stderr_str = " ".join(stderr.decode("utf-8").replace("\n", " ").replace("\r", " ").split())
-                if "(os error 10061)" not in stderr_str:
-                    error_message = stderr_str
-            if paused:
+                else:
+                    stderr, proc = self._komorebic.wait_until_subscribed_to_pipe(self.pipe_name)
+                    if proc.returncode == 0:
+                        break
+                    stderr_str = " ".join(stderr.decode("utf-8").replace("\n", " ").replace("\r", " ").split())
+                    if "(os error 10061)" not in stderr_str:
+                        error_message = stderr_str
+            elif paused:
                 # Komorebi quit while it was paused
                 paused = False
                 self.state_changed.emit(None)
@@ -253,25 +266,26 @@ class KomorebiEventListener(QThread):
                     logging.info("Komorebi is not running, YASB connects once it starts")
                 warned = True
             if self._stop_event.wait(5):
-                return
+                return False
 
         if not self._app_running or self.pipe is None:
-            return
+            return False
 
         if not self._connect_pipe(self.pipe) or not self._app_running:
-            return
+            if self._app_running:
+                logging.warning("Timed out waiting for Komorebi to connect to named pipe: %s", self.pipe_name)
+            return False
 
         logging.info("Komorebi connected to named pipe: %s", self.pipe_name)
         state = self._komorebic.query_state()
-
-        while self._app_running and state is None:
+        if not self._app_running:
+            return False
+        if state is None:
             logging.error(
                 "Failed to retrieve komorebi state before starting event listener: None returned. "
-                "Retrying in 2 second... Is komorebi online and its binaries added to $PATH?"
+                "Reconnecting to subscribe to a fresh pipe..."
             )
-            if self._stop_event.wait(2):
-                return
-            state = self._komorebic.query_state()
+            return False
 
-        if self._app_running:
-            self.state_changed.emit(state)
+        self.state_changed.emit(state)
+        return True

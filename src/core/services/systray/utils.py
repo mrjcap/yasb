@@ -5,6 +5,7 @@ import ctypes as ct
 import logging
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable
 from ctypes import byref
@@ -41,6 +42,7 @@ from core.utils.win32.bindings.user32 import (
     user32,
 )
 from core.utils.win32.constants import (
+    ERROR_CLASS_ALREADY_EXISTS,
     LIST_MODULES_ALL,
     NIF_GUID,
     NIF_ICON,
@@ -104,6 +106,10 @@ class NativeWindowEx:
         width: int = 0,
         height: int = 0,
     ):
+        self.hwnd: int = 0
+        self._class_name: str = class_name
+        self._registered: bool = False
+        self._destroy_lock = threading.Lock()
         if not title:
             title = class_name
 
@@ -113,42 +119,64 @@ class NativeWindowEx:
         self.wc.lpszClassName = class_name
 
         if not user32.RegisterClassW(byref(self.wc)):
-            logger.error("Window registration failed")
-            return
+            err = GetLastError()
+            if err == ERROR_CLASS_ALREADY_EXISTS and user32.UnregisterClassW(class_name, self.wc.hInstance):
+                if not user32.RegisterClassW(byref(self.wc)):
+                    logger.error("Window registration failed (err=%s)", GetLastError())
+                    return
+            else:
+                logger.error("Window registration failed (err=%s)", err)
+                return
+        self._registered = True
 
-        self.hwnd: int = CreateWindowEx(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            class_name,
-            title,
-            WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-            0,
-            0,
-            width,
-            height,
-            None,
-            None,
-            self.wc.hInstance,
-            None,
+        self.hwnd = (
+            CreateWindowEx(
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                class_name,
+                title,
+                WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0,
+                0,
+                width,
+                height,
+                None,
+                None,
+                self.wc.hInstance,
+                None,
+            )
+            or 0
         )
 
         if not self.hwnd:
             logger.critical("Window creation failed")
+            self.unregister_class()
             return
 
     def start_message_loop(self):
         """
         Start the message loop
-        Call this last after everything is set set up
+        Call this last after everything is set up
         """
+        if not self.hwnd:
+            return
         msg = MSG()
         while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(byref(msg))
             user32.DispatchMessageW(byref(msg))
 
+    def unregister_class(self) -> None:
+        with self._destroy_lock:
+            if not self._registered:
+                return
+            self._registered = False
+        user32.UnregisterClassW(self._class_name, self.wc.hInstance)
+
     def destroy(self):
-        if self.hwnd != 0:
-            PostMessage(self.hwnd, WM_CLOSE, 0, 0)
+        with self._destroy_lock:
+            hwnd = self.hwnd
             self.hwnd = 0
+        if hwnd != 0:
+            PostMessage(hwnd, WM_CLOSE, 0, 0)
 
 
 def pack_i32(low: int, high: int) -> int:

@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
-from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal, pyqtSlot
 from winrt.runtime import ApartmentType, init_apartment
 from winrt.windows.media import MediaPlaybackAutoRepeatMode
 from winrt.windows.media.control import GlobalSystemMediaTransportControlsSession as MediaSession
@@ -220,9 +220,12 @@ class MediaService(QObject):
         self._smtc_lock = threading.RLock()
         self._manager: SessionManager | None = None
         self._sessions: dict[str, MediaSession] = {}
+        self._session_gens: dict[str, int] = {}
+        self._session_seq = 0
         self._unsubscribe: dict[str, list[Callable[[], None]]] = {}
         self._players: dict[str, MediaInfo] = {}
         self._property_reads: dict[str, int] = {}
+        self._property_read_seq = 0
         self._current = ""
         self._art_revision = 0
         self._thread = threading.Thread(target=self._run, name="MediaService", daemon=True)
@@ -231,6 +234,7 @@ class MediaService(QObject):
         if app is not None:
             app.aboutToQuit.connect(self.stop)
 
+    @pyqtSlot()
     def stop(self) -> None:
         with contextlib.suppress(RuntimeError):
             self._loop.call_soon_threadsafe(self._stop.set)
@@ -271,6 +275,8 @@ class MediaService(QObject):
 
     async def _watch(self) -> None:
         manager = await SessionManager.request_async()
+        if self._stop.is_set():
+            return
         self._manager = manager
         sessions_changed = manager.add_sessions_changed(self._bridge(self._refresh, follow_system=False))
         current_changed = manager.add_current_session_changed(self._bridge(self._refresh, follow_system=True))
@@ -296,6 +302,8 @@ class MediaService(QObject):
             self._loop.call_soon_threadsafe(self._start_task, handler, *args)
 
     def _start_task(self, handler: Callable[..., Coroutine[Any, Any, Any]], *args: Any) -> None:
+        if self._stop.is_set():
+            return
         task = self._loop.create_task(handler(*args))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -331,11 +339,24 @@ class MediaService(QObject):
             await self._sync_properties(app_id)
 
     def _track(self, app_id: str, session: MediaSession) -> None:
+        self._session_seq += 1
+        generation = self._session_seq
+
+        def on_properties(s: Any, args: Any) -> None:
+            self._on_properties_event(s, args, generation)
+
+        def on_timeline(s: Any, args: Any) -> None:
+            self._on_timeline_event(s, args, generation)
+
+        def on_playback(s: Any, args: Any) -> None:
+            self._on_playback_event(s, args, generation)
+
         with self._smtc_lock:
-            properties = session.add_media_properties_changed(self._on_properties_event)
-            timeline = session.add_timeline_properties_changed(self._on_timeline_event)
-            playback = session.add_playback_info_changed(self._on_playback_event)
+            properties = session.add_media_properties_changed(on_properties)
+            timeline = session.add_timeline_properties_changed(on_timeline)
+            playback = session.add_playback_info_changed(on_playback)
         self._sessions[app_id] = session
+        self._session_gens[app_id] = generation
         self._unsubscribe[app_id] = [
             partial(session.remove_media_properties_changed, properties),
             partial(session.remove_timeline_properties_changed, timeline),
@@ -350,6 +371,7 @@ class MediaService(QObject):
             with contextlib.suppress(Exception):
                 unsubscribe()
         self._sessions.pop(app_id, None)
+        self._session_gens.pop(app_id, None)
         self._players.pop(app_id, None)
         self._property_reads.pop(app_id, None)
 
@@ -411,27 +433,33 @@ class MediaService(QObject):
             repeat=playback.repeat,
         )
 
-    def _applied(self, apply: Callable[[str, Any], None], app_id: str, snapshot: Any) -> None:
+    def _applied(
+        self, apply: Callable[[str, Any], None], app_id: str, snapshot: Any, generation: int | None = None
+    ) -> None:
+        if generation is not None and self._session_gens.get(app_id) != generation:
+            return
+        if app_id not in self._players:
+            return
         apply(app_id, snapshot)
         self._publish()
 
-    def _on_properties_event(self, session: Any, _args: Any) -> None:
+    def _on_properties_event(self, session: Any, _args: Any, generation: int | None = None) -> None:
         try:
-            self._spawn(self._sync_properties, session.source_app_user_model_id)
+            self._spawn(self._sync_properties, session.source_app_user_model_id, generation)
         except Exception:
             pass
 
-    def _on_timeline_event(self, session: Any, _args: Any) -> None:
+    def _on_timeline_event(self, session: Any, _args: Any, generation: int | None = None) -> None:
         try:
             app_id = session.source_app_user_model_id
             with self._smtc_lock:
                 timeline = _read_timeline(session)
             if timeline is not None:
-                self._loop.call_soon_threadsafe(self._applied, self._apply_timeline, app_id, timeline)
+                self._loop.call_soon_threadsafe(self._applied, self._apply_timeline, app_id, timeline, generation)
         except Exception:
             pass
 
-    def _on_playback_event(self, session: Any, _args: Any) -> None:
+    def _on_playback_event(self, session: Any, _args: Any, generation: int | None = None) -> None:
         # Crash path from dumps: IReference[double] (playback_rate) double-freed when
         # PlaybackInfo was read later on another thread, so it is read here, once.
         try:
@@ -439,16 +467,27 @@ class MediaService(QObject):
             with self._smtc_lock:
                 playback = _read_playback(session)
             if playback is not None:
-                self._loop.call_soon_threadsafe(self._applied, self._apply_playback, app_id, playback)
+                self._loop.call_soon_threadsafe(self._applied, self._apply_playback, app_id, playback, generation)
         except Exception:
             pass
 
-    async def _sync_properties(self, app_id: str) -> None:
+    def _is_current_property_read(self, app_id: str, session: MediaSession, session_gen: int | None, read: int) -> bool:
+        return (
+            self._sessions.get(app_id) is session
+            and self._session_gens.get(app_id) == session_gen
+            and self._property_reads.get(app_id) == read
+        )
+
+    async def _sync_properties(self, app_id: str, generation: int | None = None) -> None:
+        if generation is not None and self._session_gens.get(app_id) != generation:
+            return
         session = self._sessions.get(app_id)
         if session is None:
             return
+        session_gen = self._session_gens.get(app_id)
         # A track change sends several events; only the newest read may land
-        read = self._property_reads.get(app_id, 0) + 1
+        self._property_read_seq += 1
+        read = self._property_read_seq
         self._property_reads[app_id] = read
         try:
             with self._smtc_lock:
@@ -462,6 +501,9 @@ class MediaService(QObject):
                 album = properties.album_title or ""
                 thumbnail = properties.thumbnail
             del properties
+            if not self._is_current_property_read(app_id, session, session_gen, read):
+                del thumbnail
+                return
             art = await _read_art(thumbnail) if thumbnail else None
             del thumbnail
         except Exception as e:
@@ -469,7 +511,7 @@ class MediaService(QObject):
                 logger.error("Could not read what %s plays: %s", app_id, e)
             return
         player = self._players.get(app_id)
-        if player is None or self._property_reads.get(app_id) != read:
+        if player is None or not self._is_current_property_read(app_id, session, session_gen, read):
             return
         if art is None:
             revision = 0
@@ -506,11 +548,19 @@ class MediaService(QObject):
             await self._command(app_id, "repeat", lambda s: s.try_change_auto_repeat_mode_async(mode))
 
     async def _seek(self, app_id: str, seconds: float) -> None:
+        session = self._sessions.get(app_id)
+        if session is None:
+            return
+        session_gen = self._session_gens.get(app_id)
         ticks = int(seconds * 10_000_000)  # 100-nanosecond units
         if not await self._command(app_id, "seek", lambda s: s.try_change_playback_position_async(ticks)):
             return
         player = self._players.get(app_id)
-        if player is not None:
+        if (
+            player is not None
+            and self._sessions.get(app_id) is session
+            and self._session_gens.get(app_id) == session_gen
+        ):
             self._players[app_id] = replace(player, position=seconds, position_time=time.time())
             self._publish()
 

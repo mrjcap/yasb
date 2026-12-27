@@ -1,7 +1,11 @@
+import contextlib
 import json
 import logging
+import os
 import subprocess
+import tempfile
 import time
+from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar, cast
 
@@ -38,16 +42,40 @@ def _read_json(name: str) -> dict[str, Any]:
 
 
 def _write_json(name: str, data: dict[str, Any]) -> None:
+    path = app_data_path(name)
+    tmp_path: Path | None = None
     try:
-        app_data_path(name).write_text(json.dumps(data), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, raw_tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+            handle.flush()
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, path)
+                tmp_path = None
+                break
+            except PermissionError:
+                if path.is_dir() or attempt == 4:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
     except OSError:
         logging.warning("Could not save %s", name, exc_info=True)
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
 
 
 class SourceFeed(Feed[tuple[str, int]]):
     """One source's updates, checked every interval and shared by every widget with the same key."""
 
     _feeds: ClassVar[dict[Any, Any]] = {}
+    # Per-source coordination independent of interval so different-interval feeds never run check/install concurrently
+    _installing_sources: ClassVar[set[str]] = set()
+    _active_check_gen: ClassVar[dict[str, int]] = {}
+    _check_waiters: ClassVar[dict[str, list[tuple[SourceFeed, int]]]] = {}
+    _check_gen_counter: ClassVar[int] = 0
 
     def __init__(self, key: tuple[str, int]) -> None:
         super().__init__(key)
@@ -58,27 +86,75 @@ class SourceFeed(Feed[tuple[str, int]]):
         # When the source was last checked, in ms since the epoch
         self.checked_at = 0
         self.installing = False
+        self._evicted = False
+        self._pending_fetch = False
         if self.installed:
             self._timer.start(FIRST_CHECK_MS[self.source])
 
+    def _user_destroyed(self) -> None:
+        super()._user_destroyed()
+        if self._users <= 0:
+            self._evicted = True
+            self._pending_fetch = False
+            cls = type(self)
+            waiters = cls._check_waiters.get(self.source)
+            if waiters is not None:
+                remaining = [(feed, req) for feed, req in waiters if feed is not self and not feed._evicted]
+                if remaining:
+                    cls._check_waiters[self.source] = remaining
+                else:
+                    cls._check_waiters.pop(self.source, None)
+
+    @classmethod
+    def _finish_source_check(cls, source: str, gen: int, result: object, error: str) -> None:
+        if cls._active_check_gen.get(source) != gen:
+            return
+        cls._active_check_gen.pop(source, None)
+        waiters = cls._check_waiters.pop(source, [])
+        for feed, request in waiters:
+            if not sip.isdeleted(feed):
+                feed._receive(request, result, error)
+
     @pyqtSlot()
     def fetch(self) -> None:
-        if self.loading or self.installing or not self.installed:
+        if self.loading or self.installing or self._evicted or not self.installed:
             return
+        cls = type(self)
+        if self.source in cls._installing_sources:
+            self._pending_fetch = True
+            return
+        self._pending_fetch = False
         self._timer.stop()
         self._request += 1
         request = self._request
         self.loading = True
         self.changed.emit()
-        run_in_worker(
-            SOURCES[self.source].check,
-            lambda result, error: self._receive(request, result, error),
-            f"Could not check {SOURCES[self.source].NAME}.",
-        )
+        if self._evicted or request != self._request or sip.isdeleted(self):
+            return
+        if self.source in cls._active_check_gen:
+            cls._check_waiters.setdefault(self.source, []).append((self, request))
+            return
+        cls._check_gen_counter += 1
+        gen = cls._check_gen_counter
+        source = self.source
+        cls._active_check_gen[source] = gen
+        cls._check_waiters[source] = [(self, request)]
+        try:
+            run_in_worker(
+                SOURCES[source].check,
+                lambda result, error: cls._finish_source_check(source, gen, result, error),
+                f"Could not check {SOURCES[source].NAME}.",
+            )
+        except BaseException:
+            if cls._active_check_gen.get(source) == gen:
+                cls._active_check_gen.pop(source, None)
+                cls._check_waiters.pop(source, None)
+            self.loading = False
+            raise
 
     def _receive(self, request: int, result: object, error: str) -> None:
         # Answers to an earlier request are dropped, as are those reaching a feed that has gone with its last widget
-        if request != self._request or sip.isdeleted(self):
+        if request != self._request or self._evicted or sip.isdeleted(self):
             return
         if isinstance(result, dict):
             self._take(cast(dict[str, Any], result))
@@ -100,26 +176,76 @@ class SourceFeed(Feed[tuple[str, int]]):
 
     def install(self, ids: list[str]) -> None:
         """Opens a terminal that updates these packages, and checks again once it closes."""
-        if self.installing or not ids or not hasattr(SOURCES[self.source], "install"):
+        cls = type(self)
+        source = self.source
+        if (
+            self.installing
+            or self._evicted
+            or not self.installed
+            or not ids
+            or not hasattr(SOURCES[source], "install")
+            or source in cls._installing_sources
+        ):
             return
+
+        # Invalidate any in-flight pre-install check across all feeds for this source so stale
+        # results cannot overwrite post-install state or block the post-install re-check.
+        cls._active_check_gen.pop(source, None)
+        cls._check_waiters.pop(source, None)
+        self._timer.stop()
+        self._request += 1
+        install_request = self._request
+        self.loading = False
+
+        siblings: list[SourceFeed] = []
+        for other in list(cls._feeds.values()):
+            if other is not self and other.source == source and not other._evicted and not sip.isdeleted(other):
+                other._timer.stop()
+                other._request += 1
+                if other.loading:
+                    other.loading = False
+                    other._pending_fetch = True
+                    other.changed.emit()
+                siblings.append(other)
+
+        cls._installing_sources.add(source)
         try:
-            process: subprocess.Popen[bytes] = SOURCES[self.source].install(ids)
-        except OSError:
-            logging.exception("Could not open a terminal for %s", SOURCES[self.source].NAME)
+            process: subprocess.Popen[bytes] = SOURCES[source].install(ids)
+        except OSError, ValueError:
+            cls._installing_sources.discard(source)
+            logging.exception("Could not open a terminal for %s", SOURCES[source].NAME)
             self.error = "Could not open a terminal to update in."
+            self._timer.start(self.interval)
             self.changed.emit()
+            for other in siblings:
+                if not other._evicted and not sip.isdeleted(other):
+                    if other._pending_fetch:
+                        other.fetch()
+                    else:
+                        other._timer.start(other.interval)
             return
 
         def closed(_result: object, _error: str) -> None:
-            if sip.isdeleted(self):
-                return
-            self.installing = False
-            self.changed.emit()
-            self.fetch()
+            cls._installing_sources.discard(source)
+            if not sip.isdeleted(self):
+                self.installing = False
+                if not self._evicted and install_request == self._request:
+                    self.changed.emit()
+                    self.fetch()
+            # Refresh any other live feeds for this source (coalescing into one check)
+            for other in list(cls._feeds.values()):
+                if other is not self and other.source == source and not other._evicted and not sip.isdeleted(other):
+                    other._pending_fetch = False
+                    other.fetch()
 
         self.installing = True
         self.changed.emit()
-        run_in_worker(process.wait, closed, "Could not wait for the update terminal.")
+        try:
+            run_in_worker(process.wait, closed, "Could not wait for the update terminal.")
+        except BaseException:
+            cls._installing_sources.discard(source)
+            self.installing = False
+            raise
 
 
 class SkippedVersions(QObject):
@@ -348,9 +474,16 @@ class AvailableUpdates(QObject):
             self._model = model
             self.updatesChanged.emit()
 
+    def _flush_join(self) -> None:
+        if self._join_timer:
+            self.killTimer(self._join_timer)
+            self._join_timer = 0
+            self._join()
+
     # Checks a source again now, or every source for ""
     @pyqtSlot(str)
     def check(self, source: str) -> None:
+        self._flush_join()
         for name, feed in self._feeds.items():
             if source in ("", name):
                 feed.fetch()
@@ -361,12 +494,15 @@ class AvailableUpdates(QObject):
     def install(self, source: str, ids: list[str]) -> None:
         if source == "windows":
             windows.open_settings()
-        elif (feed := self._feeds.get(source)) is not None:
+            return
+        self._flush_join()
+        if (feed := self._feeds.get(source)) is not None:
             feed.install(list(ids))
 
     # Hides this version of a package until a newer one comes
     @pyqtSlot(str, str)
     def skip(self, source: str, package: str) -> None:
+        self._flush_join()
         feed = self._feeds.get(source)
         update = next((update for update in feed.updates if update["id"] == package), None) if feed else None
         if update is not None:

@@ -22,10 +22,14 @@ Item {
     Component.onCompleted: {
         if (arriving)
             arrive()
-        Qt.callLater(() => cell.born = false)
+        Qt.callLater(cell.finishBirth)
     }
     onArrivingChanged: if (arriving && born)
         arrive()
+
+    function finishBirth() {
+        born = false
+    }
 
     // Shares out the pixels left over, as cells are whole pixels wide
     function edge(column: int): int {

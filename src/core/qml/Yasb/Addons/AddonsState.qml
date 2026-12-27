@@ -21,9 +21,9 @@ QtObject {
     property var here: null
     readonly property bool canGoBack: past.length > 0
 
-    onSectionChanged: Qt.callLater(record)
-    onShownChanged: Qt.callLater(record)
-    onSearchingChanged: Qt.callLater(record)
+    onSectionChanged: Qt.callLater(state.record)
+    onShownChanged: Qt.callLater(state.record)
+    onSearchingChanged: Qt.callLater(state.record)
     Component.onCompleted: here = { section: section, shown: shown }
 
     // Windows' curve for something that moves from one place to another
@@ -54,6 +54,10 @@ QtObject {
     function record() {
         if (section === "all" && shown === null && !searching) {
             past = []
+            here = { section: section, shown: shown }
+            return
+        }
+        if (!here) {
             here = { section: section, shown: shown }
             return
         }

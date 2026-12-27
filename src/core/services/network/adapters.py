@@ -21,6 +21,9 @@ from core.utils.win32.constants import (
 )
 from core.utils.win32.structs import IP_ADAPTER_ADDRESSES, MIB_IF_ROW2, SOCKADDR_IN
 
+_IPV6_INDEX_END_OFFSET = IP_ADAPTER_ADDRESSES.Ipv6IfIndex.offset + ctypes.sizeof(wintypes.DWORD)
+_LUID_END_OFFSET = IP_ADAPTER_ADDRESSES.Luid.offset + ctypes.sizeof(ctypes.c_uint64)
+
 
 @dataclass(frozen=True)
 class Adapter:
@@ -31,6 +34,7 @@ class Adapter:
     connected: bool = False
     ip_address: str = ""
     index: int = 0
+    luid: int = 0
 
 
 def adapter_key(name: str) -> str | None:
@@ -52,15 +56,35 @@ def read_adapter(key: str) -> Adapter | None:
                 address = socket.inet_ntoa(bytes(ipv4.sin_addr))
                 break
             unicast = unicast.contents.Next
+        index = (
+            adapter.IfIndex
+            or (adapter.Ipv6IfIndex if adapter.Length >= _IPV6_INDEX_END_OFFSET else 0)
+            or row.InterfaceIndex
+        )
         return Adapter(
-            key, adapter.FriendlyName, row.OutOctets, row.InOctets, row.OperStatus == 1, address, adapter.IfIndex
+            key,
+            adapter.FriendlyName,
+            row.OutOctets,
+            row.InOctets,
+            row.OperStatus == 1,
+            address,
+            index,
+            row.InterfaceLuid,
         )
     return None
 
 
 def read_counters(adapter: Adapter) -> Adapter | None:
-    row = MIB_IF_ROW2(InterfaceIndex=adapter.index)
+    row = MIB_IF_ROW2()
+    if adapter.luid:
+        row.InterfaceLuid = adapter.luid
+    elif adapter.index:
+        row.InterfaceIndex = adapter.index
+    else:
+        return None
     if iphlpapi.GetIfEntry2(byref(row)) != ERROR_SUCCESS:
+        return None
+    if str(UUID(bytes_le=bytes(row.InterfaceGuid))).casefold() != adapter.key.casefold():
         return None
     return replace(adapter, uploaded=row.OutOctets, downloaded=row.InOctets, connected=row.OperStatus == 1)
 
@@ -92,7 +116,14 @@ def _adapters() -> Iterator[tuple[str, IP_ADAPTER_ADDRESSES, MIB_IF_ROW2]]:
         if not adapter.FriendlyName or adapter.IfType == IF_TYPE_SOFTWARE_LOOPBACK:
             continue
         row = MIB_IF_ROW2()
-        row.InterfaceIndex = adapter.IfIndex
+        luid = adapter.Luid if adapter.Length >= _LUID_END_OFFSET else 0
+        if luid:
+            row.InterfaceLuid = luid
+        else:
+            index = adapter.IfIndex or (adapter.Ipv6IfIndex if adapter.Length >= _IPV6_INDEX_END_OFFSET else 0)
+            if not index:
+                continue
+            row.InterfaceIndex = index
         # An adapter can disappear between the address and counter queries.
         if iphlpapi.GetIfEntry2(byref(row)) != ERROR_SUCCESS:
             continue

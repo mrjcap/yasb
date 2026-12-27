@@ -76,11 +76,14 @@ Item {
 
     function openContextMenu(position: point) {
         openedMenu?.close()
+        const screen = base.Screen
+        if (!screen)
+            return
         if (contextMenu)
             openedMenu = contextMenu.createObject(null, {
                 bar: base,
                 position: mapToGlobal(position),
-                area: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+                area: Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
             })
     }
 
@@ -93,6 +96,8 @@ Item {
         pressedOnWidget = false
     }
 
+    Component.onDestruction: openedMenu?.close()
+
     // The bar window reports each press before its items get it
     Connections {
         target: base.Window.window
@@ -100,6 +105,11 @@ Item {
 
         function onPressed(position: point) {
             base.pressedOnWidget = base.widgetAt(position)
+        }
+
+        function onVisibleChanged() {
+            if (!base.Window.window?.visible)
+                base.openedMenu?.close()
         }
     }
 

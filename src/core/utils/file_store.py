@@ -1,6 +1,8 @@
 import logging
 import os
 import re
+import tempfile
+import time
 from pathlib import Path, PureWindowsPath
 
 from PyQt6.QtCore import QObject, QUrl, pyqtSlot
@@ -15,6 +17,12 @@ CONFIG_FOLDER = Path(DEFAULT_CONFIG_DIRECTORY)
 ADDON_FOLDERS = tuple(CONFIG_FOLDER / name for name in ("widgets", "themes", "layouts"))
 # login.name, as yasb-addons gives them
 ADDON_ID = re.compile(r"[a-z0-9-]+\.[a-z][a-z0-9]*")
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+_RESERVED_NAMES: frozenset[str] = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{n}" for n in range(1, 10)}
+    | {f"LPT{n}" for n in range(1, 10)}
+)
 
 
 def _config_id() -> str | None:
@@ -77,7 +85,14 @@ class FileStore(QObject):
             logging.warning("A DataFolder works only in a widget, theme or layout folder, not in %s", url.toString())
             return ""
         file = PureWindowsPath(name)
-        if not name.strip() or file.anchor or ".." in file.parts:
+        if not name.strip() or _CONTROL_CHARS.search(name) or file.anchor or ":" in name or ".." in file.parts:
+            logging.warning("%r is not a file name in the data folder %s", name, data)
+            return ""
+        raw_parts = [part for part in name.replace("\\", "/").split("/") if part]
+        if not raw_parts or any(
+            part in (".", "..") or part != part.rstrip(". ") or part.split(".")[0].upper() in _RESERVED_NAMES
+            for part in raw_parts
+        ):
             logging.warning("%r is not a file name in the data folder %s", name, data)
             return ""
         return str(app_data_path() / "data" / data / file)
@@ -103,16 +118,34 @@ class FileStore(QObject):
     def write(self, path: str, text: str) -> bool:
         """Writes text atomically, creating folders. False on failure."""
         file = self._path(path)
-        if file is None:
-            logging.warning("Could not write a file: no path given")
+        if file is None or not file.name:
+            logging.warning("Could not write a file: invalid path %r", path)
             return False
-        temp = file.with_name(f"{file.name}.tmp")
+        temp: Path | None = None
         try:
             file.parent.mkdir(parents=True, exist_ok=True)
-            temp.write_text(text, encoding="utf-8", newline="")
-            temp.replace(file)
-            return True
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="",
+                dir=file.parent,
+                prefix=f".{file.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp = Path(handle.name)
+                handle.write(text)
+            for attempt in range(5):
+                try:
+                    temp.replace(file)
+                    return True
+                except PermissionError:
+                    if file.is_dir() or attempt == 4:
+                        raise
+                    time.sleep(0.01 * (attempt + 1))
+            return False
         except OSError as e:
             logging.warning("Could not write %s: %s", file, e)
-            temp.unlink(missing_ok=True)
+            if temp is not None:
+                temp.unlink(missing_ok=True)
             return False

@@ -2,49 +2,152 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Callable
 
-from PyQt6.QtCore import QCoreApplication, QMetaObject, QProcess, Qt
+from PyQt6.QtCore import QCoreApplication, QMetaObject, QObject, QProcess, Qt, pyqtSlot
 
+from core.app.single_instance import (
+    BAR_MUTEX_NAME,
+    reload_exiting_event_name,
+    reload_timeout_event_name,
+)
 from core.cli.server import CliPipeHandler
 from core.events.service import EventService
+from core.utils.win32.bindings.kernel32 import CreateEvent, ResetEvent, SetEvent, WaitForSingleObject
+from core.utils.win32.constants import WAIT_OBJECT_0
 
 _reload_lock = threading.Lock()
 _cli_pipe_handler: CliPipeHandler | None = None
+_reload_timeout_event: int | None = None
+_reload_exiting_event: int | None = None
+_reload_dispatcher: _ReloadDispatcher | None = None
+_reload_on_abort: Callable[[], None] | None = None
+_shutting_down = False
 
 
-def reload_application(msg: str = "Reloading Application..."):
+def mark_shutting_down() -> None:
+    global _shutting_down
+    _shutting_down = True
+
+
+class _ReloadDispatcher(QObject):
+    @pyqtSlot()
+    def finishReload(self) -> None:
+        _finish_reload_exit()
+
+
+def _get_reload_dispatcher(app: QCoreApplication) -> _ReloadDispatcher:
+    global _reload_dispatcher
+    if _reload_dispatcher is None or _reload_dispatcher.thread() is not app.thread():
+        dispatcher = _ReloadDispatcher()
+        dispatcher.moveToThread(app.thread())
+        _reload_dispatcher = dispatcher
+    return _reload_dispatcher
+
+
+def _reset_reload_events() -> None:
+    global _reload_timeout_event, _reload_exiting_event
+    if not _reload_timeout_event:
+        _reload_timeout_event = CreateEvent(None, True, False, reload_timeout_event_name(BAR_MUTEX_NAME))
+    if _reload_timeout_event:
+        ResetEvent(_reload_timeout_event)
+    if not _reload_exiting_event:
+        _reload_exiting_event = CreateEvent(None, True, False, reload_exiting_event_name(BAR_MUTEX_NAME))
+    if _reload_exiting_event:
+        ResetEvent(_reload_exiting_event)
+
+
+def _build_reload_args() -> list[str]:
+    if getattr(sys, "frozen", False) or (sys.argv and sys.argv[0].lower().endswith(".exe")):
+        args = list(sys.argv[1:])
+    else:
+        args = list(sys.argv)
+    if "--restart-wait" not in args:
+        args.append("--restart-wait")
+    return args
+
+
+def _finish_reload_exit() -> None:
+    global _reload_on_abort
+    on_abort = _reload_on_abort
+    _reload_on_abort = None
+    if _reload_exiting_event:
+        SetEvent(_reload_exiting_event)
+    if _reload_timeout_event and WaitForSingleObject(_reload_timeout_event, 0) == WAIT_OBJECT_0:
+        if _reload_exiting_event:
+            ResetEvent(_reload_exiting_event)
+        logging.warning("Replacement YASB instance timed out waiting for exit; keeping current instance running.")
+        if _reload_lock.locked():
+            _reload_lock.release()
+        if on_abort is not None:
+            try:
+                on_abort()
+            except Exception:
+                logging.exception("Error in reload abort callback")
+        return
+
+    stop_cli_server()
+
+    if not _shutting_down:
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.exit()
+
+
+def reload_application(
+    msg: str = "Reloading Application...",
+    on_abort: Callable[[], None] | None = None,
+) -> bool:
+    """Spawn a replacement YASB process and queue exit.
+
+    Returns True when a replacement process was spawned and finishReload was queued (in which case
+    *on_abort* is invoked if _finish_reload_exit later aborts on timeout); returns False if reload
+    did not start (shutdown in progress, lock already held, no QCoreApplication, spawn failure, or error).
+    """
+    if _shutting_down:
+        logging.warning("Application is shutting down, ignoring reload request.")
+        return False
     if not _reload_lock.acquire(blocking=False):
         logging.warning("Reload already in progress, ignoring additional reload request.")
-        return
+        return False
+    global _reload_on_abort
     try:
-        logging.info(msg)
-        if _cli_pipe_handler is not None:
-            _cli_pipe_handler.stop_cli_pipe_server()
-
         app = QCoreApplication.instance()
-        if app is not None:
-            QMetaObject.invokeMethod(app, "exit", Qt.ConnectionType.QueuedConnection)
+        if app is None:
+            logging.warning("Cannot reload application before QCoreApplication is initialized.")
+            _reload_lock.release()
+            return False
+        logging.info(msg)
+        _reset_reload_events()
+        args = _build_reload_args()
+        if not QProcess.startDetached(sys.executable, args):
+            logging.error("Failed to spawn replacement YASB process; keeping current instance running.")
+            _reload_lock.release()
+            return False
 
-        args = list(sys.argv)
-        if "--restart-wait" not in args:
-            args.append("--restart-wait")
-
-        QProcess.startDetached(sys.executable, args)
+        _reload_on_abort = on_abort
+        dispatcher = _get_reload_dispatcher(app)
+        QMetaObject.invokeMethod(dispatcher, "finishReload", Qt.ConnectionType.QueuedConnection)
+        return True
     except Exception as e:
         logging.error("Error during reload: %s", e)
-        os._exit(0)
+        _reload_on_abort = None
+        if _reload_lock.locked():
+            _reload_lock.release()
+        return False
 
 
-def exit_application(msg: str = "Exiting Application..."):
+def exit_application(msg: str = "Exiting Application...") -> None:
+    if _shutting_down:
+        return
     logging.info(msg)
     try:
-        if _cli_pipe_handler is not None:
-            _cli_pipe_handler.stop_cli_pipe_server()
+        stop_cli_server()
 
         app = QCoreApplication.instance()
         if app is not None:
             QMetaObject.invokeMethod(app, "exit", Qt.ConnectionType.QueuedConnection)
-    except:
+    except Exception:
         os._exit(0)
 
 
@@ -77,8 +180,16 @@ def process_cli_command(command: str):
         EventService().emit_event("handle_bar_cli", action, screen_name)
 
 
-def start_cli_server():
+def start_cli_server() -> None:
     handler = CliPipeHandler(process_cli_command)
     handler.start_cli_pipe_server()
     global _cli_pipe_handler
     _cli_pipe_handler = handler
+
+
+def stop_cli_server() -> None:
+    global _cli_pipe_handler
+    handler = _cli_pipe_handler
+    _cli_pipe_handler = None
+    if handler is not None:
+        handler.stop_cli_pipe_server()

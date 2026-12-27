@@ -3,7 +3,7 @@ from typing import Any
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtProperty, pyqtSignal
 
-from core.services.audio_visualizer.loopback import AudioVisualizerCaptureService
+from core.services.audio_visualizer.loopback import AudioVisualizerCaptureService, normalize_channel
 from core.services.audio_visualizer.spectrum import FFT_SIZE, SpectrumAnalyzer, layout_mono, layout_stereo
 from core.utils.qml import qml_property
 
@@ -22,7 +22,8 @@ class _Reader:
         self.attached = False
 
     def attach(self, visible: bool) -> None:
-        self.service.attach(self.framerate, self.channels)
+        if self.service.attach(self.framerate, self.channels) is False:
+            return
         self.attached = True
         self.visible = True
         self.set_visible(visible)
@@ -177,13 +178,14 @@ class AudioLevels(QObject):
         self._idle.setInterval(max(100, options["idleAfter"]))
         self._reset()
 
-        channels = frozenset({"left", "right"}) if stereo else frozenset({options["monoChannel"]})
+        channels = frozenset({"left", "right"}) if stereo else frozenset({self._mono_channel()})
         reader = self._reader = self._claim[0] = _Reader(service, self._framerate(), channels)
         service.frame_ready.connect(self._on_frame)
         service.audio_started.connect(self._on_audio_started)
         service.audio_stopped.connect(self._on_audio_stopped)
         service.format_changed.connect(self._on_format_changed)
         reader.attach(self._running)
+        self._on_format_changed(service.sample_rate)
         if service.is_active:
             self._on_audio_started()
         else:
@@ -205,6 +207,9 @@ class AudioLevels(QObject):
 
     def _framerate(self) -> int:
         return max(1, min(240, self._options["framerate"]))
+
+    def _mono_channel(self) -> str:
+        return normalize_channel(self._options["monoChannel"])
 
     def _frame_delta(self) -> float:
         """Seconds since the last frame, which keeps the smoothing the same at any framerate."""
@@ -241,7 +246,7 @@ class AudioLevels(QObject):
         dt = self._frame_delta()
         service = self._reader.service
         if self._right is None:
-            self._publish(self._left.map_bands(service.magnitudes(self._options["monoChannel"]), dt), None)
+            self._publish(self._left.map_bands(service.magnitudes(self._mono_channel()), dt), None)
         else:
             left = self._left.map_bands(service.magnitudes("left"), dt)
             self._publish(left, self._right.map_bands(service.magnitudes("right"), dt))

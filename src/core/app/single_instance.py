@@ -3,17 +3,54 @@ import logging
 import sys
 import time
 
-from core.utils.win32.bindings.kernel32 import CloseHandle, CreateMutex, GetLastError, OpenMutex
-from core.utils.win32.constants import ERROR_ALREADY_EXISTS, SYNCHRONIZE
+from core.utils.win32.bindings.kernel32 import (
+    CloseHandle,
+    CreateEvent,
+    CreateMutex,
+    GetLastError,
+    OpenMutex,
+    SetEvent,
+    WaitForSingleObject,
+)
+from core.utils.win32.constants import ERROR_ALREADY_EXISTS, SYNCHRONIZE, WAIT_OBJECT_0
 
 BAR_MUTEX_NAME = "yasb_reborn"
+
+
+def reload_timeout_event_name(name: str = BAR_MUTEX_NAME) -> str:
+    return f"{name}_reload_timeout"
+
+
+def reload_exiting_event_name(name: str = BAR_MUTEX_NAME) -> str:
+    return f"{name}_reload_exiting"
+
+
+def signal_named_event(event_name: str) -> None:
+    handle = CreateEvent(None, True, False, event_name)
+    if handle:
+        try:
+            SetEvent(handle)
+        finally:
+            CloseHandle(handle)
+
+
+def is_named_event_set(event_name: str) -> bool:
+    handle = CreateEvent(None, True, False, event_name)
+    if not handle:
+        return False
+    try:
+        return WaitForSingleObject(handle, 0) == WAIT_OBJECT_0
+    finally:
+        CloseHandle(handle)
 
 
 @contextlib.contextmanager
 def single_instance_lock(name: str = BAR_MUTEX_NAME):
     """Hold a named mutex so only one YASB instance runs at a time."""
 
-    deadline = time.monotonic() + (10.0 if "--restart-wait" in sys.argv else 0.0)
+    restart_wait = "--restart-wait" in sys.argv
+    deadline = time.monotonic() + (10.0 if restart_wait else 0.0)
+    extended_for_exit = False
     waiting = False
 
     while True:
@@ -26,6 +63,20 @@ def single_instance_lock(name: str = BAR_MUTEX_NAME):
 
         CloseHandle(mutex)
         if time.monotonic() >= deadline:
+            if restart_wait and not extended_for_exit:
+                if is_named_event_set(reload_exiting_event_name(name)):
+                    extended_for_exit = True
+                    deadline = time.monotonic() + 10.0
+                    time.sleep(0.25)
+                    continue
+                signal_named_event(reload_timeout_event_name(name))
+                if is_named_event_set(reload_exiting_event_name(name)):
+                    extended_for_exit = True
+                    deadline = time.monotonic() + 10.0
+                    time.sleep(0.25)
+                    continue
+            elif restart_wait:
+                signal_named_event(reload_timeout_event_name(name))
             logging.error(
                 "Timeout waiting for previous instance. Aborting start."
                 if waiting

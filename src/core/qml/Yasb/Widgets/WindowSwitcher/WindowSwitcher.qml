@@ -106,7 +106,7 @@ Item {
         holdModifiers = windowList.keyboardModifiers()
         // A quick tap can let go of the modifiers before the popup has the keyboard and sees it
         if (open() && holdModifiers)
-            Qt.callLater(switchIfReleased)
+            Qt.callLater(switcher.switchIfReleased)
     }
 
     function open(): bool {
@@ -136,7 +136,7 @@ Item {
     }
 
     function switchIfReleased() {
-        if (!holdModifiers || windowList.keyboardModifiers() & holdModifiers)
+        if (!popup.visible || popup.closing || !holdModifiers || (windowList.keyboardModifiers() & holdModifiers))
             return
         if (current >= 0 && current < order.length)
             switchTo(order[current])

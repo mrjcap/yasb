@@ -144,8 +144,9 @@ class WlanWorker:
 
     def submit(self, work: Callable[[], None]) -> None:
         if self._thread is None:
-            self._thread = threading.Thread(target=self._run, name="WlanWorker", daemon=True)
-            self._thread.start()
+            thread = threading.Thread(target=self._run, name="WlanWorker", daemon=True)
+            thread.start()
+            self._thread = thread
         self._queue.put(work)
 
     def stop(self, *final: Callable[[], None]) -> None:
@@ -170,22 +171,109 @@ class WlanWorker:
 class RadioWatch:
     """The Wi-Fi radio's state handler while the list is watched. Used only on the worker thread."""
 
-    def __init__(self, on_state: Callable[[bool], None]) -> None:
+    def __init__(
+        self,
+        on_state: Callable[[bool], None],
+        on_missing: Callable[[], None] | None = None,
+        closed: threading.Event | None = None,
+        on_initial: Callable[[bool], None] | None = None,
+        on_event: Callable[[int, bool, bool], None] | None = None,
+    ) -> None:
         self._on_state = on_state
+        self._on_missing = on_missing
+        self._closed = closed
+        self._on_initial = on_initial or on_state
+        self._on_event = on_event
+        self._lock = threading.Lock()
+        self._watch_gen = 0
+        self._event_seq = 0
         self._watched: tuple[Radio, EventRegistrationToken] | None = None
 
-    def start(self) -> None:
-        if self._watched is not None or (radio := wifi_radio()) is None:
+    def _notify(self, callback: Callable[[bool], None], on: bool) -> None:
+        if self._closed is not None and self._closed.is_set():
             return
-        token = radio.add_state_changed(lambda sender, _args: self._on_state(sender.state == RadioState.ON))
-        self._watched = radio, token
-        self._on_state(radio.state == RadioState.ON)
+        try:
+            callback(on)
+        except RuntimeError:
+            pass
+
+    def _notify_event(self, seq: int, on: bool, changed: bool) -> None:
+        if self._closed is not None and self._closed.is_set():
+            return
+        try:
+            if self._on_event is not None:
+                self._on_event(seq, on, changed)
+            elif changed:
+                self._on_state(on)
+            else:
+                self._on_initial(on)
+        except RuntimeError:
+            pass
+
+    def start(self) -> None:
+        if self._closed is not None and self._closed.is_set():
+            return
+        with self._lock:
+            if self._watched is not None:
+                return
+        if (radio := wifi_radio()) is None:
+            if self._on_missing is not None:
+                try:
+                    self._on_missing()
+                except RuntimeError:
+                    pass
+            return
+        with self._lock:
+            if (self._closed is not None and self._closed.is_set()) or self._watched is not None:
+                return
+            self._watch_gen += 1
+            gen = self._watch_gen
+        live_seen = False
+
+        def on_changed(sender: Radio, _args: object) -> None:
+            nonlocal live_seen
+            with self._lock:
+                if self._watch_gen != gen:
+                    return
+                live_seen = True
+                self._event_seq += 1
+                entered_seq = self._event_seq
+            state = sender.state == RadioState.ON
+            with self._lock:
+                if self._watch_gen != gen or entered_seq != self._event_seq:
+                    return
+            self._notify_event(entered_seq, state, True)
+
+        token = radio.add_state_changed(on_changed)
+        stale = False
+        with self._lock:
+            if (
+                (self._closed is not None and self._closed.is_set())
+                or self._watch_gen != gen
+                or self._watched is not None
+            ):
+                stale = True
+            else:
+                self._watched = radio, token
+        if stale:
+            radio.remove_state_changed(token)
+            return
+        initial_on = radio.state == RadioState.ON
+        with self._lock:
+            if self._watch_gen != gen or live_seen:
+                return
+            self._event_seq += 1
+            initial_seq = self._event_seq
+        self._notify_event(initial_seq, initial_on, False)
 
     def stop(self) -> None:
-        if self._watched is not None:
-            radio, token = self._watched
-            radio.remove_state_changed(token)
+        with self._lock:
+            self._watch_gen += 1
+            watched = self._watched
             self._watched = None
+        if watched is not None:
+            radio, token = watched
+            radio.remove_state_changed(token)
 
 
 class WifiNetworks(QObject):
@@ -195,33 +283,56 @@ class WifiNetworks(QObject):
     stateChanged = pyqtSignal()
     scanningChanged = pyqtSignal()
     _networksRead = pyqtSignal(object)
-    _scanned = pyqtSignal(str, object)
-    _notified = pyqtSignal(int)
+    _scanned = pyqtSignal(int, str, object)
+    _notified = pyqtSignal(int, int)
     _connected = pyqtSignal(str)
+    _disconnected = pyqtSignal()
+    _autoConnectChanged = pyqtSignal(str, bool, int)
     _failed = pyqtSignal(str)
-    _radio = pyqtSignal(bool)
+    _radio = pyqtSignal(int, bool, bool)
+    _radioMissing = pyqtSignal()
     _done = pyqtSignal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._watching = False
+        self._worker_watching = False
         self._networks = WifiNetworkList(self)
         self._available = False
         self._enabled = True
         self._scanning = False
+        self._scan_epoch = 0
+        self._active_scan_epoch = 0
+        self._epoch_lock = threading.Lock()
+        self._radio_lock = threading.Lock()
+        self._radio_seq = 0
+        self._applied_radio_seq = 0
         # SSID being joined; empty for a hidden network, None when idle.
         self._connecting: str | None = None
+        self._disconnecting = False
+        self._connection_gen = 0
+        self._conn_lock = threading.Lock()
         self._error = ""
+        self._closed = threading.Event()
         # WLAN handle calls run on the worker because they may block on the service.
         self._wlan = WlanClient(self._on_wlan)
         self._worker = WlanWorker()
-        self._radio_watch = RadioWatch(self._radio.emit)
+        self._radio_watch = RadioWatch(
+            lambda on: self._emit_radio(on, True),
+            on_missing=self._emit_radio_missing,
+            closed=self._closed,
+            on_initial=lambda on: self._emit_radio(on, False),
+            on_event=self._emit_radio_seq,
+        )
         self._networksRead.connect(self._on_networks)
         self._scanned.connect(self._on_scanned)
         self._notified.connect(self._on_notification)
         self._connected.connect(self._on_connected)
+        self._disconnected.connect(self._on_disconnected)
+        self._autoConnectChanged.connect(self._on_auto_connect_changed)
         self._failed.connect(self._on_failed)
         self._radio.connect(self._on_radio)
+        self._radioMissing.connect(self._on_radio_missing)
         self._done.connect(self._after_change)
 
         self._scan_timer = QTimer(self)
@@ -234,10 +345,18 @@ class WifiNetworks(QObject):
         self._error_timer.setInterval(ERROR_SHOWN_MS)
         self._error_timer.timeout.connect(self._clear_error)
 
-        client, worker, radio_watch, instances = self._wlan, self._worker, self._radio_watch, _instances
+        closed, client, worker, radio_watch, instances = (
+            self._closed,
+            self._wlan,
+            self._worker,
+            self._radio_watch,
+            _instances,
+        )
         instances.add(self)
         # The radio watch and the WLAN handle exist only once the worker has run.
-        self.destroyed.connect(lambda: (instances.discard(self), worker.stop(radio_watch.stop, client.close)))
+        self.destroyed.connect(
+            lambda: (closed.set(), instances.discard(self), worker.stop(radio_watch.stop, client.close))
+        )
 
     def _get_watching(self) -> bool:
         return self._watching
@@ -249,14 +368,63 @@ class WifiNetworks(QObject):
         self.settingsChanged.emit()
         if value:
             # The radio watch reports the current state, and turning Wi-Fi on scans.
-            self._worker.submit(self._radio_watch.start)
+            self._worker.submit(self._start_watch)
             if self._enabled:
                 self.scan()
         else:
-            self._worker.submit(self._radio_watch.stop)
-            self._worker.submit(self._wlan.close)
+            self._scan_epoch += 1
+            self._worker.submit(self._stop_watch)
             self._scan_timer.stop()
             self._set_scanning(False)
+
+    def _start_watch(self) -> None:
+        if self._closed.is_set():
+            return
+        self._worker_watching = True
+        self._radio_watch.start()
+
+    def _stop_watch(self) -> None:
+        self._worker_watching = False
+        with self._epoch_lock:
+            self._active_scan_epoch = 0
+        self._radio_watch.stop()
+        self._wlan.close()
+
+    def _close_wlan_if_idle(self) -> None:
+        if not self._worker_watching:
+            with self._epoch_lock:
+                self._active_scan_epoch = 0
+            self._wlan.close()
+
+    def _emit_radio(self, on: bool, changed: bool) -> None:
+        if self._closed.is_set():
+            return
+        with self._radio_lock:
+            self._radio_seq += 1
+            seq = self._radio_seq
+        try:
+            self._radio.emit(seq, on, changed)
+        except RuntimeError:
+            pass
+
+    def _emit_radio_seq(self, seq: int, on: bool, changed: bool) -> None:
+        if self._closed.is_set():
+            return
+        with self._radio_lock:
+            if seq > self._radio_seq:
+                self._radio_seq = seq
+        try:
+            self._radio.emit(seq, on, changed)
+        except RuntimeError:
+            pass
+
+    def _emit_radio_missing(self) -> None:
+        if self._closed.is_set():
+            return
+        try:
+            self._radioMissing.emit()
+        except RuntimeError:
+            pass
 
     # Scan and track networks while the popup is open.
     watching = pyqtProperty(bool, _get_watching, _set_watching, notify=settingsChanged)
@@ -306,7 +474,14 @@ class WifiNetworks(QObject):
             self.stateChanged.emit()
 
     def _on_wlan(self, data: WLAN_NOTIFICATION_DATA) -> None:
-        self._notified.emit(data.NotificationCode)
+        if self._closed.is_set():
+            return
+        with self._epoch_lock:
+            epoch = self._active_scan_epoch
+        try:
+            self._notified.emit(data.NotificationCode, epoch)
+        except RuntimeError:
+            pass
 
     def _run(self, work: Callable[[], None]) -> None:
         """Run WinRT calls separately so the serialized WLAN queue stays responsive."""
@@ -324,20 +499,32 @@ class WifiNetworks(QObject):
 
     @pyqtSlot()
     def scan(self) -> None:
-        if self._scanning:
+        if self._scanning or not self._watching:
             return
+        self._scan_epoch += 1
+        epoch = self._scan_epoch
         self._scan_timer.start()
         self._set_scanning(True)
         client = self._wlan
 
-        def scan() -> None:
+        def do_scan() -> None:
+            if not self._worker_watching or self._closed.is_set():
+                return
+            with self._epoch_lock:
+                self._active_scan_epoch = epoch
             result = client.scan()
+            if result != ScanStatus.SUCCESS:
+                with self._epoch_lock:
+                    if self._active_scan_epoch == epoch:
+                        self._active_scan_epoch = 0
             # Keep the previous results until the new scan finishes.
-            self._scanned.emit(str(result), client.networks() if result == ScanStatus.SUCCESS else [])
+            self._scanned.emit(epoch, str(result), client.networks() if result == ScanStatus.SUCCESS else [])
 
-        self._worker.submit(scan)
+        self._worker.submit(do_scan)
 
-    def _on_scanned(self, result: str, networks: list[WifiNetwork]) -> None:
+    def _on_scanned(self, epoch: int, result: str, networks: list[WifiNetwork]) -> None:
+        if not self._watching or epoch != self._scan_epoch:
+            return
         status = ScanStatus(result)
         # A scan result that changes nothing must not announce a change, as a handler of stateChanged may scan again
         before = (self._available, self._enabled, self._error)
@@ -364,14 +551,17 @@ class WifiNetworks(QObject):
         if not self._watching:
             return
         client = self._wlan
-        self._worker.submit(lambda: self._networksRead.emit(client.networks()))
+
+        def read() -> None:
+            if not self._worker_watching or self._closed.is_set():
+                return
+            self._networksRead.emit(client.networks())
+
+        self._worker.submit(read)
 
     def _after_change(self) -> None:
         if self._watching:
             self._read_networks()
-        else:
-            # The change reopened the handle after the popup closed.
-            self._worker.submit(self._wlan.close)
 
     def _on_networks(self, networks: list[WifiNetwork]) -> None:
         if not self._watching:
@@ -381,16 +571,25 @@ class WifiNetworks(QObject):
             return
         self._networks.update([network_row(network) for network in sort_networks(networks)])
 
-    def _on_notification(self, code: int) -> None:
+    def _on_notification(self, code: int, epoch: int) -> None:
+        if not self._watching:
+            return
         if code in (WlanNotificationAcm.SCAN_COMPLETE, WlanNotificationAcm.SCAN_FAIL):
-            self._on_scan_finished()
+            if epoch == self._scan_epoch:
+                self._on_scan_finished()
+            elif self._scanning:
+                return
         elif code in (WlanNotificationAcm.INTERFACE_ARRIVAL, WlanNotificationAcm.INTERFACE_REMOVAL):
-            if self._watching:
-                self.scan()
+            if code == WlanNotificationAcm.INTERFACE_REMOVAL:
+                self._worker.submit(self._radio_watch.stop)
+            self._worker.submit(self._radio_watch.start)
+            self.scan()
         if code in LIST_CHANGES:
             self._read_networks()
 
     def _on_scan_timeout(self) -> None:
+        if not self._watching:
+            return
         self._on_scan_finished()
         self._read_networks()
 
@@ -398,19 +597,39 @@ class WifiNetworks(QObject):
         self._scan_timer.stop()
         self._set_scanning(False)
 
-    def _on_radio(self, on: bool) -> None:
-        if on == self._enabled:
+    def _on_radio(self, seq: int, on: bool, changed: bool = True) -> None:
+        if seq <= self._applied_radio_seq:
             return
+        self._applied_radio_seq = seq
+        if on == self._enabled:
+            if not changed:
+                return
+            if on and self._watching:
+                # A live radio-on transition supersedes any in-flight scan that observed ADAPTER_OFF.
+                self._scan_epoch += 1
+                self._scan_timer.stop()
+                self._set_scanning(False)
+                self.scan()
+            return
+        self._scan_epoch += 1
+        self._available = True
         self._enabled = on
+        self._scan_timer.stop()
         if not on:
             # A scan cannot finish once the radio is off, and its results and errors no longer apply.
-            self._scan_timer.stop()
             self._networks.update([])
             if self._error in SCAN_ERRORS.values():
                 self._error = ""
-            self._set_scanning(False)
+        self._set_scanning(False)
         self.stateChanged.emit()
         if on and self._watching:
+            self.scan()
+
+    def _on_radio_missing(self) -> None:
+        if not self._watching:
+            return
+        # Re-probe WLAN interfaces so adapter removal updates available and registers ACM arrival notifications.
+        if not self._scanning:
             self.scan()
 
     @pyqtSlot(bool)
@@ -437,18 +656,21 @@ class WifiNetworks(QObject):
         self._connect(ssid, password, autoConnect, True)
 
     def _connect(self, ssid: str, password: str, auto_connect: bool, hidden: bool) -> None:
-        if self._connecting is not None or not ssid:
+        if self._connecting is not None or self._disconnecting or not ssid:
             return
+        self._connection_gen += 1
         self._connecting = "" if hidden else ssid
         self._error_timer.stop()
         self._error = ""
         self.stateChanged.emit()
+        conn_lock = self._conn_lock
 
         def join() -> None:
             # Always answer, so a failure cannot leave the network connecting.
             error = "connectFailed"
             try:
-                status = wlan.connect(ssid, password, auto_connect, hidden)
+                with conn_lock:
+                    status = wlan.connect(ssid, password, auto_connect, hidden)
                 error = "" if status == WiFiConnectionStatus.SUCCESS else CONNECT_ERRORS.get(status, error)
             except OSError as problem:
                 logger.warning("Could not connect to the network: %s", problem)
@@ -475,19 +697,38 @@ class WifiNetworks(QObject):
 
     @pyqtSlot()
     def disconnectNetwork(self) -> None:
+        if self._connecting is not None or self._disconnecting:
+            return
+        self._connection_gen += 1
+        self._disconnecting = True
+        conn_lock = self._conn_lock
+
         def disconnect() -> None:
-            wlan.disconnect()
-            self._done.emit()
+            try:
+                with conn_lock:
+                    wlan.disconnect()
+            finally:
+                self._disconnected.emit()
 
         self._run(disconnect)
+
+    def _on_disconnected(self) -> None:
+        self._disconnecting = False
+        self._after_change()
 
     @pyqtSlot(str)
     def forget(self, ssid: str) -> None:
         client = self._wlan
 
         def forget() -> None:
-            if (profile := _profile(client, ssid)) is not None:
-                client.forget(profile)
+            changed = False
+            try:
+                if (profile := _profile(client, ssid)) is not None:
+                    client.forget(profile)
+                    changed = True
+            finally:
+                self._close_wlan_if_idle()
+            if changed:
                 self._done.emit()
 
         self._worker.submit(forget)
@@ -495,22 +736,41 @@ class WifiNetworks(QObject):
     @pyqtSlot(str, bool)
     def setAutoConnect(self, ssid: str, autoConnect: bool) -> None:
         client = self._wlan
-        connected = bool((row := self._networks.find(ssid)) and row["connected"])
-
-        def reconnect() -> None:
-            wlan.connect(ssid, "", autoConnect)
-            self._done.emit()
+        was_connected = bool((row := self._networks.find(ssid)) and row["connected"])
+        conn_gen = self._connection_gen
+        if was_connected:
+            self._connection_gen += 1
+            conn_gen = self._connection_gen
 
         def change() -> None:
-            if (profile := _profile(client, ssid)) is None:
-                return
-            client.set_auto_connect(profile, autoConnect)
-            self._done.emit()
-            # Windows disconnects when the active profile changes.
-            if connected:
-                self._run(reconnect)
+            updated = False
+            try:
+                if (profile := _profile(client, ssid)) is not None:
+                    client.set_auto_connect(profile, autoConnect)
+                    updated = True
+            finally:
+                self._close_wlan_if_idle()
+            if updated:
+                if was_connected:
+                    self._autoConnectChanged.emit(ssid, autoConnect, conn_gen)
+                else:
+                    self._done.emit()
 
         self._worker.submit(change)
+
+    def _on_auto_connect_changed(self, ssid: str, auto_connect: bool, conn_gen: int) -> None:
+        self._after_change()
+        # Windows disconnects when the active profile changes. Reconnect only if no newer
+        # connect/disconnect/toggle superseded this change and no other network is active.
+        if (
+            conn_gen != self._connection_gen
+            or self._connecting is not None
+            or self._disconnecting
+            or not self._enabled
+            or any(row["connected"] and row["ssid"] != ssid for row in self._networks.rows)
+        ):
+            return
+        self._connect(ssid, "", auto_connect, False)
 
 
 def _profile(client: WlanClient, ssid: str) -> str | None:

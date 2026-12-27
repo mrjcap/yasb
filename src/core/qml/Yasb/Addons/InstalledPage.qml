@@ -103,7 +103,7 @@ Item {
                     modelData.source
                 ].filter(part => part !== "").join("  ·  ")
 
-                width: ListView.view.width
+                width: ListView.view?.width ?? 0
                 implicitHeight: Math.max(68, content.implicitHeight + 24)
                 radius: 4
                 color: Colors.cardFill

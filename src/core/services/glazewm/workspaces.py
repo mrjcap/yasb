@@ -1,9 +1,10 @@
 import logging
 import re
+from contextlib import suppress
 from typing import Any
 
 from PyQt6.QtCore import QObject, pyqtProperty, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QGuiApplication, QScreen
 
 from core.services.glazewm.client import GlazewmClient, Monitor, Workspace
 from core.services.glazewm.connection import GlazewmConnection
@@ -54,7 +55,13 @@ class GlazewmWorkspaceList(GlazewmConnection):
         }
         self._monitors: list[Monitor] = []
         self._workspaces: list[dict[str, Any]] = []
+        self._watched_screen: QScreen | None = None
         IconService.instance().icons_changed.connect(self._on_icons_changed)
+        if isinstance(app := QGuiApplication.instance(), QGuiApplication):
+            app.primaryScreenChanged.connect(self._on_screens_changed)
+            app.screenAdded.connect(self._on_screens_changed)
+            app.screenRemoved.connect(self._on_screen_removed)
+        self._bind_target_screen()
 
     def setting(self, name: str) -> Any:
         return self._settings[name]
@@ -63,8 +70,48 @@ class GlazewmWorkspaceList(GlazewmConnection):
         if self._settings[name] == value:
             return
         self._settings[name] = value
+        if name == "screenName":
+            self._bind_target_screen()
         self.settingsChanged.emit()
         self._publish()
+
+    def _target_screen(self, excluding: QScreen | None = None) -> QScreen | None:
+        name = self.setting("screenName")
+        if name:
+            return next(
+                (screen for screen in QGuiApplication.screens() if screen is not excluding and screen.name() == name),
+                None,
+            )
+        primary = QGuiApplication.primaryScreen()
+        return None if primary is excluding else primary
+
+    def _bind_target_screen(self, excluding: QScreen | None = None) -> None:
+        target = self._target_screen(excluding=excluding)
+        if target is self._watched_screen:
+            return
+        if self._watched_screen is not None:
+            with suppress(TypeError, RuntimeError):
+                self._watched_screen.geometryChanged.disconnect(self._on_screen_geometry_changed)
+        self._watched_screen = target
+        if target is not None:
+            target.geometryChanged.connect(self._on_screen_geometry_changed)
+
+    @pyqtSlot()
+    def _on_screens_changed(self) -> None:
+        self._bind_target_screen()
+        if self.setting("monitorExclusive"):
+            self._publish()
+
+    @pyqtSlot(QScreen)
+    def _on_screen_removed(self, screen: QScreen) -> None:
+        self._bind_target_screen(excluding=screen)
+        if self.setting("monitorExclusive"):
+            self._publish()
+
+    @pyqtSlot()
+    def _on_screen_geometry_changed(self) -> None:
+        if self.setting("monitorExclusive"):
+            self._publish()
 
     @pyqtProperty("QVariantList", notify=dataChanged)
     def workspaces(self) -> list[dict[str, Any]]:
@@ -72,7 +119,7 @@ class GlazewmWorkspaceList(GlazewmConnection):
 
     def _bind(self, client: GlazewmClient) -> None:
         client.workspaces_data_processed.connect(self._on_data)
-        if client.monitors is not None:
+        if client.connected and client.monitors is not None:
             self._on_data(client.monitors)
 
     def _unbind(self, client: GlazewmClient) -> None:

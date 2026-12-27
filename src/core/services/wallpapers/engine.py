@@ -546,7 +546,7 @@ def _window_procedure(hwnd: int, message: int, wparam: int, lparam: int) -> int:
         engine = _engines.pop(hwnd, None)
         if engine is not None:
             # Not from the window procedure, as ending can set the wallpaper
-            QTimer.singleShot(0, engine.on_window_destroyed)
+            engine.schedule_window_destroyed()
     return DefWindowProc(hwnd, message, wparam, lparam)
 
 
@@ -624,11 +624,18 @@ class WallpaperEngine(QObject):
         self._committed = False
         self._shown = False
         self._closed = False
+        self._window_destroyed = False
         self._areas: list[ScreenArea] = []
         self.fit_mode = _read_fit_mode()
         self._bg_color = _read_background_color()
         self._wallpaper_loader: _ImageLoader | None = None
         self._target: DesktopWindowTarget | None = None
+        self._finish_timer = QTimer(self)
+        self._finish_timer.setSingleShot(True)
+        self._finish_timer.timeout.connect(self._on_finished)
+        self._destroy_timer = QTimer(self)
+        self._destroy_timer.setSingleShot(True)
+        self._destroy_timer.timeout.connect(self.on_window_destroyed)
         # Without a redirection surface the window shows only its visuals
         self.hwnd = CreateWindowEx(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT,
@@ -650,14 +657,18 @@ class WallpaperEngine(QObject):
 
     @property
     def playing(self) -> bool:
-        return not self._committed
+        return not self._committed and not self._closed
 
     def start(self) -> None:
         """Attach to WorkerW, lay the images out on a worker thread, then play the animation."""
+        if self._closed or self._window_destroyed:
+            return
         if (app := QCoreApplication.instance()) is not None:
             # Before the shared compositor shuts down
             app.aboutToQuit.connect(self.close)
         self._areas = _attach_to_workerw(self.hwnd)
+        if self._closed or self._window_destroyed:
+            return
         if self._screen is not None:
             # Span and tile are laid out against every monitor, so one screen has no transition with them
             monitors = [] if self.fit_mode in ("span", "tile") else _enum_physical_monitors()
@@ -683,19 +694,21 @@ class WallpaperEngine(QObject):
         self.close()
 
     def _on_images_loaded(self, old: list[QImage], new: list[QImage]) -> None:
+        if self._closed or self._window_destroyed or _engines.get(self.hwnd) is not self:
+            return
         # If either image fails to load, skip animation and let caller commit immediately
         if not new:
             self._skip()
             return
         try:
             self._show(old, new)
-        except OSError, COMError:
+        except OSError, COMError, RuntimeError:
             logger.exception("Wallpaper transition failed, the wallpaper is set without it")
             self._skip()
             return
         self._shown = True
         # The compositor plays the animation by itself; this only tells when it is over
-        QTimer.singleShot(self._duration_ms, self._on_finished)
+        self._finish_timer.start(self._duration_ms)
 
     def _show(self, old: list[QImage], new: list[QImage]) -> None:
         """Each monitor shows the old wallpaper, and its transition brings the new one in front of it."""
@@ -720,13 +733,21 @@ class WallpaperEngine(QObject):
         ShowWindow(self.hwnd, SW_SHOWNA)
 
     def _on_finished(self) -> None:
-        if not self._committed:
-            self._committed = True
-            self.finished.emit(self._image_path)
+        if self._closed or self._committed:
+            return
+        self._committed = True
+        self.finished.emit(self._image_path)
+
+    def schedule_window_destroyed(self) -> None:
+        if not self._closed:
+            self._window_destroyed = True
+            self._destroy_timer.start(0)
 
     def on_window_destroyed(self) -> None:
         """Windows destroyed the window, as Explorer replaces WorkerW for the new wallpaper. Destroyed before the
         animation ended, the transition ends here, so the wallpaper is still set."""
+        if self._closed:
+            return
         if not self._committed:
             logger.warning(
                 "Windows destroyed the wallpaper transition %s, the wallpaper is set without it",
@@ -740,10 +761,20 @@ class WallpaperEngine(QObject):
         if self._closed:
             return
         self._closed = True
+        self._finish_timer.stop()
+        self._destroy_timer.stop()
+        if (app := QCoreApplication.instance()) is not None:
+            try:
+                app.aboutToQuit.disconnect(self.close)
+            except TypeError:
+                pass
         loader = self._wallpaper_loader
         if loader is not None:
             # Still reading only when YASB quits meanwhile; Qt must not delete it while it runs
-            loader.loaded.disconnect()
+            try:
+                loader.loaded.disconnect(self._on_images_loaded)
+            except TypeError:
+                pass
             loader.wait()
             self._wallpaper_loader = None
         if self._target is not None:

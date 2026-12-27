@@ -1,13 +1,16 @@
 import json
 import logging
+import os
 import re
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
 from threading import Event
-from typing import Any
+from typing import Any, cast
 from xml.etree import ElementTree
 
 from PyQt6.QtGui import QGuiApplication
@@ -24,6 +27,7 @@ from core.utils.system import app_data_path
 
 _HNRSS_BASE = "https://hnrss.org"
 _CACHE_FILE = str(app_data_path("services/quick_launch/hacker_news.json"))
+_ERROR_RETRY_TTL = 15.0
 
 _TOPICS: dict[str, dict[str, str]] = {
     "frontpage": {
@@ -89,10 +93,46 @@ class HackerNewsProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._disk_lock = threading.Lock()
+        self._generation = 0
+        self._shutdown = False
+        self._bg_cancel = Event()
         self._cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._fetching_keys: dict[str, int] = {}
+        self._errors: dict[str, float] = {}
         self._cache_ttl: int = self.config.get("cache_ttl", 300)
         self._max_items: int = self.config.get("max_items", 30)
         self._disk_loaded = False
+        self._connect_about_to_quit()
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._bg_cancel.set()
+            self._bg_cancel = Event()
+            self._fetching_keys.clear()
+            self._errors.clear()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown = True
+            self._generation += 1
+            self._bg_cancel.set()
+            self._fetching_keys.clear()
+            self._errors.clear()
+        super().shutdown()
+
+    def _emit_refresh(self) -> None:
+        with self._lock:
+            if self._shutdown:
+                return
+            cb = self.request_refresh
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
 
     def match(self, text: str) -> bool:
         if self.prefix:
@@ -198,66 +238,127 @@ class HackerNewsProvider(BaseProvider):
         return self._fetch_topic("newest", query, cancel_event)
 
     def _fetch_topic(self, topic: str, keyword: str, cancel_event: Event | None) -> list[ProviderResult]:
+        if cancel_event and cancel_event.is_set():
+            return []
+
         cache_key = f"{topic}:{keyword}"
         now = time.time()
+        mono_now = time.monotonic()
 
-        # Check in-memory cache
-        if cache_key in self._cache:
-            ts, items = self._cache[cache_key]
-            if now - ts < self._cache_ttl:
-                return self._items_to_results(items)
+        spawn_info: tuple[int, Event] | None = None
+        with self._lock:
+            if self._shutdown:
+                return []
 
-        # Check disk cache
-        disk_items = self._load_disk_cache(cache_key)
-        if disk_items is not None:
-            ts, items = disk_items
-            if now - ts < self._cache_ttl:
-                self._cache[cache_key] = (ts, items)
-                return self._items_to_results(items)
+            # Check in-memory cache
+            if cache_key in self._cache:
+                ts, items = self._cache[cache_key]
+                if now - ts < self._cache_ttl:
+                    return self._items_to_results(items)
 
-        # Fetch from network
-        try:
-            items = self._fetch_rss(topic, keyword, cancel_event)
-            self._cache[cache_key] = (now, items)
-            self._save_disk_cache(cache_key, now, items)
-            return self._items_to_results(items)
-        except urllib.error.URLError:
-            logging.warning("Hacker News: Failed to connect, no internet or host unreachable")
-        except Exception:
-            logging.warning("Hacker News: Failed to load stories")
-        # Fallback to stale cache
-        if cache_key in self._cache:
-            _, items = self._cache[cache_key]
-            return self._items_to_results(items)
+            # Check disk cache once
+            disk_items = self._load_disk_cache_locked(cache_key)
+            if disk_items is not None:
+                ts, items = disk_items
+                if now - ts < self._cache_ttl:
+                    self._cache[cache_key] = (ts, items)
+                    return self._items_to_results(items)
+
+            # If a recent network error occurred within retry window, show fallback or error
+            err_ts = self._errors.get(cache_key)
+            if err_ts is not None:
+                if (mono_now - err_ts) < _ERROR_RETRY_TTL:
+                    if cache_key in self._cache:
+                        _, stale_items = self._cache[cache_key]
+                        return self._items_to_results(stale_items)
+                    return [
+                        ProviderResult(
+                            title="Failed to load stories",
+                            description="Check your internet connection and try again",
+                            icon_path=ICON_HACKER_NEWS,
+                            provider=self.name,
+                        )
+                    ]
+                self._errors.pop(cache_key, None)
+
+            if self._fetching_keys.get(cache_key) != self._generation:
+                self._fetching_keys[cache_key] = self._generation
+                spawn_info = (self._generation, self._bg_cancel)
+
+        if spawn_info is not None:
+            gen, bg_cancel = spawn_info
+
+            def _do_fetch() -> None:
+                should_refresh = False
+                try:
+                    items = self._fetch_rss(topic, keyword, bg_cancel)
+                    if items is None or bg_cancel.is_set():
+                        return
+                    fetched_at = time.time()
+                    should_save = False
+                    with self._lock:
+                        if not self._shutdown and gen == self._generation and not bg_cancel.is_set():
+                            self._cache[cache_key] = (fetched_at, items)
+                            self._errors.pop(cache_key, None)
+                            should_save = True
+                            should_refresh = True
+                    if should_save:
+                        self._save_disk_cache(cache_key, fetched_at, items)
+                except urllib.error.URLError:
+                    logging.warning("Hacker News: Failed to connect, no internet or host unreachable")
+                    with self._lock:
+                        if not self._shutdown and gen == self._generation:
+                            self._errors[cache_key] = time.monotonic()
+                            should_refresh = True
+                except Exception:
+                    logging.warning("Hacker News: Failed to load stories")
+                    with self._lock:
+                        if not self._shutdown and gen == self._generation:
+                            self._errors[cache_key] = time.monotonic()
+                            should_refresh = True
+                finally:
+                    with self._lock:
+                        if self._fetching_keys.get(cache_key) == gen:
+                            self._fetching_keys.pop(cache_key, None)
+                    if should_refresh:
+                        self._emit_refresh()
+
+            threading.Thread(target=_do_fetch, daemon=True).start()
+
+        topic_name = _TOPICS[topic]["name"]
         return [
             ProviderResult(
-                title="Failed to load stories",
-                description="Check your internet connection and try again",
+                title=f"Loading {topic_name}...",
+                description="Fetching stories from Hacker News",
                 icon_path=ICON_HACKER_NEWS,
                 provider=self.name,
+                is_loading=True,
             )
         ]
 
-    def _fetch_rss(self, topic: str, keyword: str, cancel_event: Event | None) -> list[dict[str, Any]]:
+    def _fetch_rss(self, topic: str, keyword: str, cancel_event: Event | None) -> list[dict[str, Any]] | None:
+        if cancel_event and cancel_event.is_set():
+            return None
+
         path = _TOPICS[topic]["path"]
         url = f"{_HNRSS_BASE}/{path}?count={self._max_items}"
         if keyword:
             url += f"&q={urllib.parse.quote(keyword)}"
 
         req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
             if cancel_event and cancel_event.is_set():
-                return []
+                return None
             xml_data = resp.read()
 
         if cancel_event and cancel_event.is_set():
-            return []
+            return None
 
-        root = ElementTree.fromstring(xml_data)
+        root = ElementTree.fromstring(xml_data)  # noqa: S314
         items: list[dict[str, Any]] = []
         for item_el in root.iter("item"):
             if cancel_event and cancel_event.is_set():
-                break
+                return None
             title = _el_text(item_el, "title") or "Untitled"
             link = _el_text(item_el, "link") or ""
             description = _el_text(item_el, "description") or ""
@@ -311,7 +412,7 @@ class HackerNewsProvider(BaseProvider):
             )
         return results
 
-    def _load_disk_cache(self, cache_key: str) -> tuple[float, list[dict[str, Any]]] | None:
+    def _load_disk_cache_locked(self, cache_key: str) -> tuple[float, list[dict[str, Any]]] | None:
         if not self._disk_loaded:
             self._disk_loaded = True
             try:
@@ -320,31 +421,58 @@ class HackerNewsProvider(BaseProvider):
                 for key, entry in all_cache.items():
                     if key not in self._cache:
                         self._cache[key] = (entry["ts"], entry["items"])
-            except FileNotFoundError, json.JSONDecodeError, KeyError:
+            except FileNotFoundError, json.JSONDecodeError, KeyError, OSError:
                 pass
 
         if cache_key in self._cache:
             return self._cache[cache_key]
         return None
 
+    def _load_disk_cache(self, cache_key: str) -> tuple[float, list[dict[str, Any]]] | None:
+        with self._lock:
+            return self._load_disk_cache_locked(cache_key)
+
     def _save_disk_cache(self, cache_key: str, ts: float, items: list[dict[str, Any]]) -> None:
+        tmp_path: str | None = None
         try:
-            try:
-                with open(_CACHE_FILE, encoding="utf-8") as f:
-                    all_cache: dict[str, Any] = json.load(f)
-            except FileNotFoundError, json.JSONDecodeError:
-                all_cache = {}
+            with self._disk_lock:
+                try:
+                    with open(_CACHE_FILE, encoding="utf-8") as f:
+                        all_cache: dict[str, Any] = json.load(f)
+                except FileNotFoundError, json.JSONDecodeError, OSError:
+                    all_cache = {}
 
-            all_cache[cache_key] = {"ts": ts, "items": items}
+                existing: Any = all_cache.get(cache_key)
+                if isinstance(existing, dict) and cast(dict[str, Any], existing).get("ts", 0) > ts:
+                    return
+                all_cache[cache_key] = {"ts": ts, "items": items}
 
-            # Prune old entries
-            now = time.time()
-            all_cache = {k: v for k, v in all_cache.items() if now - v.get("ts", 0) < self._cache_ttl * 6}
+                # Prune old entries
+                now = time.time()
+                all_cache = {k: v for k, v in all_cache.items() if now - v.get("ts", 0) < self._cache_ttl * 6}
 
-            with open(_CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(all_cache, f)
+                parent = os.path.dirname(_CACHE_FILE)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=parent or None,
+                    prefix=".hacker_news.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as tmp:
+                    tmp_path = tmp.name
+                    json.dump(all_cache, tmp)
+                os.replace(tmp_path, _CACHE_FILE)
+                tmp_path = None
         except Exception:
             logging.warning("Failed to save Hacker News cache to disk", exc_info=True)
+            if tmp_path:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
 
 def _el_text(parent: ElementTree.Element, tag: str) -> str | None:

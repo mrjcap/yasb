@@ -99,7 +99,7 @@ Item {
                 required property string shareUrl
                 required property bool pending
 
-                width: ListView.view.width
+                width: ListView.view?.width ?? 0
                 implicitHeight: Math.max(68, content.implicitHeight + 32)
                 radius: 4
                 color: Colors.cardFill
@@ -309,7 +309,12 @@ Item {
             }
         }
 
-        onAccepted: acceptAction?.()
+        onAccepted: {
+            const fn = acceptAction
+            acceptAction = null
+            fn?.()
+        }
+        onClosed: acceptAction = null
     }
 
     Dialog {
@@ -367,7 +372,12 @@ Item {
             }
         }
 
-        onAccepted: acceptAction?.(noteField.text)
+        onAccepted: {
+            const fn = acceptAction
+            acceptAction = null
+            fn?.(noteField.text)
+        }
+        onClosed: acceptAction = null
     }
 
     Dialog {

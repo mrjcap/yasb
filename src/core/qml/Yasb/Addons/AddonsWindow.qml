@@ -29,16 +29,23 @@ TitleBarWindow {
     }
 
     function openAddon(id: string) {
-        if (addons.state === "loading") {
+        if (id === "")
+            return
+        if (addons.state !== "ready" || addons.addons.length === 0) {
             startAddon = id
+            if (addons.state === "failed")
+                addons.refresh()
             return
         }
-        const addon = addons.addons.find(row => row.id === id)
+        const target = id.toLowerCase()
+        const addon = addons.addons.find(row => row.id.toLowerCase() === target)
         if (addon)
             browsing.shown = addon
     }
 
     Component.onCompleted: {
+        if (!screen)
+            return
         // desktopAvailable spans every screen, so it is cut to the screen the window opens on
         width = fit(Math.min(screen.width, screen.desktopAvailableWidth), 0.75, minimumWidth, 1500)
         height = fit(Math.min(screen.height, screen.desktopAvailableHeight), 0.8, minimumHeight, 960)
@@ -81,8 +88,19 @@ TitleBarWindow {
         enabled: window.startAddon !== ""
 
         function onListsChanged() {
-            browsing.shown = window.addons.addons.find(row => row.id === window.startAddon) ?? null
+            if (window.addons.state !== "ready" || window.addons.addons.length === 0)
+                return
+            const target = window.startAddon.toLowerCase()
+            browsing.shown = window.addons.addons.find(row => row.id.toLowerCase() === target) ?? null
             window.startAddon = ""
+        }
+    }
+
+    Connections {
+        target: window.addons
+
+        function onUpdateNeedsConfirm(id: string, title: string) {
+            changedDialog.ask([{ title: title, run: () => window.addons.update(id, true) }])
         }
     }
 
@@ -106,19 +124,22 @@ TitleBarWindow {
         pageMargin: Math.max(36, Math.floor((content.width - 1860) / 2))
         onLinkRequested: linkDialog.start()
         onActRequested: addon => {
-            const run = () => browsing.action(addon) === "update" ? window.addons.update(addon.id)
+            const isUpdate = browsing.action(addon) === "update"
+            const run = () => isUpdate ? window.addons.update(addon.id)
+                : window.addons.install(addon.id)
+            const confirmRun = () => isUpdate ? window.addons.update(addon.id, true)
                 : window.addons.install(addon.id)
             if (addon.type === "config")
                 configDialog.ask(addon.title, run)
-            else if (browsing.action(addon) === "update" && window.addons.changed(addon.id))
-                changedDialog.ask([{ title: addon.title, run: run }])
+            else if (isUpdate && window.addons.changed(addon.id))
+                changedDialog.ask([{ title: addon.title, run: confirmRun }])
             else
                 run()
         }
         onUpdateAllRequested: {
             const changed = window.addons.updateAll()
             changedDialog.ask(window.addons.installed.filter(row => changed.includes(row.id))
-                .map(row => ({ title: row.title, run: () => window.addons.update(row.id) })))
+                .map(row => ({ title: row.title, run: () => window.addons.update(row.id, true) })))
         }
     }
 
@@ -457,7 +478,12 @@ TitleBarWindow {
         width: Math.min(460, window.width - 48)
         modal: true
         title: qsTr("Install %1?").arg(addonTitle)
-        onAccepted: accepted()
+        onAccepted: {
+            const fn = accepted
+            accepted = null
+            fn?.()
+        }
+        onClosed: accepted = null
 
         footer: DialogButtonBox {
             Button {
@@ -506,8 +532,15 @@ TitleBarWindow {
         width: Math.min(460, window.width - 48)
         modal: true
         title: qsTr("Update %1?").arg(addonTitle)
-        onAccepted: run()
-        onClosed: next()
+        onAccepted: {
+            const fn = run
+            run = null
+            fn?.()
+        }
+        onClosed: {
+            run = null
+            next()
+        }
 
         footer: DialogButtonBox {
             Button {
@@ -574,6 +607,7 @@ TitleBarWindow {
         width: Math.min(480, window.width - 48)
         modal: true
         title: found ? qsTr("Install %1?").arg(manifest.title) : qsTr("Install from a GitHub link")
+        onClosed: checking = false
 
         // Without roles the buttons keep this order and close nothing themselves
         footer: DialogButtonBox {

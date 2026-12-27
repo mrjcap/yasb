@@ -35,6 +35,16 @@ class Revisions:
         key = path_key(path)
         self._accepted[key] = self._latest.get(key, 0)
 
+    def accepted(self, path: Path) -> int:
+        return self._accepted.get(path_key(path), 0)
+
+    def restore(self, path: Path, revision: int) -> None:
+        key = path_key(path)
+        if revision:
+            self._accepted[key] = revision
+        else:
+            self._accepted.pop(key, None)
+
     def bump(self, path: Path) -> None:
         self.next_url(path)
         self.accept(path)

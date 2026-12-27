@@ -92,12 +92,17 @@ QtObject {
 
     function addWidget(position: string, name: string): void {
         let index = 0
-        while (!(widgets.get(index).header && widgets.get(index).name === position))
+        while (index < widgets.count && !(widgets.get(index).header && widgets.get(index).name === position))
             index++
+        if (index >= widgets.count)
+            return
         index++
         while (index < widgets.count && !widgets.get(index).header)
             index++
-        widgets.insert(index, widgetRow(offered.find(widget => widget[0] === name)))
+        const found = offered.find(widget => widget[0] === name)
+        if (!found)
+            return
+        widgets.insert(index, widgetRow(found))
     }
 
     // Never above the first header
@@ -108,7 +113,13 @@ QtObject {
 
     function widgetRow(widget: var): var {
         const manifest = manifests[widget[0]]
-        return { header: false, name: widget[0], title: manifest.title, description: manifest.description, icon: widget[1] }
+        return {
+            header: false,
+            name: widget[0],
+            title: manifest?.title ?? widget[0],
+            description: manifest?.description ?? "",
+            icon: widget[1]
+        }
     }
 
     function toSetup(): var {

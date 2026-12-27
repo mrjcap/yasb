@@ -147,6 +147,11 @@ class Cloud(QObject):
         self._info = ("", "", "")
         self._settings = load_settings()
         self._spinner_since: float | None = None
+        self._auth_epoch = 0
+        self._settle_action: Callable[[], object] | None = None
+        self._settle_timer = QTimer(self)
+        self._settle_timer.setSingleShot(True)
+        self._settle_timer.timeout.connect(self._run_settled)
         self._backups = BackupModel(self)
 
         self._session = Session()
@@ -317,15 +322,21 @@ class Cloud(QObject):
 
     @pyqtSlot()
     def shutdown(self) -> None:
+        self._auth_epoch += 1
+        self._cancel_settle()
         self._sign_in.cancel()
         self._ops.cancel_active()
         self._api.abort_all()
 
     def _on_signed_out(self) -> None:
+        self._auth_epoch += 1
+        self._cancel_settle()
+        self._clear_account()
         self._stop_work()
         self._show_connect()
 
     def _show_connect(self) -> None:
+        self._cancel_settle()
         self._sign_in.cancel()
         self._set_sign_in("idle")
         self._search = ""
@@ -334,6 +345,7 @@ class Cloud(QObject):
 
     @pyqtSlot()
     def signIn(self) -> None:
+        self._cancel_settle()
         if self._session.load():
             self._load_account()
             return
@@ -366,6 +378,9 @@ class Cloud(QObject):
     def signOut(self) -> None:
         """Order matters: `_stop_work` aborts every tracked call, and the logout request is
         one, so firing it first meant aborting it a line later."""
+        self._auth_epoch += 1
+        self._cancel_settle()
+        self._clear_account()
         self._stop_work()
         self._api.logout()
         self._session.sign_out()
@@ -385,10 +400,28 @@ class Cloud(QObject):
         self._ops.cancel_active()
         self._api.abort_all()
 
+    def _cancel_settle(self) -> None:
+        self._settle_timer.stop()
+        self._settle_action = None
+        self._spinner_since = None
+
+    def _run_settled(self) -> None:
+        action, self._settle_action = self._settle_action, None
+        if action is not None:
+            action()
+
+    def _clear_account(self) -> None:
+        had_account = self._account is not None
+        self._account = None
+        self._ops.set_account(None)
+        if had_account:
+            self.accountChanged.emit()
+
     def _load_account(self, *, refresh_list: bool = True) -> None:
+        epoch = self._auth_epoch
         call = self._api.me()
-        call.succeeded.connect(partial(self._on_account, refresh_list=refresh_list))
-        call.failed.connect(self._on_account_failed)
+        call.succeeded.connect(partial(self._on_account, refresh_list=refresh_list, epoch=epoch))
+        call.failed.connect(partial(self._on_account_failed, epoch=epoch))
 
     def _settle(self, action: Callable[[], object]) -> None:
         """Run *action* once the startup spinner has been up long enough to be seen. Only
@@ -398,9 +431,12 @@ class Cloud(QObject):
             return
         waited_ms = int((time.monotonic() - self._spinner_since) * 1000)
         self._spinner_since = None
-        QTimer.singleShot(max(0, MIN_SPINNER_MS - waited_ms), action)
+        self._settle_action = action
+        self._settle_timer.start(max(0, MIN_SPINNER_MS - waited_ms))
 
-    def _on_account(self, payload: dict[str, Any], refresh_list: bool = True) -> None:
+    def _on_account(self, payload: dict[str, Any], refresh_list: bool = True, epoch: int | None = None) -> None:
+        if epoch is not None and epoch != self._auth_epoch:
+            return
         self._account = Account.from_json(payload)
         self._ops.set_account(self._account)
         self.accountChanged.emit()
@@ -414,9 +450,13 @@ class Cloud(QObject):
         if refresh_list:
             self._fetch_backups()
 
-    def _on_account_failed(self, error: ApiError) -> None:
+    def _on_account_failed(self, error: ApiError, epoch: int | None = None) -> None:
+        if epoch is not None and epoch != self._auth_epoch:
+            return
         if error.is_auth_failure:
+            self._auth_epoch += 1
             self._session.sign_out()
+            self._clear_account()
             self._settle(self._show_connect)
             return
         self._settle(lambda: self._fail_to_connect(error))

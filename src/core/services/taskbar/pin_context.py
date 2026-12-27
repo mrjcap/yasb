@@ -2,7 +2,7 @@
 
 import ctypes
 import logging
-from ctypes import POINTER, byref, create_string_buffer
+from ctypes import POINTER, COMError, byref, create_string_buffer
 from ctypes.wintypes import ULONG
 from dataclasses import dataclass
 from functools import lru_cache
@@ -42,10 +42,98 @@ class WindowContext:
     command_line_loaded: bool = False
 
 
+_STALE_COM_HRESULTS = frozenset(
+    {
+        0x80010007,  # RPC_E_SERVER_DIED
+        0x80010012,  # RPC_E_SERVER_DIED_DNE
+        0x80010108,  # RPC_E_DISCONNECTED
+        0x800401FD,  # CO_E_OBJNOTCONNECTED
+        0x800706BA,  # RPC_S_SERVER_UNAVAILABLE
+        0x800706BE,  # RPC_S_CALL_FAILED
+        0x800706BF,  # RPC_S_CALL_FAILED_DNE
+    }
+)
+
+
+def _is_stale_com_error(exc: BaseException) -> bool:
+    return isinstance(exc, COMError) and (exc.hresult & 0xFFFFFFFF) in _STALE_COM_HRESULTS
+
+
 @lru_cache(maxsize=1)
 def _get_shell_application():
     """Get the Shell.Application COM automation object."""
     return create_dispatch("Shell.Application")
+
+
+def _resolve_explorer_path(hwnd: int) -> str | None:
+    """Resolve a File Explorer window's folder path or shell location, refreshing stale COM proxies."""
+    for attempt in range(2):
+        try:
+            shell_app = _get_shell_application()
+            for window in shell_app.Windows():
+                try:
+                    if hasattr(window, "HWND") and window.HWND == hwnd:
+                        location = window.LocationURL
+                        if location:
+                            lower_location = location.lower()
+                            if lower_location.startswith("file:///"):
+                                # Regular file system folder
+                                return unquote(location[8:]).replace("/", "\\")
+                            if lower_location.startswith("file://"):
+                                # UNC network share (e.g. file://server/share -> \\server\share)
+                                return "\\\\" + unquote(location[7:]).replace("/", "\\")
+                            # Special shell folder (Recycle Bin, This PC, etc.)
+                            return location
+                        break
+                except COMError as exc:
+                    if _is_stale_com_error(exc):
+                        raise
+                    logging.warning("Error getting LocationURL for explorer window %s: %s", hwnd, exc)
+                    continue
+                except Exception as exc:
+                    logging.warning("Error getting LocationURL for explorer window %s: %s", hwnd, exc)
+                    continue
+            break
+        except (COMError, OSError) as exc:
+            _get_shell_application.cache_clear()
+            if attempt == 1:
+                logging.warning("Error accessing Shell.Application for explorer window %s: %s", hwnd, exc)
+        except Exception as exc:
+            logging.warning("Error accessing Shell.Application for explorer window %s: %s", hwnd, exc)
+            break
+
+    # Fallback: If we couldn't get LocationURL but this is an explorer window,
+    # try to detect special folders using Shell namespace GUIDs (language-independent)
+    if hwnd:
+        for attempt in range(2):
+            try:
+                shell_windows = _get_shell_application().Windows()
+                for window in shell_windows:
+                    try:
+                        if window.HWND == hwnd:
+                            # Access the folder path which may contain CLSID for special folders
+                            folder_path = window.Document.Folder.Self.Path
+                            if folder_path and "::{" in folder_path:
+                                # This is a CLSID path (e.g., Recycle Bin), use it directly
+                                return folder_path
+                            break
+                    except COMError as exc:
+                        if _is_stale_com_error(exc):
+                            raise
+                        continue
+                    except Exception:
+                        # Window doesn't have Document/Folder/Self, or COM error - skip it
+                        continue
+                break
+            except (COMError, OSError) as exc:
+                _get_shell_application.cache_clear()
+                if attempt == 1:
+                    logging.warning("Error detecting special folder for hwnd %s: %s", hwnd, exc)
+            except Exception as exc:
+                logging.warning("Error detecting special folder for hwnd %s: %s", hwnd, exc)
+                break
+
+    return None
 
 
 def collect_window_context(hwnd: int, window_data: dict[str, Any]) -> WindowContext | None:
@@ -58,51 +146,7 @@ def collect_window_context(hwnd: int, window_data: dict[str, Any]) -> WindowCont
     base_pid = window_data.get("process_pid")
 
     is_explorer = bool(exe_path and "explorer.exe" in exe_path.lower())
-    explorer_path: str | None = None
-
-    if is_explorer:
-        try:
-            shell_app = _get_shell_application()
-            for window in shell_app.Windows():
-                try:
-                    if hasattr(window, "HWND") and window.HWND == hwnd:
-                        location = window.LocationURL
-                        if location:
-                            if location.startswith("file:///"):
-                                # Regular file system folder
-                                explorer_path = unquote(location[8:]).replace("/", "\\")
-                            else:
-                                # Special shell folder (Recycle Bin, This PC, etc.)
-                                # Use the LocationURL directly as the identifier
-                                explorer_path = location
-                            break
-                except Exception as exc:
-                    logging.warning("Error getting LocationURL for explorer window %s: %s", hwnd, exc)
-                    continue
-        except Exception as exc:
-            logging.warning("Error accessing Shell.Application for explorer window %s: %s", hwnd, exc)
-            explorer_path = None
-
-        # Fallback: If we couldn't get LocationURL but this is an explorer window,
-        # try to detect special folders using Shell namespace GUIDs (language-independent)
-        if explorer_path is None and hwnd:
-            try:
-                # Try to get the folder CLSID/GUID for special folders via Document interface
-                shell_windows = create_dispatch("Shell.Application").Windows()
-                for window in shell_windows:
-                    try:
-                        if window.HWND == hwnd:
-                            # Access the folder path which may contain CLSID for special folders
-                            folder_path = window.Document.Folder.Self.Path
-                            if folder_path and "::{" in folder_path:
-                                # This is a CLSID path (e.g., Recycle Bin), use it directly
-                                explorer_path = folder_path
-                                break
-                    except AttributeError, Exception:
-                        # Window doesn't have Document/Folder/Self, or COM error - skip it
-                        continue
-            except Exception as exc:
-                logging.warning("Error detecting special folder for hwnd %s: %s", hwnd, exc)
+    explorer_path: str | None = _resolve_explorer_path(hwnd) if is_explorer else None
 
     return WindowContext(
         hwnd=hwnd,
@@ -139,7 +183,7 @@ def _get_process_command_line(pid: int) -> str | None:
                 bufLen = ULONG(0)
                 ntdll.NtQueryInformationProcess(hProcess, ProcessCommandLineInformation, None, 0, byref(bufLen))
 
-                if bufLen.value > 0:
+                if bufLen.value >= ctypes.sizeof(UNICODE_STRING):
                     buffer = create_string_buffer(bufLen.value)
                     status = ntdll.NtQueryInformationProcess(
                         hProcess, ProcessCommandLineInformation, buffer, bufLen.value, byref(bufLen)
@@ -147,8 +191,11 @@ def _get_process_command_line(pid: int) -> str | None:
 
                     if status >= 0:
                         unicode_str = ctypes.cast(buffer, POINTER(UNICODE_STRING)).contents
-                        if unicode_str.Buffer:
-                            return unicode_str.Buffer
+                        char_len = unicode_str.Length // 2
+                        if char_len > 0:
+                            ptr = ctypes.c_void_p.from_buffer(unicode_str, UNICODE_STRING.Buffer.offset).value
+                            if ptr:
+                                return ctypes.wstring_at(ptr, char_len)
             finally:
                 kernel32.CloseHandle(hProcess)
     except Exception as exc:

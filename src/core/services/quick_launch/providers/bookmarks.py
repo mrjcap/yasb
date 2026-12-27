@@ -1,9 +1,13 @@
+import contextlib
 import json
 import logging
 import os
 import shutil
 import sqlite3
 import tempfile
+import threading
+from pathlib import Path
+from threading import Event
 from typing import Any
 
 from core.services.quick_launch.base_provider import BaseProvider, ProviderResult
@@ -36,8 +40,9 @@ class BookmarksProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
         self._bookmarks: list[dict[str, Any]] = []
-        self._last_mtime: dict[str, float] = {}
+        self._last_mtime: dict[str, tuple[float, float]] = {}
         self._loaded = False
 
     def _get_sources(self) -> list[tuple[str, str]]:
@@ -87,40 +92,77 @@ class BookmarksProvider(BaseProvider):
                     sources.append((browser_name, db))
         return sources
 
+    @staticmethod
+    def _source_mtime(fpath: str) -> tuple[float, float]:
+        main_mtime = os.path.getmtime(fpath)
+        wal_path = fpath + "-wal"
+        try:
+            wal_mtime = os.path.getmtime(wal_path)
+        except OSError:
+            wal_mtime = 0.0
+        return (main_mtime, wal_mtime)
+
     def _needs_reload(self, sources: list[tuple[str, str]]) -> bool:
         if not self._loaded:
             return True
+        current_paths = {fpath for _, fpath in sources}
+        if current_paths != set(self._last_mtime.keys()):
+            return True
         for _, fpath in sources:
             try:
-                if os.path.getmtime(fpath) != self._last_mtime.get(fpath):
+                if self._source_mtime(fpath) != self._last_mtime.get(fpath):
                     return True
             except OSError:
-                pass
+                return True
         return False
 
-    def _load_bookmarks(self) -> None:
+    def _load_bookmarks(self, cancel_event: Event | None = None) -> bool:
+        if cancel_event and cancel_event.is_set():
+            return False
+
         sources = self._get_sources()
-        if not self._needs_reload(sources):
-            return
+        with self._lock:
+            if not self._needs_reload(sources):
+                return True
 
         bookmarks: list[dict[str, Any]] = []
+        new_mtimes: dict[str, tuple[float, float]] = {}
+        all_ok = True
         for browser_name, fpath in sources:
+            if cancel_event and cancel_event.is_set():
+                return False
             try:
-                if browser_name in _FIREFOX_PATHS:
-                    parsed = self._parse_firefox(fpath)
-                else:
-                    parsed = self._parse_chromium(fpath)
+                mtime = self._source_mtime(fpath)
+            except OSError:
+                all_ok = False
+                continue
+
+            if browser_name in _FIREFOX_PATHS:
+                ok, parsed = self._parse_firefox(fpath, cancel_event=cancel_event)
+            else:
+                ok, parsed = self._parse_chromium(fpath)
+
+            if cancel_event and cancel_event.is_set():
+                return False
+
+            if ok:
                 for bm in parsed:
                     bm["browser"] = browser_name
                 bookmarks.extend(parsed)
-                self._last_mtime[fpath] = os.path.getmtime(fpath)
-            except OSError:
-                pass
+                new_mtimes[fpath] = mtime
+            else:
+                all_ok = False
 
-        self._bookmarks = bookmarks
-        self._loaded = True
+        if cancel_event and cancel_event.is_set():
+            return False
 
-    def _parse_chromium(self, filepath: str) -> list[dict[str, Any]]:
+        with self._lock:
+            self._bookmarks = bookmarks
+            self._last_mtime = new_mtimes
+            self._loaded = all_ok
+        return True
+
+    def _parse_chromium(self, filepath: str) -> tuple[bool, list[dict[str, Any]]]:
         results: list[dict[str, Any]] = []
         try:
             with open(filepath, encoding="utf-8") as fh:
@@ -129,9 +171,10 @@ class BookmarksProvider(BaseProvider):
                 node = data.get("roots", {}).get(root_name)
                 if node:
                     self._walk_node(node, results, "")
+            return True, results
         except Exception as e:
             logging.warning("Bookmarks: chromium parse error: %s", e)
-        return results
+            return False, []
 
     def _walk_node(self, node: dict[str, Any], out: list[dict[str, Any]], folder: str) -> None:
         ntype = node.get("type")
@@ -149,26 +192,42 @@ class BookmarksProvider(BaseProvider):
             for child in node.get("children", []):
                 self._walk_node(child, out, sub)
 
-    def _parse_firefox(self, db_path: str) -> list[dict[str, Any]]:
+    def _parse_firefox(self, db_path: str, cancel_event: Event | None = None) -> tuple[bool, list[dict[str, Any]]]:
+        if cancel_event and cancel_event.is_set():
+            return False, []
         results: list[dict[str, Any]] = []
         tmp: str | None = None
         try:
             fd, tmp = tempfile.mkstemp(suffix=".sqlite", prefix="yasb_ff_bm_")
             os.close(fd)
             shutil.copy2(db_path, tmp)
-            conn = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True)
-            try:
+            for suffix in ("-wal", "-shm"):
+                companion = db_path + suffix
+                if os.path.isfile(companion):
+                    try:
+                        shutil.copy2(companion, tmp + suffix)
+                    except OSError:
+                        pass
+            if cancel_event and cancel_event.is_set():
+                return False, []
+            uri = Path(os.path.abspath(tmp)).as_uri() + "?mode=ro"
+            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as conn:
+                if cancel_event is not None:
+                    conn.set_progress_handler(lambda: 1 if cancel_event.is_set() else 0, 100)
                 rows = conn.execute(
                     "SELECT b.title, p.url "
                     "FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id "
                     "WHERE b.type = 1 AND p.url NOT LIKE 'place:%'"
                 ).fetchall()
-            finally:
-                conn.close()
+            if cancel_event and cancel_event.is_set():
+                return False, []
             for title, url in rows:
                 results.append({"title": title or url, "url": url, "folder": ""})
+            return True, results
         except Exception as e:
-            logging.warning("Bookmarks: firefox parse error: %s", e)
+            if not (cancel_event and cancel_event.is_set()):
+                logging.warning("Bookmarks: firefox parse error: %s", e)
+            return False, []
         finally:
             if tmp:
                 for suffix in ("", "-shm", "-wal"):
@@ -176,13 +235,20 @@ class BookmarksProvider(BaseProvider):
                         os.remove(tmp + suffix)
                     except OSError:
                         pass
-        return results
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
-        query = self.get_query_text(text)
-        self._load_bookmarks()
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
 
-        if not self._bookmarks:
+        query = self.get_query_text(text)
+        if not self._load_bookmarks(cancel_event=cancel_event):
+            return []
+
+        with self._lock:
+            bookmarks = list(self._bookmarks)
+
+        if not bookmarks:
             return [
                 ProviderResult(
                     title="No bookmarks found",
@@ -193,16 +259,19 @@ class BookmarksProvider(BaseProvider):
             ]
 
         if not query:
-            return [self._to_result(bm) for bm in self._bookmarks[:50]]
+            return [self._to_result(bm) for bm in bookmarks[:50]]
 
         ql = query.lower()
-        matches = [
-            bm
-            for bm in self._bookmarks
-            if ql in (bm.get("title") or "").lower()
-            or ql in (bm.get("url") or "").lower()
-            or ql in (bm.get("folder") or "").lower()
-        ]
+        matches: list[dict[str, Any]] = []
+        for bm in bookmarks:
+            if cancel_event and cancel_event.is_set():
+                return []
+            if (
+                ql in (bm.get("title") or "").lower()
+                or ql in (bm.get("url") or "").lower()
+                or ql in (bm.get("folder") or "").lower()
+            ):
+                matches.append(bm)
 
         if not matches:
             return [

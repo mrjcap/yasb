@@ -13,8 +13,8 @@ from core.utils.win32.bindings.kernel32 import (
     LoadLibraryEx,
     LoadResourceData,
 )
-from core.utils.win32.bindings.ole32 import CoInitialize
-from core.utils.win32.bindings.shell32 import SHCreateItemFromParsingName, shell32
+from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
+from core.utils.win32.bindings.shell32 import IShellItemImageFactory, SHCreateItemFromParsingName, shell32
 from core.utils.win32.bindings.user32 import (
     DestroyIcon,
     GetClassLongPtr,
@@ -130,14 +130,21 @@ def get_shell_icon(parsing_name: str, size: int) -> Image.Image | None:
 
     Above 48 px, exe/ico icons without a 256 px picture come back small inside a frame.
     """
-    CoInitialize()
-    factory = SHCreateItemFromParsingName(parsing_name)
-    if factory is None:
-        return None
+    hr = CoInitialize()
+    hbmp: int | None = None
+    factory: IShellItemImageFactory | None = None
     try:
-        hbmp = factory.GetImage(SIZE(size, size), SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
-    except COMError:
-        return None
+        factory = SHCreateItemFromParsingName(parsing_name)
+        if factory is None:
+            return None
+        try:
+            hbmp = factory.GetImage(SIZE(size, size), SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+        except COMError:
+            return None
+    finally:
+        factory = None
+        if hr >= 0:
+            CoUninitialize()
     return hbitmap_to_image(hbmp) if hbmp else None
 
 

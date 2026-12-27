@@ -322,14 +322,14 @@ Item {
             color: blinkOn ? battery.statusColor : battery.settings.blinkingColor
 
             Behavior on color {
-                ColorAnimation { duration: Math.min(150, battery.settings.blinkInterval / 2) }
+                ColorAnimation { duration: Math.min(150, Math.max(50, battery.settings.blinkInterval) / 2) }
             }
 
             // Only while charging, not while plugged in and full
             Timer {
-                interval: battery.settings.blinkInterval
+                interval: Math.max(50, battery.settings.blinkInterval)
                 repeat: true
-                running: icon.visible && battery.settings.blinkCharging && battery.info.charging
+                running: icon.visible && battery.settings.blinkCharging && battery.info.charging && (battery.Window.window?.visible ?? true)
                 onRunningChanged: {
                     if (!running)
                         icon.blinkOn = true
@@ -397,7 +397,7 @@ Item {
         title: qsTr("Battery")
         width: battery.settings.popupWidth
         // Never taller than the screen; the apps scroll instead
-        height: Math.min(popupContent.implicitHeight, battery.Screen.desktopAvailableHeight - 40)
+        height: Math.min(popupContent.implicitHeight, (battery.Screen?.desktopAvailableHeight ?? 800) - 40)
         anchor: battery
         font: battery.settings.popupFont
         theme: battery.theme
@@ -814,10 +814,11 @@ Item {
                         }
                         if (!run) {
                             const last = found[found.length - 1]
-                            run = { from: Math.max(start, level.stamp), before: last ? last.before + last.to - last.from : 0 }
+                            const from = Math.max(start, Math.min(end, level.stamp))
+                            run = { from: from, before: last ? last.before + last.to - last.from : 0 }
                             found.push(run)
                         }
-                        run.to = Math.max(run.from, levels[index + 1]?.stamp ?? end)
+                        run.to = Math.max(run.from, Math.min(end, levels[index + 1]?.stamp ?? end))
                     })
                     return found.length > 0 ? found : [{ from: start, to: end, before: 0 }]
                 }
@@ -841,7 +842,7 @@ Item {
                 // All the time the PC was on
                 readonly property real onTime: {
                     const last = runs[runs.length - 1]
-                    return last.before + last.to - last.from
+                    return Math.max(1, last.before + last.to - last.from)
                 }
                 // Each day in the middle of its time, or the hours while the PC was on, as close as there is room
                 readonly property var ticks: {
@@ -1047,7 +1048,7 @@ Item {
 
                     required property var modelData
 
-                    width: ListView.view.width
+                    width: ListView.view?.width ?? 0
                     height: 28
                     Accessible.role: Accessible.StaticText
                     Accessible.name: `${modelData.name}: ${modelData.percent}%`

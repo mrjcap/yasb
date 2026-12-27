@@ -1,0 +1,144 @@
+# pyright: reportMissingParameterType=false, reportPrivateUsage=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
+
+from __future__ import annotations
+
+import threading
+from unittest.mock import patch
+
+from PyQt6.QtGui import QGuiApplication
+
+from core.utils.win32 import hotkeys as hotkeys_mod
+from core.utils.win32.constants import MOD_ALT, MOD_CONTROL, WM_QUIT
+
+
+def test_win32_bar_001_early_stop_leaves_no_stale_queue_ready_or_tid(qapp: QGuiApplication) -> None:
+    """Reproduce WIN32-BAR-001 trace: stop() before run() publishes queue, then second stop().
+
+    Unpatched code published _thread_id and _queue_ready=True before checking _stop_requested
+    and returned early without resetting them, allowing a subsequent stop() to call
+    PostThreadMessageW(stale_tid, WM_QUIT, 0, 0) on an exited/recycled thread ID.
+    """
+    entered_peek = threading.Event()
+    allow_peek = threading.Event()
+    posted: list[tuple[int, int]] = []
+
+    class FakeUser32:
+        def PeekMessageW(self, *_args):
+            entered_peek.set()
+            allow_peek.wait(timeout=3.0)
+            return 0
+
+        def RegisterHotKey(self, *_args):
+            return 1
+
+        def UnregisterHotKey(self, *_args):
+            return 1
+
+        def GetMessageW(self, *_args):
+            return 0
+
+        def PostThreadMessageW(self, tid, msg, _w, _l):
+            posted.append((tid, msg))
+            return 1
+
+    dispatcher = hotkeys_mod.HotkeyDispatcher()
+    binding = hotkeys_mod.HotkeyBinding("ctrl+alt+f12", 0x7B, MOD_CONTROL | MOD_ALT)
+    with patch.object(hotkeys_mod, "user32", FakeUser32()):
+        listener = hotkeys_mod.HotkeyListener([binding], dispatcher, {"DISPLAY1"})
+        listener.start()
+        assert entered_peek.wait(timeout=3.0)
+
+        # State 2: first stop() sets _stop_requested=True while queue isn't ready yet
+        listener.stop()
+        # State 3: worker finishes PeekMessageW, checks _stop_requested, and exits early
+        allow_peek.set()
+        assert listener.wait(2000)
+
+        assert listener._queue_ready is False
+        assert listener._thread_id is None
+
+        # State 4-5: repeated stop() after early exit must not post WM_QUIT to a dead/recycled TID
+        listener.stop()
+
+    assert posted == []
+
+
+def test_win32_bar_001_stop_posts_wm_quit_while_holding_state_lock(qapp: QGuiApplication) -> None:
+    """Verify stop() invokes PostThreadMessageW under _state_lock so TID cannot recycle mid-call."""
+    ready = threading.Event()
+    release_get_msg = threading.Event()
+    lock_held_during_post: list[bool] = []
+    posted_msgs: list[int] = []
+
+    class FakeUser32:
+        def PeekMessageW(self, *_args):
+            return 0
+
+        def RegisterHotKey(self, *_args):
+            ready.set()
+            return 1
+
+        def UnregisterHotKey(self, *_args):
+            return 1
+
+        def GetMessageW(self, *_args):
+            release_get_msg.wait(timeout=3.0)
+            return 0
+
+        def PostThreadMessageW(self, _tid, msg, _w, _l):
+            # Non-blocking acquire on the same thread succeeds iff lock is NOT held by this thread.
+            acquired = listener._state_lock.acquire(blocking=False)
+            if acquired:
+                listener._state_lock.release()
+            lock_held_during_post.append(not acquired)
+            posted_msgs.append(msg)
+            release_get_msg.set()
+            return 1
+
+    dispatcher = hotkeys_mod.HotkeyDispatcher()
+    binding = hotkeys_mod.HotkeyBinding("ctrl+alt+f12", 0x7B, MOD_CONTROL | MOD_ALT)
+    with patch.object(hotkeys_mod, "user32", FakeUser32()):
+        listener = hotkeys_mod.HotkeyListener([binding], dispatcher, {"DISPLAY1"})
+        listener.start()
+        assert ready.wait(timeout=3.0)
+        listener.stop()
+        assert listener.wait(2000)
+
+    assert posted_msgs == [WM_QUIT]
+    assert lock_held_during_post == [True]
+    assert listener._queue_ready is False
+    assert listener._thread_id is None
+
+
+def test_win32_bar_001_zero_registered_hotkeys_clears_tid_and_prevents_stale_quit(qapp: QGuiApplication) -> None:
+    """When all RegisterHotKey calls fail and run() exits, stop() must not post WM_QUIT to stale TID."""
+    posted: list[tuple[int, int]] = []
+
+    class FakeUser32:
+        def PeekMessageW(self, *_args):
+            return 0
+
+        def RegisterHotKey(self, *_args):
+            return 0
+
+        def UnregisterHotKey(self, *_args):
+            return 1
+
+        def GetMessageW(self, *_args):
+            raise AssertionError("GetMessageW should not be called when zero hotkeys registered")
+
+        def PostThreadMessageW(self, tid, msg, _w, _l):
+            posted.append((tid, msg))
+            return 1
+
+    dispatcher = hotkeys_mod.HotkeyDispatcher()
+    binding = hotkeys_mod.HotkeyBinding("ctrl+alt+f12", 0x7B, MOD_CONTROL | MOD_ALT)
+    with patch.object(hotkeys_mod, "user32", FakeUser32()):
+        listener = hotkeys_mod.HotkeyListener([binding], dispatcher, {"DISPLAY1"})
+        listener.start()
+        assert listener.wait(2000)
+        assert listener._queue_ready is False
+        assert listener._thread_id is None
+        listener.stop()
+
+    assert posted == []

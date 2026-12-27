@@ -109,10 +109,19 @@ Item {
     Accessible.name: qsTr("Power menu")
     Accessible.onPressAction: open()
 
+    Component.onDestruction: {
+        if (opened) {
+            opened.pending = ""
+            opened.close()
+        }
+    }
+
     function open() {
         if (opened)
             return
         const screen = powerMenu.Screen
+        if (!screen)
+            return
         opened = overlay.createObject(null, {
             area: Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
         })
@@ -165,6 +174,7 @@ Item {
             id: window
 
             required property rect area
+            readonly property QtObject ownerBar: powerMenu.Window.window ?? null
             property real reveal: 0
             // The action to run once the menu has faded out, "" to only close
             property string pending: ""
@@ -199,9 +209,19 @@ Item {
             onVisibleChanged: {
                 if (visible)
                     return
+                fadeIn.stop()
+                fadeOut.stop()
+                pending = ""
                 // Cleared now, the window itself is deleted later, so the menu can open again straight away
-                powerMenu.opened = null
+                if (powerMenu && powerMenu.opened === window)
+                    powerMenu.opened = null
                 destroy()
+            }
+
+            Component.onDestruction: {
+                fadeIn.stop()
+                fadeOut.stop()
+                pending = ""
             }
 
             NumberAnimation {
@@ -227,9 +247,12 @@ Item {
 
                 ScriptAction {
                     script: {
+                        if (!window.visible)
+                            return
                         const action = window.pending
+                        window.pending = ""
                         window.close()
-                        if (action)
+                        if (action && power)
                             power.run(action)
                     }
                 }

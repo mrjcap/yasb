@@ -2,6 +2,7 @@ import ctypes
 import logging
 
 from core.utils.win32.bindings.dwmapi import DwmpActivateLivePreview, DwmSetWindowAttribute, live_preview_exported
+from core.utils.win32.bindings.user32 import IsWindow
 from core.utils.win32.constants import DWMWA_EXCLUDED_FROM_PEEK
 from core.utils.win32.undocumented import LPT_SUPERBAR
 
@@ -20,6 +21,10 @@ def activate_live_preview(activate: bool, hwnd_peek: int = 0, hwnd_caller: int =
     """
     if not live_preview_exported():
         return False
+    if activate and (not hwnd_peek or not IsWindow(hwnd_peek)):
+        return False
+    if hwnd_caller and not IsWindow(hwnd_caller):
+        hwnd_caller = 0
     try:
         hresult = DwmpActivateLivePreview(bool(activate), hwnd_peek, hwnd_caller, LPT_SUPERBAR)
     except Exception:
@@ -39,6 +44,8 @@ def activate_live_preview(activate: bool, hwnd_peek: int = 0, hwnd_caller: int =
 
 def exclude_from_peek(hwnd: int) -> bool:
     """Keep one of our own windows painted while peek fades every other one."""
+    if not hwnd:
+        return False
     try:
         value = ctypes.c_int(1)
         hresult = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, ctypes.byref(value), ctypes.sizeof(value))

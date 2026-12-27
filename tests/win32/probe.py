@@ -63,6 +63,7 @@ HEADERS = (
     "dbghelp.h",
     "sddl.h",
     "security.h",
+    "wuapi.h",
 )
 
 MISSING_HEADER_HINT = (

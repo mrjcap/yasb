@@ -6,6 +6,7 @@ TextArea {
     id: view
 
     property string markdown
+    property bool _destroyed: false
 
     readonly property bool dark: Application.styleHints.colorScheme === Qt.Dark
     property color lineColor: dark ? Qt.alpha("#ffffff", 0.0837) : Qt.alpha("#000000", 0.0803)
@@ -21,6 +22,8 @@ TextArea {
     property color criticalFill: dark ? "#442726" : "#fde7e9"
 
     function show() {
+        if (_destroyed || !textDocument)
+            return
         Markdown.show(textDocument, markdown, {
             line: lineColor,
             quote: quoteColor,
@@ -46,11 +49,12 @@ TextArea {
     selectByMouse: true
     wrapMode: TextEdit.Wrap
     background: null
+    Component.onDestruction: _destroyed = true
     onMarkdownChanged: show()
     // Later, once the colours have changed too
-    onDarkChanged: Qt.callLater(show)
+    onDarkChanged: Qt.callLater(view.show)
     onAccentColorChanged: if (markdown !== "")
-        Qt.callLater(show)
+        Qt.callLater(view.show)
     // Images load after the text
     onContentHeightChanged: Markdown.fitImages(textDocument, width)
     onWidthChanged: Markdown.fitImages(textDocument, width)

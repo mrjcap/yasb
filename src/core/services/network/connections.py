@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterator
 from typing import Any, cast
 
-from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 from winrt.windows.networking.connectivity import (
     ConnectionProfile,
     ConnectionProfileFilter,
@@ -175,6 +175,9 @@ class ConnectionWatcher(QObject):
         self._subscribers: dict[int, int] = {}
         # Exact Wi-Fi signal quality by adapter id, from WLAN events.
         self._qualities: dict[str, int] = {}
+        # Monotonic generation bumped on each WLAN signal event, and latest event generation per adapter.
+        self._quality_gen = 0
+        self._quality_gens: dict[str, int] = {}
         # This process's location access, which Windows signal changes need.
         self._location_allowed = False
         self._lock = threading.Lock()
@@ -188,11 +191,13 @@ class ConnectionWatcher(QObject):
     def subscribe(self, key: int, signal_interval: int = 0) -> None:
         with self._lock:
             self._subscribers[key] = signal_interval
-        # Set before the thread starts, so its first read includes this subscriber.
-        self._network_changed.set()
-        if self._thread is None and not self._stopping:
-            self._thread = threading.Thread(target=self._run, name="ConnectionWatcher", daemon=True)
-            self._thread.start()
+            # Set before the thread starts, so its first read includes this subscriber.
+            self._network_changed.set()
+            if self._thread is None or not self._thread.is_alive():
+                self._stopping = False
+                thread = threading.Thread(target=self._run, name="ConnectionWatcher", daemon=True)
+                thread.start()
+                self._thread = thread
         self._wake.set()
 
     def unsubscribe(self, key: int) -> None:
@@ -200,12 +205,17 @@ class ConnectionWatcher(QObject):
             self._subscribers.pop(key, None)
         self._wake.set()
 
+    @pyqtSlot()
     def stop(self) -> None:
-        self._stopping = True
+        with self._lock:
+            self._stopping = True
+            thread = self._thread
         self._wake.set()
-        if self._thread is not None:
-            self._thread.join(2)
-            self._thread = None
+        if thread is not None:
+            thread.join(2)
+            with self._lock:
+                if self._thread is thread and not thread.is_alive():
+                    self._thread = None
 
     def _on_network_changed(self) -> None:
         self._network_changed.set()
@@ -214,8 +224,8 @@ class ConnectionWatcher(QObject):
 
     def _on_location_changed(self, location: AppCapability) -> None:
         # Windows reports every change of the location settings, so act only when this process's access changes.
-        allowed = location.check_access() == AppCapabilityAccessStatus.ALLOWED
         with self._lock:
+            allowed = location.check_access() == AppCapabilityAccessStatus.ALLOWED
             if allowed == self._location_allowed:
                 return
             self._location_allowed = allowed
@@ -226,8 +236,11 @@ class ConnectionWatcher(QObject):
         if data.NotificationCode != WlanNotificationMsm.SIGNAL_QUALITY_CHANGE or not data.pData:
             return
         quality = int(ctypes.cast(data.pData, ctypes.POINTER(ctypes.c_ulong)).contents.value)
+        adapter_id = str(data.InterfaceGuid.to_uuid())
         with self._lock:
-            self._qualities = {**self._qualities, str(data.InterfaceGuid.to_uuid()): quality}
+            self._quality_gen += 1
+            self._qualities = {**self._qualities, adapter_id: quality}
+            self._quality_gens[adapter_id] = self._quality_gen
         self._wake.set()
 
     def _run(self) -> None:
@@ -237,9 +250,11 @@ class ConnectionWatcher(QObject):
         self._on_location_changed(location)
         wlan = WlanClient(self._on_wlan, WLAN_NOTIFICATION_SOURCE_MSM)
         try:
-            while not self._stopping:
+            while True:
                 self._wake.clear()
                 with self._lock:
+                    if self._stopping:
+                        break
                     subscribed = bool(self._subscribers)
                     intervals = [interval for interval in self._subscribers.values() if interval]
                 connection = self.connection
@@ -247,10 +262,13 @@ class ConnectionWatcher(QObject):
                     self._network_changed.clear()
                     connection = self._read(wlan, bool(intervals))
                 with self._lock:
+                    stopping = self._stopping
                     quality = self._qualities.get(connection["adapterId"])
+                if stopping:
+                    break
                 if connection["kind"] == "wifi" and quality is not None:
                     connection = {**connection, "signal": quality}
-                if connection != self.connection and not self._stopping:
+                if connection != self.connection:
                     self.connection = connection
                     self.changed.emit(connection)
                 # Windows reports no change of the bars, only of the exact Wi-Fi signal with location access.
@@ -273,15 +291,26 @@ class ConnectionWatcher(QObject):
             connection = DISCONNECTED
         with self._lock:
             location_allowed = self._location_allowed
-        qualities: dict[str, int] = {}
+            snapshot_gen = self._quality_gen
         # Signal changes and quality need location access. A closed handle registers again when access returns.
         if showing_signal and location_allowed and connection["kind"] == "wifi":
             if wlan.open() and wlan.notifying:
                 qualities = wlan.connected_qualities()
+                with self._lock:
+                    merged = dict(qualities)
+                    for adapter_id, quality in self._qualities.items():
+                        if self._quality_gens.get(adapter_id, 0) > snapshot_gen:
+                            merged[adapter_id] = quality
+                    self._qualities = merged
+                    self._quality_gens = {
+                        adapter_id: gen for adapter_id, gen in self._quality_gens.items() if adapter_id in merged
+                    }
+                return connection
         else:
             wlan.close()
         with self._lock:
-            self._qualities = qualities
+            self._qualities = {}
+            self._quality_gens = {}
         return connection
 
 

@@ -7,6 +7,8 @@ Supports launching profiles normally or as administrator via context menu.
 import json
 import logging
 import os
+import threading
+from threading import Event
 from typing import Any, cast
 
 from core.services.quick_launch.base_provider import (
@@ -107,13 +109,25 @@ class WindowsTerminalProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._generation = 0
         self._terminals: list[dict[str, Any]] = []
         self._loaded = False
 
-    def _discover_terminals(self) -> None:
-        """Discover installed terminal variants and load their profiles."""
-        self._terminals = []
+    def _discover_terminals(self, cancel_event: Event | None = None) -> list[dict[str, Any]] | None:
+        """Discover installed terminal variants and load their profiles with generation fencing."""
+        with self._lock:
+            if self._loaded:
+                return [dict(t) for t in self._terminals]
+            gen = self._generation
+
+        if cancel_event and cancel_event.is_set():
+            return None
+
+        terminals: list[dict[str, Any]] = []
         for variant in _TERMINAL_VARIANTS:
+            if cancel_event and cancel_event.is_set():
+                return None
             settings_path = _find_settings_path(variant["package"])
             if not settings_path:
                 continue
@@ -129,7 +143,7 @@ class WindowsTerminalProvider(BaseProvider):
                     continue
                 guid = profile.get("guid", "")
                 commandline = profile.get("commandline", "")
-                self._terminals.append(
+                terminals.append(
                     {
                         "name": name,
                         "guid": guid,
@@ -141,18 +155,34 @@ class WindowsTerminalProvider(BaseProvider):
                         "is_default": guid == default_guid,
                     }
                 )
-        self._loaded = True
+
+        if cancel_event and cancel_event.is_set():
+            return None
+
+        with self._lock:
+            if gen != self._generation:
+                return None
+            self._terminals = terminals
+            self._loaded = True
+            return [dict(t) for t in self._terminals]
 
     def on_deactivate(self) -> None:
         """Clear cached profiles so the next popup open re-discovers installations."""
-        self._loaded = False
-        self._terminals = []
+        with self._lock:
+            self._generation += 1
+            self._loaded = False
+            self._terminals = []
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
-        if not self._loaded:
-            self._discover_terminals()
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
 
-        if not self._terminals:
+        terminals = self._discover_terminals(cancel_event=cancel_event)
+        if terminals is None:
+            return []
+
+        if not terminals:
             return [
                 ProviderResult(
                     title="No Windows Terminal installation found",
@@ -167,13 +197,13 @@ class WindowsTerminalProvider(BaseProvider):
 
         # Group by terminal variant
         variants_seen: list[str] = []
-        for terminal in self._terminals:
+        for terminal in terminals:
             vid = terminal["variant_id"]
             if vid not in variants_seen:
                 variants_seen.append(vid)
 
         for vid in variants_seen:
-            variant_profiles = [t for t in self._terminals if t["variant_id"] == vid]
+            variant_profiles = [t for t in terminals if t["variant_id"] == vid]
             if query:
                 variant_profiles = [
                     t

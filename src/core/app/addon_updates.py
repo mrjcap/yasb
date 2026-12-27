@@ -2,6 +2,8 @@
 
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 import zipfile
@@ -68,10 +70,30 @@ def _read_state() -> dict[str, Any]:
 
 
 def _write_state(state: dict[str, Any]) -> None:
+    tmp_path: str | None = None
     try:
-        app_data_path(STATE_FILE).write_text(json.dumps(state), encoding="utf-8")
+        path = app_data_path(STATE_FILE)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=".update_check.",
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+            tmp_path = file.name
+            json.dump(state, file)
+        os.replace(tmp_path, path)
+        tmp_path = None
     except OSError as e:
         logging.warning("Could not save %s: %s", STATE_FILE, e)
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 class AddonUpdateChecker(QObject):
@@ -87,7 +109,11 @@ class AddonUpdateChecker(QObject):
         self._timer.setInterval(CHECK_EVERY_MS)
         self._timer.timeout.connect(self.check)
         self._timer.start()
-        QTimer.singleShot(FIRST_CHECK_MS, self.check)
+        self._first_timer = QTimer(self)
+        self._first_timer.setSingleShot(True)
+        self._first_timer.setInterval(FIRST_CHECK_MS)
+        self._first_timer.timeout.connect(self.check)
+        self._first_timer.start()
 
     def check(self) -> None:
         if self._checking or not addon_settings.load().check_updates:
@@ -121,8 +147,9 @@ class AddonUpdateChecker(QObject):
         told = _read_state().get("told")
         told = cast(dict[str, Any], told) if isinstance(told, dict) else {}
         new = [update for update in updates if told.get(update[0]) != update[2]]
-        _write_state({"checked": time.time(), "told": {addon_id: version for addon_id, _, version in updates}})
+        next_told = {addon_id: version for addon_id, _, version in updates}
         if not new:
+            _write_state({"checked": time.time(), "told": next_told})
             return
         title, text = message(updates)
         try:
@@ -135,3 +162,6 @@ class AddonUpdateChecker(QObject):
             )
         except Exception:
             logging.exception("Could not show the addon update notification")
+            _write_state({"checked": time.time(), "told": told})
+            return
+        _write_state({"checked": time.time(), "told": next_told})
