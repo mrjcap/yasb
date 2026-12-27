@@ -1,12 +1,19 @@
 import logging
 import re
+import threading
 import winreg
 import xml.etree.ElementTree as ET
 from ctypes import COMError
 from pathlib import Path
+from typing import Any
 
 from comtypes import GUID
 from winrt.windows.applicationmodel import AppInfo
+
+_install_folder_lock = threading.Lock()
+_install_folder_cache: dict[str, Path | None] = {}
+_install_folder_appinfo: Any = AppInfo
+_INSTALL_FOLDER_CACHE_MAX = 256
 
 from core.services.taskbar.shortcut_resolver import find_shortcut_by_aumid
 from core.utils.shell_utils import shell_open
@@ -82,10 +89,19 @@ def _find_activator(aumid: str) -> GUID | None:
             return GUID(winreg.QueryValueEx(key, "CustomActivator")[0])
     except OSError, TypeError, ValueError:
         pass
+    # Packaged apps (Family!AppId) declare their activator in AppxManifest.xml; check it before scanning Start Menu.
+    if "!" in aumid:
+        manifest_clsid = _manifest_activator(get_install_folder(aumid), aumid.partition("!")[2])
+        if manifest_clsid is not None:
+            return manifest_clsid
     shortcut = find_shortcut_by_aumid(aumid)
     store = SHGetPropertyStoreFromParsingName(shortcut[0]) if shortcut is not None else None
     clsid = get_clsid_property(store, PKEY_AppUserModel_ToastActivatorCLSID) if store is not None else None
-    return clsid if clsid is not None else _manifest_activator(get_install_folder(aumid), aumid.partition("!")[2])
+    if clsid is not None:
+        return clsid
+    if "!" not in aumid:
+        return _manifest_activator(get_install_folder(aumid), aumid.partition("!")[2])
+    return None
 
 
 def _manifest_activator(folder: Path | None, app_id: str) -> GUID | None:
@@ -104,9 +120,24 @@ def _manifest_activator(folder: Path | None, app_id: str) -> GUID | None:
 
 def get_install_folder(aumid: str) -> Path | None:
     # the listener's AppInfo doesn't implement Package (E_NOINTERFACE), a fresh lookup does
+    if not aumid:
+        return None
+    global _install_folder_appinfo
+    use_cache = AppInfo is _install_folder_appinfo
+    if use_cache:
+        with _install_folder_lock:
+            if aumid in _install_folder_cache:
+                return _install_folder_cache[aumid]
     try:
         folder = AppInfo.get_from_app_user_model_id(aumid).package.installed_path
     except Exception as e:
         logging.warning("No install folder for %s: %s", aumid, e)
-        return None
-    return Path(folder) if folder else None
+        result = None
+    else:
+        result = Path(folder) if folder else None
+    if use_cache:
+        with _install_folder_lock:
+            if len(_install_folder_cache) >= _INSTALL_FOLDER_CACHE_MAX:
+                _install_folder_cache.clear()
+            _install_folder_cache[aumid] = result
+    return result

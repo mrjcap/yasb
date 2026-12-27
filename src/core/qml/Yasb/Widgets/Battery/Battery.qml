@@ -871,7 +871,16 @@ Item {
                 }
 
                 function timeX(stamp: real): real {
-                    const run = runs.filter(run => run.from <= stamp).pop() ?? runs[0]
+                    let lo = 0
+                    let hi = runs.length - 1
+                    while (lo < hi) {
+                        const mid = (lo + hi + 1) >> 1
+                        if (runs[mid].from <= stamp)
+                            lo = mid
+                        else
+                            hi = mid - 1
+                    }
+                    const run = runs[lo]
                     return (run.before + Math.min(stamp, run.to) - run.from) / onTime * plot.width
                 }
 

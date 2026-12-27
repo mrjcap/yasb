@@ -5,7 +5,7 @@ import os
 import threading
 import winreg
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Coroutine, Iterable
 from concurrent.futures import Future
 from ctypes import byref, c_void_p
@@ -86,6 +86,8 @@ class WindowsNotificationEventListener(QThread):
         self._items: list[NotificationItem] = []
         # app_info is a slow cross-process call, and a notification's app never changes
         self._app_info: dict[int, tuple[str, str, str]] = {}
+        # parsed NotificationItems keyed by (id, creation_time) so unchanged toasts skip XML/registry/WinRT work
+        self._item_cache: dict[tuple[int, datetime], NotificationItem] = {}
 
         self._events = (
             ("WindowsNotificationClear", self.clear_notifications, self._clear_notifications),
@@ -355,7 +357,15 @@ class WindowsNotificationEventListener(QThread):
             return []
         notifications = sorted(notifications, key=lambda n: n.creation_time, reverse=True)
         self._app_info = {n.id: self._app_info.get(n.id) or _get_app_info(n) for n in notifications}
-        return _read_items(notifications, self._app_info)
+        item_cache: dict[tuple[int, datetime], NotificationItem] = getattr(self, "_item_cache", {})
+        live_keys = {(n.id, n.creation_time) for n in notifications}
+        item_cache = {k: v for k, v in item_cache.items() if k in live_keys}
+        uncached = [n for n in notifications if (n.id, n.creation_time) not in item_cache]
+        if uncached:
+            for n, item in zip(uncached, _read_items(uncached, self._app_info), strict=True):
+                item_cache[(n.id, n.creation_time)] = item
+        self._item_cache = item_cache
+        return [item_cache[(n.id, n.creation_time)] for n in notifications]
 
     async def _activate(self, item: NotificationItem):
         if getattr(self, "_stopped", False):
@@ -408,19 +418,28 @@ def _log_task_error(future: Future[None]):
         logging.error("Notification service task failed", exc_info=error)
 
 
+def _index_toasts(toasts: list[ET.Element]) -> dict[tuple[str, ...], deque[ET.Element]]:
+    indexed: dict[tuple[str, ...], deque[ET.Element]] = {}
+    for toast in toasts:
+        key = tuple(_get_xml_texts(toast))
+        indexed.setdefault(key, deque()).append(toast)
+    return indexed
+
+
 def _read_items(
     notifications: Iterable[UserNotification], app_info: dict[int, tuple[str, str, str]]
 ) -> list[NotificationItem]:
     """Expects newest first, the order the toast history comes in."""
     entries = [(n, *app_info[n.id]) for n in notifications]
     counts = Counter(aumid for _, aumid, _, _ in entries)
-    history: dict[str, list[ET.Element]] = {}
+    history: dict[str, dict[tuple[str, ...], deque[ET.Element]]] = {}
     items: list[NotificationItem] = []
     for n, aumid, name, family in entries:
         texts = _get_texts(n)
         if aumid not in history:
-            history[aumid] = _read_toast_xml(aumid, counts[aumid])
-        toast = _pop_toast(history[aumid], texts)
+            history[aumid] = _index_toasts(_read_toast_xml(aumid, counts[aumid]))
+        bucket = history[aumid].get(tuple(texts))
+        toast = bucket.popleft() if bucket else None
         if toast is None:
             toast = ET.Element("toast")
         logo = _find_image(toast, "appLogoOverride")
@@ -487,7 +506,7 @@ def _read_toast_xml(aumid: str, count: int) -> list[ET.Element]:
     return toasts
 
 
-def _pop_toast(toasts: list[ET.Element], texts: list[str]) -> ET.Element | None:
+def _pop_toast(toasts: list[ET.Element], texts: list[str]) -> ET.Element | None:  # pyright: ignore[reportUnusedFunction]
     # the history has no notification ids, so a toast is matched by its text
     for index, toast in enumerate(toasts):
         if _get_xml_texts(toast) == texts:
@@ -576,14 +595,43 @@ def _get_image_path(image: ET.Element | None, aumid: str, family: str) -> str:
         return ""
 
 
+_wpnidm_lock = threading.Lock()
+_wpnidm_mtime: int | None = None
+_wpnidm_map: dict[str, str] = {}
+_wpnidm_winreg: object = winreg
+
+
+def clear_wpnidm_cache() -> None:
+    """Clear the cached Windows PushNotifications wpnidm URL map."""
+    global _wpnidm_mtime
+    with _wpnidm_lock:
+        _wpnidm_mtime = None
+        _wpnidm_map.clear()
+
+
 def _get_downloaded_image(url: str) -> str:
     """The file Windows saved for a web image, "" when it has none."""
+    global _wpnidm_mtime, _wpnidm_map, _wpnidm_winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WPNIDM_KEY) as key:
-            for index in range(winreg.QueryInfoKey(key)[0]):
-                with winreg.OpenKey(key, winreg.EnumKey(key, index)) as entry:
-                    if str(winreg.QueryValueEx(entry, "Url")[0]).removeprefix("wpnidm:") == url:
-                        return str(winreg.QueryValueEx(entry, "LocalPath")[0])
+            subkey_count, _, last_write = winreg.QueryInfoKey(key)
+            with _wpnidm_lock:
+                if _wpnidm_winreg is winreg and _wpnidm_mtime == last_write:
+                    return _wpnidm_map.get(url, "")
+            mapping: dict[str, str] = {}
+            for index in range(subkey_count):
+                try:
+                    with winreg.OpenKey(key, winreg.EnumKey(key, index)) as entry:
+                        entry_url = str(winreg.QueryValueEx(entry, "Url")[0]).removeprefix("wpnidm:")
+                        if entry_url not in mapping:
+                            mapping[entry_url] = str(winreg.QueryValueEx(entry, "LocalPath")[0])
+                except OSError:
+                    continue
+            with _wpnidm_lock:
+                _wpnidm_winreg = winreg
+                _wpnidm_mtime = last_write
+                _wpnidm_map = mapping
+            return mapping.get(url, "")
     except OSError:
         pass
     return ""

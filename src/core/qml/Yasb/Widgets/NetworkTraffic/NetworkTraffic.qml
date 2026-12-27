@@ -864,7 +864,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 24; height: 24
                             visible: monitor.data.connected && monitor.history.loading
-                            running: visible
+                            running: visible && popup.visible
                             palette.dark: networkTraffic.settings.popupSecondaryTextColor
                         }
                         Text {

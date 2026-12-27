@@ -797,18 +797,27 @@ class FileSearchProvider(BaseProvider):
                 description = f"{size_str} - {parent}" if size_str else parent
             else:
                 description = ""
-            preview = self._build_file_preview(path, name, is_folder, size)
             results.append(
                 ProviderResult(
                     title=name,
                     description=description,
                     icon_path=_get_file_icon(name, is_folder),
                     provider=self.name,
-                    action_data={"path": path, "is_folder": is_folder},
-                    preview=preview,
+                    action_data={"path": path, "is_folder": is_folder, "size": size},
                 )
             )
         return results
+
+    def get_preview(self, result: ProviderResult) -> dict[str, Any]:
+        if result.preview:
+            return result.preview
+        path = str(result.action_data.get("path", ""))
+        if not path:
+            return {}
+        is_folder = bool(result.action_data.get("is_folder", False))
+        size = int(result.action_data.get("size", 0) or 0)
+        result.preview = self._build_file_preview(path, result.title, is_folder, size)
+        return result.preview
 
     def _build_file_preview(self, path: str, name: str, is_folder: bool, size: int) -> dict[str, Any]:
         """Build a toggleable preview dict with file/folder metadata."""

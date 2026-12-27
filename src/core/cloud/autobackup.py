@@ -22,10 +22,12 @@ def entries(exclude: tuple[str, ...] = ()) -> dict[str, str]:
     root = Path(DEFAULT_CONFIG_DIRECTORY)
     found: dict[str, str] = {}
     for candidate in collect_files(root, exclude):
-        try:
-            mtime = candidate.absolute.stat().st_mtime_ns
-        except OSError:
-            continue
+        mtime = candidate.mtime_ns
+        if not mtime:
+            try:
+                mtime = candidate.absolute.stat().st_mtime_ns
+            except OSError:
+                continue
         found[candidate.relative] = f"{candidate.size}:{mtime}"
     return found
 

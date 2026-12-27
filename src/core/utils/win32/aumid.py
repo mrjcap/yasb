@@ -159,21 +159,42 @@ def _find_window_by_aumid(aumid: str, fallback_process_name: str | None) -> int 
     return None
 
 
-def get_pid_for_window_aumid(aumid: str) -> int | None:
+def _window_property_aumid(hwnd: int) -> str | None:
+    """Read PKEY_AppUserModel_ID from a window's IPropertyStore (caller owns COM apartment)."""
+    store: IPropertyStore | None = None
+    try:
+        store = SHGetPropertyStoreForWindow(hwnd)
+        if store is not None:
+            return get_string_property(store, PKEY_AppUserModel_ID)
+    finally:
+        store = None
+    return None
+
+
+def get_pid_for_window_aumid(aumid: str, *, check_process: bool = True) -> int | None:
     """PID of a visible window whose AppUserModelID matches, ignoring case (shell property store)."""
     if not aumid:
         return None
 
     target = aumid.lower()
-    for hwnd in _top_level_windows():
-        if not IsWindowVisible(hwnd):
-            continue
-        window_aumid = get_aumid_for_window(hwnd)
-        if window_aumid and window_aumid.lower() == target:
-            pid = _window_pid(hwnd)
-            if pid:
-                return pid
+    use_fast_prop = not check_process and get_aumid_for_window is _DEFAULT_GET_AUMID_FOR_WINDOW
+    hr = CoInitialize() if use_fast_prop else -1
+    try:
+        for hwnd in _top_level_windows():
+            if not IsWindowVisible(hwnd):
+                continue
+            window_aumid = _window_property_aumid(hwnd) if use_fast_prop else get_aumid_for_window(hwnd)
+            if window_aumid and window_aumid.lower() == target:
+                pid = _window_pid(hwnd)
+                if pid:
+                    return pid
+    finally:
+        if use_fast_prop and hr >= 0:
+            CoUninitialize()
     return None
+
+
+_DEFAULT_GET_AUMID_FOR_WINDOW = get_aumid_for_window
 
 
 def _top_level_windows() -> list[int]:

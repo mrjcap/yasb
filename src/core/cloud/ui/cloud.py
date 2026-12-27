@@ -35,7 +35,11 @@ from core.cloud.settings import Settings as CloudSettings
 from core.cloud.settings import clean_rules
 from core.cloud.settings import load as load_settings
 from core.cloud.settings import save as save_settings
-from core.cloud.snapshot import ALWAYS_INCLUDE, collect_files
+from core.cloud.snapshot import (
+    ALWAYS_INCLUDE,
+    _is_excluded_file,  # pyright: ignore[reportPrivateUsage]
+    collect_files,
+)
 from core.cloud.ui.backups import BackupModel
 from core.cloud.ui.sign_in import SignInFlow
 from core.utils.qml import qml_property
@@ -597,14 +601,16 @@ class Cloud(QObject):
 
     @pyqtSlot()
     def previewExcluded(self) -> None:
-        """Collect twice, with and without the rules, and report the difference."""
+        """Walk once and apply the exclusion rules in memory to report the difference."""
         try:
             root = Path(DEFAULT_CONFIG_DIRECTORY)
             everything = collect_files(root)
-            kept = collect_files(root, self._settings.exclude)
         except SnapshotError as exc:
             self._message("Could Not Read Your Configuration", str(exc))
             return
+
+        rules = self._settings.exclude
+        kept = [c for c in everything if not _is_excluded_file(c.absolute.name, c.relative, rules)]
 
         removed = len(everything) - len(kept)
         if removed:

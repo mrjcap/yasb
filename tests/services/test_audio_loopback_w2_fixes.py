@@ -560,8 +560,10 @@ def test_aud05_loopback_normalizes_attach_detach_magnitudes_and_publish_frame(
 
         samples = [0.5 * math.sin(i * 0.1) for i in range(FFT_SIZE)]
         with svc._lock:
-            svc._ring_l = list(samples)
-            svc._ring_r = list(samples)
+            svc._ring_l.clear()
+            svc._ring_l.extend(samples)
+            svc._ring_r.clear()
+            svc._ring_r.extend(samples)
         svc._last_emit_ns = 0
         svc._frame_pending = False
 

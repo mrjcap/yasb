@@ -2,12 +2,150 @@
 
 import os
 import re
+import threading
+import time
 from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 
 from core.utils.win32.aumid import get_aumid_from_shortcut
+from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.utils.win32.bindings.shell32 import read_shortcut
+
+_DEFAULT_READ_SHORTCUT = read_shortcut
+_DEFAULT_GET_AUMID = get_aumid_from_shortcut
+_INDEX_TTL_S = 2.0
+
+
+class _StartMenuIndex:
+    """Lazy, mtime-validated Start Menu shortcut index for O(1) positive and negative lookups."""
+
+    def __init__(self, roots: tuple[Path, ...], root_mtimes: tuple[int, ...], checked_at: float) -> None:
+        self.roots = roots
+        self.root_mtimes = root_mtimes
+        self.checked_at = checked_at
+        self._lnk_files: tuple[Path, ...] | None = None
+        self._by_stem: dict[str, tuple[str, str]] | None = None
+        self._by_aumid: dict[str, tuple[str, str]] | None = None
+        self._by_target: dict[str, list[tuple[str, str, str]]] | None = None
+        self._by_lower_stem: dict[str, list[tuple[str, str]]] | None = None
+
+    def lnk_files(self) -> tuple[Path, ...]:
+        if self._lnk_files is None:
+            found: list[Path] = []
+            for base_path in self.roots:
+                if not base_path.exists():
+                    continue
+                try:
+                    found.extend(base_path.rglob("*.lnk"))
+                except Exception:
+                    continue
+            self._lnk_files = tuple(found)
+        return self._lnk_files
+
+    def by_stem(self) -> dict[str, tuple[str, str]]:
+        if self._by_stem is None:
+            mapping: dict[str, tuple[str, str]] = {}
+            for shortcut_file in self.lnk_files():
+                stem = canonical_display_key(shortcut_file.stem)
+                if stem and stem not in mapping:
+                    mapping[stem] = (str(shortcut_file), shortcut_file.stem)
+            self._by_stem = mapping
+        return self._by_stem
+
+    def by_aumid(self) -> dict[str, tuple[str, str]]:
+        if self._by_aumid is None:
+            mapping: dict[str, tuple[str, str]] = {}
+            hr = CoInitialize()
+            try:
+                for lnk_file in self.lnk_files():
+                    try:
+                        shortcut_aumid = get_aumid_from_shortcut(str(lnk_file))
+                        if shortcut_aumid and shortcut_aumid not in mapping:
+                            mapping[shortcut_aumid] = (str(lnk_file), lnk_file.stem)
+                    except Exception:
+                        continue
+            finally:
+                if hr >= 0:
+                    CoUninitialize()
+            self._by_aumid = mapping
+        return self._by_aumid
+
+    def by_target(self) -> tuple[dict[str, list[tuple[str, str, str]]], dict[str, list[tuple[str, str]]]]:
+        if self._by_target is None or self._by_lower_stem is None:
+            target_map: dict[str, list[tuple[str, str, str]]] = {}
+            stem_map: dict[str, list[tuple[str, str]]] = {}
+            hr = CoInitialize()
+            try:
+                for lnk_file in self.lnk_files():
+                    try:
+                        shortcut = read_shortcut(str(lnk_file))
+                        target = shortcut.target if shortcut else ""
+                        if not target:
+                            continue
+                        norm_target = normalize_path(target)
+                        lnk_str = str(lnk_file)
+                        shortcut_name = lnk_file.stem
+                        lower_name = shortcut_name.lower()
+                        target_map.setdefault(norm_target, []).append((lnk_str, shortcut_name, lower_name))
+                        stem_map.setdefault(lower_name, []).append((lnk_str, shortcut_name))
+                    except Exception:
+                        continue
+            finally:
+                if hr >= 0:
+                    CoUninitialize()
+            self._by_target = target_map
+            self._by_lower_stem = stem_map
+        return self._by_target, self._by_lower_stem
+
+
+_index_lock = threading.Lock()
+_cached_index: _StartMenuIndex | None = None
+_cached_index_fns: tuple[object, object] | None = None
+
+
+def _roots_mtime_signature(roots: tuple[Path, ...]) -> tuple[int, ...]:
+    mtimes: list[int] = []
+    for root in roots:
+        try:
+            mtimes.append(os.stat(root).st_mtime_ns)
+        except OSError:
+            mtimes.append(-1)
+    return tuple(mtimes)
+
+
+def _get_start_menu_index() -> _StartMenuIndex:
+    global _cached_index, _cached_index_fns
+    roots = _start_menu_search_roots()
+    fns = (read_shortcut, get_aumid_from_shortcut)
+    now = time.monotonic()
+    with _index_lock:
+        idx = _cached_index
+        if idx is not None and _cached_index_fns == fns and idx.roots == roots:
+            if now - idx.checked_at < _INDEX_TTL_S:
+                # Re-stat the 2 root folders (~15 us) so newly added files invalidate immediately.
+                mtimes = _roots_mtime_signature(roots)
+                if mtimes == idx.root_mtimes:
+                    return idx
+            else:
+                mtimes = _roots_mtime_signature(roots)
+                if mtimes == idx.root_mtimes:
+                    idx.checked_at = now
+                    return idx
+        else:
+            mtimes = _roots_mtime_signature(roots)
+        idx = _StartMenuIndex(roots, mtimes, now)
+        _cached_index = idx
+        _cached_index_fns = fns
+        return idx
+
+
+def clear_shortcut_index() -> None:
+    """Clear the cached Start Menu shortcut index."""
+    global _cached_index, _cached_index_fns
+    with _index_lock:
+        _cached_index = None
+        _cached_index_fns = None
 
 
 @lru_cache(maxsize=1)
@@ -143,20 +281,12 @@ def find_shortcut_by_name(
         if cached_path and not os.path.exists(cached_path):
             shortcut_name_cache.pop(name, None)
 
-    for base_path in _start_menu_search_roots():
-        if not base_path.exists():
-            continue
-        try:
-            for shortcut_file in base_path.rglob("*.lnk"):
-                stem = canonical_display_key(shortcut_file.stem)
-                if not stem:
-                    continue
-                if stem in normalized:
-                    shortcut_str = str(shortcut_file)
-                    shortcut_name_cache[stem] = shortcut_str
-                    return shortcut_str, shortcut_file.stem
-        except Exception:
-            continue
+    by_stem = _get_start_menu_index().by_stem()
+    for name in normalized:
+        hit = by_stem.get(name)
+        if hit is not None and os.path.exists(hit[0]):
+            shortcut_name_cache[name] = hit[0]
+            return hit
 
     return None
 
@@ -175,22 +305,9 @@ def find_shortcut_by_aumid(aumid: str) -> tuple[str, str] | None:
     if not aumid:
         return None
 
-    for base_path in _start_menu_search_roots():
-        if not base_path.exists():
-            continue
-
-        try:
-            for lnk_file in base_path.rglob("*.lnk"):
-                try:
-                    shortcut_aumid = get_aumid_from_shortcut(str(lnk_file))
-                    if shortcut_aumid == aumid:
-                        return str(lnk_file), lnk_file.stem
-                except Exception:
-                    # Skip shortcuts we can't read
-                    continue
-        except Exception:
-            continue
-
+    hit = _get_start_menu_index().by_aumid().get(aumid)
+    if hit is not None and os.path.exists(hit[0]):
+        return hit
     return None
 
 
@@ -230,50 +347,34 @@ def find_app_shortcut(
     candidate_terms = [c.lower() for c in candidate_names if c]
 
     exe_name = Path(exe_path).stem.lower()
+    target_map, stem_map = _get_start_menu_index().by_target()
 
-    for base_path in _start_menu_search_roots():
-        if not base_path.exists():
+    seen_paths: set[str] = set()
+    candidates: list[tuple[str, str, str]] = []
+    for variant in target_variants:
+        for entry in target_map.get(variant, ()):
+            if entry[0] not in seen_paths:
+                seen_paths.add(entry[0])
+                candidates.append(entry)
+    for lnk_str, shortcut_name in stem_map.get(exe_name, ()):
+        if lnk_str not in seen_paths:
+            seen_paths.add(lnk_str)
+            candidates.append((lnk_str, shortcut_name, exe_name))
+
+    for lnk_str, shortcut_name, lower_name in candidates:
+        if not os.path.exists(lnk_str):
             continue
+        score = 0
+        for idx, term in enumerate(candidate_terms):
+            if lower_name == term:
+                score = max(score, 100 - idx * 10)
+            elif term and term in lower_name:
+                score = max(score, 70 - idx * 10)
 
-        try:
-            for lnk_file in base_path.rglob("*.lnk"):
-                try:
-                    shortcut = read_shortcut(str(lnk_file))
-                    target = shortcut.target if shortcut else ""
-                    if not target:
-                        continue
-
-                    normalized_shortcut_target = normalize_path(target)
-                    shortcut_name = lnk_file.stem
-                    lower_name = shortcut_name.lower()
-
-                    is_match = False
-                    if normalized_shortcut_target in target_variants:
-                        is_match = True
-                    elif exe_name == lower_name:
-                        is_match = True
-
-                    if not is_match:
-                        continue
-
-                    score = 0
-                    for idx, term in enumerate(candidate_terms):
-                        if lower_name == term:
-                            score = max(score, 100 - idx * 10)
-                        elif term and term in lower_name:
-                            score = max(score, 70 - idx * 10)
-
-                    if best_match_path is None or score > best_score:
-                        best_match_path = str(lnk_file)
-                        best_match_name = shortcut_name
-                        best_score = score
-                    if best_score >= 100:
-                        break
-                except Exception:
-                    continue
-        except Exception:
-            continue
-
+        if best_match_path is None or score > best_score:
+            best_match_path = lnk_str
+            best_match_name = shortcut_name
+            best_score = score
         if best_score >= 100:
             break
 

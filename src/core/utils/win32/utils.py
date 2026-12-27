@@ -1,10 +1,12 @@
 import ctypes
 import logging
+import os
 import platform
+import threading
 from collections.abc import Collection
 from contextlib import suppress
 from ctypes import byref
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from PyQt6.QtGui import QCursor, QGuiApplication, QScreen
 from winrt.windows.applicationmodel import Package
@@ -223,6 +225,63 @@ def _package_app_name(package: Package, aumid: str | None = None) -> str | None:
     return None
 
 
+_APP_NAME_CACHE_MAX = 512
+_app_name_cache_lock = threading.Lock()
+_package_name_cache: dict[str, str | None] = {}
+_exe_name_cache: dict[tuple[str, int], str | None] = {}
+_package_app_cache: dict[str, tuple[str | None, str | None]] = {}
+_aumid_name_cache: dict[str, str | None] = {}
+_DEFAULT_PACKAGE_MANAGER: Any = PackageManager
+_DEFAULT_GET_VERSION_STRINGS: Any = get_version_strings
+
+
+def clear_app_name_caches() -> None:
+    """Clear bounded WinRT/PE app display-name caches."""
+    with _app_name_cache_lock:
+        _package_name_cache.clear()
+        _exe_name_cache.clear()
+        _package_app_cache.clear()
+        _aumid_name_cache.clear()
+
+
+def _app_name_for_package(package_full_name: str) -> str | None:
+    use_cache = PackageManager is _DEFAULT_PACKAGE_MANAGER
+    if use_cache:
+        with _app_name_cache_lock:
+            if package_full_name in _package_name_cache:
+                return _package_name_cache[package_full_name]
+    package = _find_package(package_full_name)
+    result = _package_app_name(package) if package else None
+    if use_cache:
+        with _app_name_cache_lock:
+            if len(_package_name_cache) >= _APP_NAME_CACHE_MAX:
+                _package_name_cache.clear()
+            _package_name_cache[package_full_name] = result
+    return result
+
+
+def _app_name_for_exe(exe_path: str) -> str | None:
+    use_cache = get_version_strings is _DEFAULT_GET_VERSION_STRINGS
+    cache_key: tuple[str, int] | None = None
+    if use_cache:
+        try:
+            mtime_ns = os.stat(exe_path).st_mtime_ns
+        except OSError:
+            mtime_ns = -1
+        cache_key = (exe_path.lower(), mtime_ns)
+        with _app_name_cache_lock:
+            if cache_key in _exe_name_cache:
+                return _exe_name_cache[cache_key]
+    names = get_version_strings(exe_path, ("FileDescription", "ProductName"))
+    result = names.get("FileDescription") or names.get("ProductName")
+    if use_cache and cache_key is not None:
+        with _app_name_cache_lock:
+            if len(_exe_name_cache) >= _APP_NAME_CACHE_MAX:
+                _exe_name_cache.clear()
+            _exe_name_cache[cache_key] = result
+    return result
+
+
 def get_app_name_from_pid(pid: int) -> str | None:
     """The Store app name of a packaged process, else the FileDescription or ProductName of its exe."""
     try:
@@ -236,11 +295,9 @@ def get_app_name_from_pid(pid: int) -> str | None:
             CloseHandle(h_process)
 
         if package_full_name:
-            package = _find_package(package_full_name)
-            return _package_app_name(package) if package else None
+            return _app_name_for_package(package_full_name)
         if exe_path:
-            names = get_version_strings(exe_path, ("FileDescription", "ProductName"))
-            return names.get("FileDescription") or names.get("ProductName")
+            return _app_name_for_exe(exe_path)
     except Exception as e:
         logging.warning("Failed to get app name for PID %s: %s", pid, e)
     return None
@@ -248,33 +305,64 @@ def get_app_name_from_pid(pid: int) -> str | None:
 
 def get_package_app(family: str) -> tuple[str | None, str | None]:
     """The name of an installed package, and the AUMID of its only app, or of the one named like the package."""
+    use_cache = PackageManager is _DEFAULT_PACKAGE_MANAGER
+    if use_cache:
+        with _app_name_cache_lock:
+            if family in _package_app_cache:
+                return _package_app_cache[family]
+    result: tuple[str | None, str | None] = (None, None)
     try:
         package = next(iter(PackageManager().find_packages_for_user("", family)), None)
-        if package is None:
-            return None, None
-        entries = list(package.get_app_list_entries())
-        if len(entries) == 1:
-            return _package_app_name(package), entries[0].app_user_model_id
-        name = package.display_name
-        return name, next(
-            (entry.app_user_model_id for entry in entries if entry.display_info.display_name == name), None
-        )
+        if package is not None:
+            entries = list(package.get_app_list_entries())
+            if len(entries) == 1:
+                result = (_package_app_name(package), entries[0].app_user_model_id)
+            else:
+                name = package.display_name
+                result = (
+                    name,
+                    next(
+                        (entry.app_user_model_id for entry in entries if entry.display_info.display_name == name),
+                        None,
+                    ),
+                )
     except Exception as e:
         logging.warning("Failed to get the app of package %s: %s", family, e)
         return None, None
+    if use_cache:
+        with _app_name_cache_lock:
+            if len(_package_app_cache) >= _APP_NAME_CACHE_MAX:
+                _package_app_cache.clear()
+            _package_app_cache[family] = result
+    return result
 
 
 def get_app_name_from_aumid(aumid: str) -> str | None:
     """The Store app name of an AUMID, such as a Microsoft Store app or an Edge PWA."""
+    if not aumid:
+        return None
+    use_cache = PackageManager is _DEFAULT_PACKAGE_MANAGER
+    if use_cache:
+        with _app_name_cache_lock:
+            if aumid in _aumid_name_cache:
+                return _aumid_name_cache[aumid]
     family = aumid.split("!")[0]
+    result: str | None = None
     try:
-        for package in PackageManager().find_packages_for_user(""):
+        for package in PackageManager().find_packages_for_user("", family):
             with suppress(Exception):
-                if package.id.family_name == family and (name := _package_app_name(package, aumid)):
-                    return name
+                if name := _package_app_name(package, aumid):
+                    result = name
+                    break
     except Exception as e:
         logging.warning("Failed to get UWP app name from PackageManager: %s", e)
-    return None
+        return None
+    if use_cache:
+        with _app_name_cache_lock:
+            if len(_aumid_name_cache) >= _APP_NAME_CACHE_MAX:
+                _aumid_name_cache.clear()
+            _aumid_name_cache[aumid] = result
+    return result
 
 
 def is_window_maximized(hwnd: int) -> bool:

@@ -97,6 +97,7 @@ class PinManager:
         """Initialize the pin manager."""
         self.pinned_apps: dict[str, dict[str, str]] = {}
         self.pinned_order: list[str] = []
+        self._icon_source_cache: dict[tuple[str, str | None], IconSource | None] = {}
 
     @staticmethod
     def get_path_for_pinned_app(unique_id: str) -> str | None:
@@ -113,17 +114,25 @@ class PinManager:
     def icon_source(self, unique_id: str, metadata: dict[str, str] | None = None) -> IconSource | None:
         """What a pinned app's icon is taken from: a Store app's ID, else the shortcut the pin launches (as Windows
         does for its own pins), else its exe, tool file or folder. metadata defaults to the pin's stored data."""
+        meta = metadata if metadata is not None else self.pinned_apps.get(unique_id, {})
+        shortcut_path = meta.get("shortcut_path")
+        cache_key = (unique_id, shortcut_path)
+        cache = getattr(self, "_icon_source_cache", None)
+        if cache is not None and cache_key in cache:
+            return cache[cache_key]
         id_type, value, args = self._parse_unique_id(unique_id)
+        result: IconSource | None = None
         if id_type == "aumid":
-            return AppIcon(value)
-        shortcut_path = (metadata if metadata is not None else self.pinned_apps.get(unique_id, {})).get("shortcut_path")
-        if shortcut_path and os.path.isfile(shortcut_path):
-            return FileIcon(shortcut_path)
-        if id_type == "explorer":
-            return FileIcon(value)
-        if id_type == "path":
-            return FileIcon(self._tool_file(args) or value)
-        return None
+            result = AppIcon(value)
+        elif shortcut_path and os.path.isfile(shortcut_path):
+            result = FileIcon(shortcut_path)
+        elif id_type == "explorer":
+            result = FileIcon(value)
+        elif id_type == "path":
+            result = FileIcon(self._tool_file(args) or value)
+        if cache is not None:
+            cache[cache_key] = result
+        return result
 
     @staticmethod
     def _tool_file(args: str) -> str | None:
@@ -208,6 +217,7 @@ class PinManager:
                 data.get("pinned_apps", {}),
                 data.get("pinned_order", []),
             )
+            self._icon_source_cache.clear()
 
             PinManager._shortcut_cache.clear()
             for unique_id, metadata in self.pinned_apps.items():

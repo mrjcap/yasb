@@ -12,8 +12,12 @@ from core.utils.win32 import constants as WCONST
 from core.utils.win32.bindings.ole32 import ole32
 from core.utils.win32.bindings.user32 import (
     EnumWindows,
+    GetAncestor,
+    GetClassName,
     GetForegroundWindow,
+    GetWindowLong,
     IsWindow,
+    IsWindowVisible,
 )
 from core.utils.win32.bindings.user32 import user32 as _user32_raw
 from core.utils.win32.event_listener import win_event
@@ -470,8 +474,22 @@ class TaskbarWindowManager(QObject):
     def _add_window(self, hwnd: int, is_active: bool = False, is_flashing: bool = False) -> None:
         """Create and track a window if it should be on the taskbar."""
         try:
-            # Validate the handle is a real window
+            # Validate the handle is a real top-level taskbar candidate before querying OpenProcess.
             if not IsWindow(hwnd):
+                return
+            if GetAncestor(hwnd, WCONST.GA_ROOT) != hwnd:
+                return
+            if GetWindowLong(hwnd, WCONST.GWL_EXSTYLE) & WCONST.WS_EX_TOOLWINDOW:
+                return
+            if not IsWindowVisible(hwnd):
+                cls = GetClassName(hwnd)
+                if cls in ("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow"):
+                    QTimer.singleShot(
+                        500,
+                        lambda: (
+                            self._delayed_uwp_check(hwnd) if not sip.isdeleted(self) and self._initialized else None
+                        ),
+                    )
                 return
 
             # Create ApplicationWindow instance

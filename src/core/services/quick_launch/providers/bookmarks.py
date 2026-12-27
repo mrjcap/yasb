@@ -192,49 +192,70 @@ class BookmarksProvider(BaseProvider):
             for child in node.get("children", []):
                 self._walk_node(child, out, sub)
 
+    def _query_firefox_sqlite(
+        self, sqlite_path: str, cancel_event: Event | None = None
+    ) -> list[tuple[str | None, str]]:
+        uri = Path(os.path.abspath(sqlite_path)).as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as conn:
+            if cancel_event is not None:
+                conn.set_progress_handler(lambda: 1 if cancel_event.is_set() else 0, 100)
+            return conn.execute(
+                "SELECT b.title, p.url "
+                "FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id "
+                "WHERE b.type = 1 AND p.url NOT LIKE 'place:%'"
+            ).fetchall()
+
     def _parse_firefox(self, db_path: str, cancel_event: Event | None = None) -> tuple[bool, list[dict[str, Any]]]:
         if cancel_event and cancel_event.is_set():
             return False, []
         results: list[dict[str, Any]] = []
-        tmp: str | None = None
+        rows: list[tuple[str | None, str]] | None = None
+        # Try direct read-only SQLite first (WAL supports concurrent readers without copying 100 MB+ places.sqlite).
         try:
-            fd, tmp = tempfile.mkstemp(suffix=".sqlite", prefix="yasb_ff_bm_")
-            os.close(fd)
-            shutil.copy2(db_path, tmp)
-            for suffix in ("-wal", "-shm"):
-                companion = db_path + suffix
-                if os.path.isfile(companion):
-                    try:
-                        shutil.copy2(companion, tmp + suffix)
-                    except OSError:
-                        pass
-            if cancel_event and cancel_event.is_set():
-                return False, []
-            uri = Path(os.path.abspath(tmp)).as_uri() + "?mode=ro"
-            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as conn:
-                if cancel_event is not None:
-                    conn.set_progress_handler(lambda: 1 if cancel_event.is_set() else 0, 100)
-                rows = conn.execute(
-                    "SELECT b.title, p.url "
-                    "FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id "
-                    "WHERE b.type = 1 AND p.url NOT LIKE 'place:%'"
-                ).fetchall()
-            if cancel_event and cancel_event.is_set():
-                return False, []
-            for title, url in rows:
-                results.append({"title": title or url, "url": url, "folder": ""})
-            return True, results
+            rows = self._query_firefox_sqlite(db_path, cancel_event=cancel_event)
+        except sqlite3.OperationalError:
+            rows = None
         except Exception as e:
             if not (cancel_event and cancel_event.is_set()):
                 logging.warning("Bookmarks: firefox parse error: %s", e)
             return False, []
-        finally:
-            if tmp:
-                for suffix in ("", "-shm", "-wal"):
-                    try:
-                        os.remove(tmp + suffix)
-                    except OSError:
-                        pass
+
+        if cancel_event and cancel_event.is_set():
+            return False, []
+
+        tmp: str | None = None
+        if rows is None:
+            try:
+                fd, tmp = tempfile.mkstemp(suffix=".sqlite", prefix="yasb_ff_bm_")
+                os.close(fd)
+                shutil.copy2(db_path, tmp)
+                for suffix in ("-wal", "-shm"):
+                    companion = db_path + suffix
+                    if os.path.isfile(companion):
+                        try:
+                            shutil.copy2(companion, tmp + suffix)
+                        except OSError:
+                            pass
+                if cancel_event and cancel_event.is_set():
+                    return False, []
+                rows = self._query_firefox_sqlite(tmp, cancel_event=cancel_event)
+            except Exception as e:
+                if not (cancel_event and cancel_event.is_set()):
+                    logging.warning("Bookmarks: firefox parse error: %s", e)
+                return False, []
+            finally:
+                if tmp:
+                    for suffix in ("", "-shm", "-wal"):
+                        try:
+                            os.remove(tmp + suffix)
+                        except OSError:
+                            pass
+
+        if cancel_event and cancel_event.is_set():
+            return False, []
+        for title, url in rows:
+            results.append({"title": title or url, "url": url, "folder": ""})
+        return True, results
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         cancel_event = kwargs.get("cancel_event")

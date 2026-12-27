@@ -66,7 +66,7 @@ def _get_shell_application():
 
 
 def _resolve_explorer_path(hwnd: int) -> str | None:
-    """Resolve a File Explorer window's folder path or shell location, refreshing stale COM proxies."""
+    """Resolve a File Explorer window's folder path or shell location in a single COM pass."""
     for attempt in range(2):
         try:
             shell_app = _get_shell_application()
@@ -84,6 +84,16 @@ def _resolve_explorer_path(hwnd: int) -> str | None:
                                 return "\\\\" + unquote(location[7:]).replace("/", "\\")
                             # Special shell folder (Recycle Bin, This PC, etc.)
                             return location
+                        # Empty LocationURL: check Shell namespace CLSID on the same window proxy.
+                        try:
+                            folder_path = window.Document.Folder.Self.Path
+                            if folder_path and "::{" in folder_path:
+                                return folder_path
+                        except COMError as exc:
+                            if _is_stale_com_error(exc):
+                                raise
+                        except Exception:
+                            pass
                         break
                 except COMError as exc:
                     if _is_stale_com_error(exc):
@@ -101,37 +111,6 @@ def _resolve_explorer_path(hwnd: int) -> str | None:
         except Exception as exc:
             logging.warning("Error accessing Shell.Application for explorer window %s: %s", hwnd, exc)
             break
-
-    # Fallback: If we couldn't get LocationURL but this is an explorer window,
-    # try to detect special folders using Shell namespace GUIDs (language-independent)
-    if hwnd:
-        for attempt in range(2):
-            try:
-                shell_windows = _get_shell_application().Windows()
-                for window in shell_windows:
-                    try:
-                        if window.HWND == hwnd:
-                            # Access the folder path which may contain CLSID for special folders
-                            folder_path = window.Document.Folder.Self.Path
-                            if folder_path and "::{" in folder_path:
-                                # This is a CLSID path (e.g., Recycle Bin), use it directly
-                                return folder_path
-                            break
-                    except COMError as exc:
-                        if _is_stale_com_error(exc):
-                            raise
-                        continue
-                    except Exception:
-                        # Window doesn't have Document/Folder/Self, or COM error - skip it
-                        continue
-                break
-            except (COMError, OSError) as exc:
-                _get_shell_application.cache_clear()
-                if attempt == 1:
-                    logging.warning("Error detecting special folder for hwnd %s: %s", hwnd, exc)
-            except Exception as exc:
-                logging.warning("Error detecting special folder for hwnd %s: %s", hwnd, exc)
-                break
 
     return None
 

@@ -84,6 +84,10 @@ class BaseProvider(ABC):
         """Execute a context-menu action for a result."""
         return ProviderMenuActionResult()
 
+    def get_preview(self, result: ProviderResult) -> dict[str, Any]:
+        """Return preview data for a single result (override for lazy preview generation)."""
+        return result.preview
+
     def handle_preview_action(
         self, action_id: str, result: ProviderResult, data: dict[str, Any]
     ) -> ProviderMenuActionResult:

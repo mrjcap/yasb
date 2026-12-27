@@ -311,9 +311,12 @@ class QuickLaunchSearch(QObject):
     def preview(self, row: int) -> dict[str, Any]:
         result = self._results.result(row)
         provider = self._provider(result) if result is not None else None
-        if result is None or not result.preview:
+        if result is None:
             return {}
-        preview = dict(result.preview)
+        raw_preview = provider.get_preview(result) if provider is not None else result.preview
+        if not raw_preview:
+            return {}
+        preview = dict(raw_preview)
         preview["shown"] = provider.show_preview if provider is not None else True
         if "icon" in preview:
             preview["icon"] = image_url(preview["icon"])

@@ -84,8 +84,6 @@ class ApplicationWindow:
         # Get monitor handle for this window
         monitor_handle = MonitorFromWindow(self.hwnd)
 
-        self._refresh_process_info()
-
         return {
             "hwnd": self.hwnd,
             "title": self.title,
