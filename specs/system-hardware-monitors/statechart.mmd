@@ -1,0 +1,26 @@
+stateDiagram-v2
+    direction LR
+    state "DndService (dnd_api.py)" as DND {
+        [*] --> Stopped
+        Stopped --> Active : DndInitSubscribe
+        Active --> Stopping : DndStopBegin
+        Stopping --> Stopped : DndStopFinish
+    }
+    state "HardwareWorker (cpu/gpu/memory - cea0d2f5)" as WRK {
+        [*] --> Idle
+        Idle --> Running : WorkerSubApply
+        Running --> Stopping : WorkerQuit
+        Idle --> Released : WorkerQuit
+        Stopping --> Released : WorkerStopFinish
+        Released --> Released : WorkerReplaceWithW2 / WorkerLateReleaseW1
+    }
+    state "BatteryAPI (battery_api.py)" as BAT {
+        [*] --> Uninit
+        Uninit --> Allocating : BatCreateBegin
+        Allocating --> Initialized : BatFinishFields
+    }
+    state "PowerOperations (power_commands.py)" as PWR {
+        [*] --> Ready
+        Ready --> Armed : PwrArm
+        Armed --> Dispatched : PwrDispatch
+    }

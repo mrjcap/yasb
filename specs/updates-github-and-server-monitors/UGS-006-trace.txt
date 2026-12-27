@@ -1,0 +1,73 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 69 and seed -1872323755151922668 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 15780] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\updates-github-and-server-monitors\UpdatesGithubMonitors.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module UpdatesGithubMonitors
+Starting... (2026-12-22 19:49:10)
+Implied-temporal checking--satisfiability problem has 5 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:49:10.
+Error: Invariant NoPostStopSpawnInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ ghSyncGen = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ updActiveCheckGen = 0
+/\ updPhase = "Alive"
+/\ smErrInjected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+
+State 2: <SmFetchEmitStops line 293, col 5 to line 299, col 51 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = TRUE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ updActiveCheckGen = 0
+/\ updPhase = "Alive"
+/\ smErrInjected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = TRUE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Stopped"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+
+14 states generated, 12 distinct states found, 10 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-12-22 19:49:10)

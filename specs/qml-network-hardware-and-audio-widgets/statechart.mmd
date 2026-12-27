@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Open : PowerMenu overlay & Network popup open
+    Open --> FadingWithPending : PowerMenu dismiss(action) [pending=action, fadeOut.start()]
+    FadingWithPending --> ClosedByTeardown : Component.onDestruction / close() [stop fadeOut, clear pending]
+    ClosedByTeardown --> PowerRunAfterCloseHazard:::breaks : fadeOut ScriptAction runs power.run(action) after close [unfixed]
+    FadingWithPending --> ActionExecuted : fadeOut finishes while visible -> power.run(action)
+    Open --> WifiExpanded : Network expand secured SSID [Qt.callLater(focusInput)]
+    WifiExpanded --> NetworkClosed : popup hide [expanded=undefined, clear passwordField]
+    NetworkClosed --> StalePasswordAndFocusHazard:::breaks : password retained & focusInput fires while hidden [unfixed]
+    NetworkClosed --> [*]
+    ClosedByTeardown --> [*]

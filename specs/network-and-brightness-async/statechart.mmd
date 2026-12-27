@@ -1,0 +1,26 @@
+stateDiagram-v2
+    direction LR
+    state "RadioWatch (wifi.py)" as RW {
+        [*] --> Idle
+        Idle --> ReadDone : RadioInitRead
+        ReadDone --> Checked : RadioInitCheck
+        Checked --> Queued : RadioInitEmit
+        Queued --> Done : RadioInitDeliver
+    }
+    state "ConnectionWatcher (connections.py)" as CW {
+        [*] --> LocIdle
+        LocIdle --> LocRead : LocRead
+        LocRead --> LocDone : LocCommit
+    }
+    state "TrafficSampler (monitor.py)" as TS {
+        [*] --> TsIdle
+        TsIdle --> PassedStopping : TsSubscribeCheck
+        PassedStopping --> TsDone : TsStartWorker
+    }
+    state "BrightnessService (service.py - cea0d2f5)" as BR {
+        [*] --> BrIdle
+        BrIdle --> BrDetached : BrDetachReceiver
+        BrDetached --> BrIdle : BrPollSkipNoReceivers
+        BrIdle --> BrReading : BrStartRead
+        BrReading --> BrDone : BrFinishRead
+    }

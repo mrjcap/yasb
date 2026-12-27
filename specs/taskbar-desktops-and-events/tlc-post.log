@@ -1,0 +1,246 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 24 and seed -5340206418747473947 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 12936] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\taskbar-desktops-and-events\TaskbarDesktopsEvents.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module AsyncAwait
+Semantic processing of module TaskbarDesktopsEvents
+Starting... (2026-12-23 18:00:17)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:18.
+Checking 3 branches of temporal properties for the current state space with 26780 total distinct states at (2026-12-23 18:00:21)
+Finished checking temporal properties in 00s at 2026-12-23 18:00:22
+Progress(9) at 2026-12-23 18:00:22: 38,546 states generated (38,546 s/min), 8,932 distinct states found (8,932 ds/min), 4,905 states left on queue.
+Progress(20) at 2026-12-23 18:00:32: 591,577 states generated, 76,800 distinct states found, 0 states left on queue.
+Checking 3 branches of temporal properties for the complete state space with 230400 total distinct states at (2026-12-23 18:00:32)
+Finished checking temporal properties in 06s at 2026-12-23 18:00:38
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 2.1E-9
+  based on the actual fingerprints:  val = 1.7E-10
+The coverage statistics at 2026-12-23 18:00:39
+<Init line 103, col 1 to line 103, col 4 of module TaskbarDesktopsEvents>: 1:1
+  line 104, col 5 to line 126, col 29 of module TaskbarDesktopsEvents: 1
+<EsStartEmit line 132, col 1 to line 132, col 11 of module TaskbarDesktopsEvents>: 7:19220
+  line 133, col 8 to line 133, col 19 of module TaskbarDesktopsEvents: 96081
+  |line 133, col 9 to line 133, col 19 of module TaskbarDesktopsEvents: 76861
+  line 134, col 8 to line 134, col 30 of module TaskbarDesktopsEvents: 19220
+  |line 134, col 8 to line 134, col 14 of module TaskbarDesktopsEvents: 57652
+  |line 134, col 18 to line 134, col 30 of module TaskbarDesktopsEvents: 57652
+  line 135, col 8 to line 135, col 22 of module TaskbarDesktopsEvents: 48040
+  |line 135, col 8 to line 135, col 17 of module TaskbarDesktopsEvents: 28820
+  |line 135, col 21 to line 135, col 22 of module TaskbarDesktopsEvents: 28820
+  line 136, col 8 to line 138, col 29 of module TaskbarDesktopsEvents: 19220
+  |line 136, col 20 to line 138, col 29 of module TaskbarDesktopsEvents: 19220
+  ||line 136, col 23 to line 136, col 41 of module TaskbarDesktopsEvents: 19220
+  ||line 136, col 48 to line 136, col 55 of module TaskbarDesktopsEvents: 4810
+  ||line 137, col 25 to line 138, col 29 of module TaskbarDesktopsEvents: 14410
+  |||line 137, col 28 to line 137, col 43 of module TaskbarDesktopsEvents: 14410
+  |||line 137, col 50 to line 137, col 54 of module TaskbarDesktopsEvents: 7203
+  |||line 138, col 25 to line 138, col 29 of module TaskbarDesktopsEvents: 7207
+  line 139, col 8 to line 139, col 19 of module TaskbarDesktopsEvents: 19220
+  line 140, col 8 to line 140, col 85 of module TaskbarDesktopsEvents: 19220
+<EsStepEmit line 142, col 1 to line 142, col 10 of module TaskbarDesktopsEvents>: 12:38438
+  line 143, col 8 to line 143, col 31 of module TaskbarDesktopsEvents: 38438
+  |line 143, col 8 to line 143, col 14 of module TaskbarDesktopsEvents: 76861
+  |line 143, col 19 to line 143, col 31 of module TaskbarDesktopsEvents: 76861
+  line 146, col 11 to line 146, col 26 of module TaskbarDesktopsEvents: 38438
+  line 147, col 16 to line 147, col 26 of module TaskbarDesktopsEvents: 38438
+  line 148, col 21 to line 148, col 36 of module TaskbarDesktopsEvents: 9606
+  line 149, col 21 to line 149, col 32 of module TaskbarDesktopsEvents: 9606
+  line 150, col 21 to line 150, col 37 of module TaskbarDesktopsEvents: 9606
+  line 151, col 21 to line 151, col 42 of module TaskbarDesktopsEvents: 28832
+  line 152, col 21 to line 152, col 51 of module TaskbarDesktopsEvents: 28832
+  line 154, col 21 to line 154, col 35 of module TaskbarDesktopsEvents: 0
+  line 155, col 21 to line 155, col 37 of module TaskbarDesktopsEvents: 0
+  line 156, col 16 to line 156, col 37 of module TaskbarDesktopsEvents: 0
+  line 157, col 16 to line 157, col 33 of module TaskbarDesktopsEvents: 0
+  line 158, col 8 to line 158, col 76 of module TaskbarDesktopsEvents: 38438
+<EsUnregister line 160, col 1 to line 160, col 15 of module TaskbarDesktopsEvents>: 42:48065
+  line 161, col 8 to line 161, col 19 of module TaskbarDesktopsEvents: 201787
+  |line 161, col 9 to line 161, col 19 of module TaskbarDesktopsEvents: 153722
+  line 162, col 8 to line 162, col 23 of module TaskbarDesktopsEvents: 163369
+  |line 162, col 8 to line 162, col 8 of module TaskbarDesktopsEvents: 115304
+  |line 162, col 14 to line 162, col 23 of module TaskbarDesktopsEvents: 115304
+  line 163, col 8 to line 163, col 37 of module TaskbarDesktopsEvents: 48065
+  line 164, col 8 to line 164, col 92 of module TaskbarDesktopsEvents: 48065
+<EsShutdown line 166, col 1 to line 166, col 10 of module TaskbarDesktopsEvents>: 2491:57652
+  line 167, col 8 to line 167, col 19 of module TaskbarDesktopsEvents: 134513
+  |line 167, col 9 to line 167, col 19 of module TaskbarDesktopsEvents: 76861
+  line 168, col 8 to line 168, col 26 of module TaskbarDesktopsEvents: 57652
+  line 169, col 8 to line 169, col 23 of module TaskbarDesktopsEvents: 57652
+  line 170, col 8 to line 170, col 79 of module TaskbarDesktopsEvents: 57652
+<WdExplorerRestart line 176, col 1 to line 176, col 17 of module TaskbarDesktopsEvents>: 54:28847
+  line 177, col 8 to line 177, col 19 of module TaskbarDesktopsEvents: 105708
+  |line 177, col 9 to line 177, col 19 of module TaskbarDesktopsEvents: 76861
+  line 178, col 8 to line 178, col 24 of module TaskbarDesktopsEvents: 86499
+  |line 178, col 8 to line 178, col 17 of module TaskbarDesktopsEvents: 57652
+  line 179, col 8 to line 179, col 32 of module TaskbarDesktopsEvents: 28847
+  line 180, col 8 to line 180, col 31 of module TaskbarDesktopsEvents: 28847
+  line 181, col 8 to line 181, col 85 of module TaskbarDesktopsEvents: 28847
+<WdCheckShellSucceed line 183, col 1 to line 183, col 19 of module TaskbarDesktopsEvents>: 0:38405
+  line 184, col 8 to line 184, col 31 of module TaskbarDesktopsEvents: 115266
+  |line 184, col 8 to line 184, col 17 of module TaskbarDesktopsEvents: 76861
+  line 185, col 8 to line 185, col 23 of module TaskbarDesktopsEvents: 38405
+  line 186, col 8 to line 186, col 32 of module TaskbarDesktopsEvents: 38405
+  line 187, col 11 to line 187, col 34 of module TaskbarDesktopsEvents: 38405
+  line 188, col 16 to line 188, col 33 of module TaskbarDesktopsEvents: 38405
+  line 189, col 16 to line 189, col 40 of module TaskbarDesktopsEvents: 38405
+  line 190, col 16 to line 190, col 42 of module TaskbarDesktopsEvents: 38405
+  line 191, col 16 to line 191, col 40 of module TaskbarDesktopsEvents: 0
+  line 192, col 16 to line 192, col 54 of module TaskbarDesktopsEvents: 0
+  line 193, col 8 to line 193, col 51 of module TaskbarDesktopsEvents: 38405
+<WdCheckShellFallbackPoll line 195, col 1 to line 195, col 24 of module TaskbarDesktopsEvents>: 50:38405
+  line 196, col 8 to line 196, col 31 of module TaskbarDesktopsEvents: 115266
+  |line 196, col 8 to line 196, col 17 of module TaskbarDesktopsEvents: 76861
+  line 197, col 8 to line 197, col 23 of module TaskbarDesktopsEvents: 38405
+  line 198, col 8 to line 198, col 31 of module TaskbarDesktopsEvents: 38405
+  line 199, col 8 to line 199, col 32 of module TaskbarDesktopsEvents: 38405
+  line 200, col 8 to line 200, col 25 of module TaskbarDesktopsEvents: 38405
+  line 201, col 8 to line 201, col 33 of module TaskbarDesktopsEvents: 38405
+  line 202, col 8 to line 202, col 70 of module TaskbarDesktopsEvents: 38405
+<WdPollRecover line 204, col 1 to line 204, col 13 of module TaskbarDesktopsEvents>: 0:19200
+  line 205, col 8 to line 205, col 24 of module TaskbarDesktopsEvents: 96061
+  |line 205, col 8 to line 205, col 17 of module TaskbarDesktopsEvents: 76861
+  line 206, col 8 to line 206, col 32 of module TaskbarDesktopsEvents: 57656
+  |line 206, col 8 to line 206, col 20 of module TaskbarDesktopsEvents: 38456
+  line 207, col 8 to line 207, col 32 of module TaskbarDesktopsEvents: 19200
+  line 208, col 8 to line 208, col 100 of module TaskbarDesktopsEvents: 19200
+<WmScheduleCloak line 214, col 1 to line 214, col 15 of module TaskbarDesktopsEvents>: 340:11559
+  line 215, col 8 to line 215, col 19 of module TaskbarDesktopsEvents: 88420
+  |line 215, col 9 to line 215, col 19 of module TaskbarDesktopsEvents: 76861
+  line 216, col 8 to line 216, col 16 of module TaskbarDesktopsEvents: 11559
+  line 217, col 8 to line 217, col 27 of module TaskbarDesktopsEvents: 46169
+  |line 217, col 8 to line 217, col 18 of module TaskbarDesktopsEvents: 34610
+  line 218, col 8 to line 218, col 29 of module TaskbarDesktopsEvents: 11559
+  line 219, col 8 to line 219, col 34 of module TaskbarDesktopsEvents: 11559
+  line 220, col 8 to line 220, col 90 of module TaskbarDesktopsEvents: 11559
+<WmScheduleUncloak line 222, col 1 to line 222, col 17 of module TaskbarDesktopsEvents>: 374:11559
+  line 223, col 8 to line 223, col 19 of module TaskbarDesktopsEvents: 88420
+  |line 223, col 9 to line 223, col 19 of module TaskbarDesktopsEvents: 76861
+  line 224, col 8 to line 224, col 16 of module TaskbarDesktopsEvents: 11559
+  line 225, col 8 to line 225, col 27 of module TaskbarDesktopsEvents: 46169
+  |line 225, col 8 to line 225, col 18 of module TaskbarDesktopsEvents: 34610
+  line 226, col 8 to line 226, col 31 of module TaskbarDesktopsEvents: 11559
+  line 227, col 8 to line 227, col 34 of module TaskbarDesktopsEvents: 11559
+  line 228, col 8 to line 228, col 90 of module TaskbarDesktopsEvents: 11559
+<WmRemoveWindow line 230, col 1 to line 230, col 14 of module TaskbarDesktopsEvents>: 596:46139
+  line 231, col 8 to line 231, col 16 of module TaskbarDesktopsEvents: 46139
+  line 232, col 8 to line 232, col 27 of module TaskbarDesktopsEvents: 46139
+  line 233, col 8 to line 233, col 25 of module TaskbarDesktopsEvents: 46139
+  line 234, col 8 to line 234, col 33 of module TaskbarDesktopsEvents: 46139
+  line 235, col 11 to line 235, col 31 of module TaskbarDesktopsEvents: 46139
+  line 236, col 13 to line 237, col 32 of module TaskbarDesktopsEvents: 46139
+  line 238, col 13 to line 238, col 51 of module TaskbarDesktopsEvents: 0
+  line 239, col 8 to line 239, col 72 of module TaskbarDesktopsEvents: 46139
+<WmOpenRecycledWindow line 241, col 1 to line 241, col 20 of module TaskbarDesktopsEvents>: 344:11522
+  line 242, col 8 to line 242, col 19 of module TaskbarDesktopsEvents: 88383
+  |line 242, col 9 to line 242, col 19 of module TaskbarDesktopsEvents: 76861
+  line 243, col 8 to line 243, col 17 of module TaskbarDesktopsEvents: 69174
+  |line 243, col 9 to line 243, col 17 of module TaskbarDesktopsEvents: 57652
+  line 244, col 8 to line 244, col 31 of module TaskbarDesktopsEvents: 11522
+  |line 244, col 8 to line 244, col 22 of module TaskbarDesktopsEvents: 23042
+  |line 244, col 26 to line 244, col 31 of module TaskbarDesktopsEvents: 23042
+  line 245, col 8 to line 245, col 24 of module TaskbarDesktopsEvents: 11522
+  line 246, col 8 to line 246, col 62 of module TaskbarDesktopsEvents: 11522
+  line 247, col 8 to line 247, col 99 of module TaskbarDesktopsEvents: 11522
+<WmFireCloakTimer line 249, col 1 to line 249, col 16 of module TaskbarDesktopsEvents>: 592:15364
+  line 250, col 8 to line 250, col 28 of module TaskbarDesktopsEvents: 92225
+  |line 250, col 8 to line 250, col 18 of module TaskbarDesktopsEvents: 76861
+  line 251, col 8 to line 251, col 28 of module TaskbarDesktopsEvents: 15364
+  line 252, col 8 to line 252, col 24 of module TaskbarDesktopsEvents: 15364
+  line 253, col 11 to line 253, col 19 of module TaskbarDesktopsEvents: 15364
+  line 254, col 19 to line 254, col 50 of module TaskbarDesktopsEvents: 15364
+  line 255, col 21 to line 255, col 47 of module TaskbarDesktopsEvents: 0
+  line 256, col 21 to line 256, col 49 of module TaskbarDesktopsEvents: 15364
+  line 257, col 16 to line 257, col 33 of module TaskbarDesktopsEvents: 15364
+  line 258, col 13 to line 258, col 56 of module TaskbarDesktopsEvents: 0
+  line 259, col 8 to line 259, col 58 of module TaskbarDesktopsEvents: 15364
+<WmFireUncloakTimer line 261, col 1 to line 261, col 18 of module TaskbarDesktopsEvents>: 0:15367
+  line 262, col 8 to line 262, col 30 of module TaskbarDesktopsEvents: 92228
+  |line 262, col 8 to line 262, col 18 of module TaskbarDesktopsEvents: 76861
+  line 263, col 8 to line 263, col 28 of module TaskbarDesktopsEvents: 15367
+  line 264, col 8 to line 264, col 24 of module TaskbarDesktopsEvents: 15367
+  line 265, col 11 to line 265, col 20 of module TaskbarDesktopsEvents: 15367
+  line 266, col 16 to line 266, col 42 of module TaskbarDesktopsEvents: 0
+  line 267, col 16 to line 267, col 32 of module TaskbarDesktopsEvents: 0
+  line 268, col 13 to line 268, col 56 of module TaskbarDesktopsEvents: 15367
+  line 269, col 8 to line 269, col 58 of module TaskbarDesktopsEvents: 15367
+<WsSwitchTo line 275, col 1 to line 275, col 18 of module TaskbarDesktopsEvents>: 6398:46184
+  line 276, col 8 to line 276, col 19 of module TaskbarDesktopsEvents: 199906
+  |line 276, col 9 to line 276, col 19 of module TaskbarDesktopsEvents: 153722
+  line 277, col 8 to line 277, col 31 of module TaskbarDesktopsEvents: 46184
+  |line 277, col 8 to line 277, col 16 of module TaskbarDesktopsEvents: 115304
+  |line 277, col 20 to line 277, col 31 of module TaskbarDesktopsEvents: 115304
+  line 278, col 8 to line 278, col 33 of module TaskbarDesktopsEvents: 46184
+  line 279, col 11 to line 279, col 30 of module TaskbarDesktopsEvents: 46184
+  line 280, col 13 to line 281, col 51 of module TaskbarDesktopsEvents: 23040
+  line 282, col 13 to line 282, col 61 of module TaskbarDesktopsEvents: 23144
+  line 283, col 8 to line 283, col 83 of module TaskbarDesktopsEvents: 46184
+  line 284, col 8 to line 284, col 69 of module TaskbarDesktopsEvents: 46184
+<WsRunSwitch line 286, col 1 to line 286, col 11 of module TaskbarDesktopsEvents>: 4719:46080
+  line 287, col 8 to line 287, col 27 of module TaskbarDesktopsEvents: 122941
+  |line 287, col 8 to line 287, col 20 of module TaskbarDesktopsEvents: 76861
+  line 288, col 11 to line 288, col 24 of module TaskbarDesktopsEvents: 46080
+  line 289, col 16 to line 289, col 44 of module TaskbarDesktopsEvents: 92160
+  |line 289, col 16 to line 289, col 32 of module TaskbarDesktopsEvents: 46080
+  |line 289, col 36 to line 289, col 44 of module TaskbarDesktopsEvents: 46080
+  line 290, col 16 to line 290, col 41 of module TaskbarDesktopsEvents: 46080
+  line 292, col 21 to line 292, col 44 of module TaskbarDesktopsEvents: 0
+  line 293, col 21 to line 293, col 46 of module TaskbarDesktopsEvents: 0
+  line 294, col 8 to line 294, col 39 of module TaskbarDesktopsEvents: 46080
+  line 295, col 8 to line 295, col 99 of module TaskbarDesktopsEvents: 46080
+<WsFireStaleSwitch line 297, col 1 to line 297, col 17 of module TaskbarDesktopsEvents>: 6199:23040
+  line 298, col 8 to line 298, col 25 of module TaskbarDesktopsEvents: 23040
+  line 299, col 8 to line 299, col 34 of module TaskbarDesktopsEvents: 23040
+  line 300, col 8 to line 300, col 27 of module TaskbarDesktopsEvents: 23040
+  line 301, col 11 to line 301, col 56 of module TaskbarDesktopsEvents: 23040
+  line 302, col 13 to line 302, col 36 of module TaskbarDesktopsEvents: 0
+  line 303, col 13 to line 303, col 38 of module TaskbarDesktopsEvents: 23040
+  line 304, col 8 to line 304, col 77 of module TaskbarDesktopsEvents: 23040
+<AcPackageEvent line 310, col 1 to line 310, col 14 of module TaskbarDesktopsEvents>: 18469:38461
+  line 311, col 8 to line 311, col 24 of module TaskbarDesktopsEvents: 115322
+  |line 311, col 9 to line 311, col 24 of module TaskbarDesktopsEvents: 76861
+  line 312, col 8 to line 312, col 31 of module TaskbarDesktopsEvents: 38461
+  line 313, col 11 to line 313, col 36 of module TaskbarDesktopsEvents: 38461
+  line 314, col 13 to line 314, col 55 of module TaskbarDesktopsEvents: 38461
+  line 315, col 16 to line 315, col 36 of module TaskbarDesktopsEvents: 0
+  line 316, col 16 to line 316, col 72 of module TaskbarDesktopsEvents: 0
+  line 317, col 8 to line 317, col 60 of module TaskbarDesktopsEvents: 38461
+<AcStop line 319, col 1 to line 319, col 6 of module TaskbarDesktopsEvents>: 36112:38461
+  line 320, col 8 to line 320, col 26 of module TaskbarDesktopsEvents: 115322
+  |line 320, col 8 to line 320, col 14 of module TaskbarDesktopsEvents: 76861
+  line 321, col 8 to line 321, col 27 of module TaskbarDesktopsEvents: 38461
+  line 322, col 8 to line 322, col 100 of module TaskbarDesktopsEvents: 38461
+<DoneStutter line 325, col 1 to line 325, col 11 of module TaskbarDesktopsEvents>: 0:216
+  line 326, col 8 to line 326, col 18 of module TaskbarDesktopsEvents: 216
+  line 327, col 8 to line 327, col 30 of module TaskbarDesktopsEvents: 216
+  |line 327, col 8 to line 327, col 14 of module TaskbarDesktopsEvents: 19209
+  |line 327, col 18 to line 327, col 30 of module TaskbarDesktopsEvents: 19209
+  line 328, col 8 to line 328, col 24 of module TaskbarDesktopsEvents: 9819
+  |line 328, col 8 to line 328, col 17 of module TaskbarDesktopsEvents: 9603
+  line 329, col 8 to line 329, col 31 of module TaskbarDesktopsEvents: 5019
+  |line 329, col 8 to line 329, col 20 of module TaskbarDesktopsEvents: 4803
+  line 330, col 8 to line 330, col 27 of module TaskbarDesktopsEvents: 2619
+  |line 330, col 8 to line 330, col 18 of module TaskbarDesktopsEvents: 2403
+  line 331, col 8 to line 331, col 28 of module TaskbarDesktopsEvents: 1659
+  |line 331, col 9 to line 331, col 28 of module TaskbarDesktopsEvents: 1443
+  line 332, col 8 to line 332, col 26 of module TaskbarDesktopsEvents: 795
+  |line 332, col 9 to line 332, col 26 of module TaskbarDesktopsEvents: 579
+  line 333, col 8 to line 333, col 26 of module TaskbarDesktopsEvents: 651
+  |line 333, col 8 to line 333, col 14 of module TaskbarDesktopsEvents: 435
+  line 334, col 8 to line 334, col 21 of module TaskbarDesktopsEvents: 216
+<TypeOK line 76, col 1 to line 76, col 6 of module TaskbarDesktopsEvents>
+  line 77, col 5 to line 101, col 33 of module TaskbarDesktopsEvents: 76800
+<SafetyInv line 387, col 1 to line 387, col 9 of module TaskbarDesktopsEvents>
+  line 388, col 5 to line 393, col 32 of module TaskbarDesktopsEvents: 76800
+End of statistics.
+591577 states generated, 76800 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 20.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 12 and the 95th percentile is 4).
+Finished in 21s at (2026-12-23 18:00:39)

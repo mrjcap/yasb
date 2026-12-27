@@ -1,0 +1,379 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 72 and seed -8444666451279800045 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 13392] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\systray-hook-ipc\SystrayHookIPC.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module SystrayHookIPC
+Starting... (2026-12-22 19:26:44)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:26:44.
+Error: Invariant NoStaleUnhookLiveSession is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ initPc = "Connecting"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = FALSE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = FALSE
+/\ hostState = "Starting"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = TRUE
+/\ subclassed = FALSE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "Idle"
+/\ unhookQ = <<>>
+
+State 2: <InitConnectSuccess line 145, col 5 to line 158, col 9 of module SystrayHookIPC>
+/\ initPc = "Subclassing"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = FALSE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Connected"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = TRUE
+/\ subclassed = FALSE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "Idle"
+/\ unhookQ = <<>>
+
+State 3: <InitSubclass line 173, col 5 to line 190, col 9 of module SystrayHookIPC>
+/\ initPc = "SpawningWD"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Connected"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = TRUE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "Idle"
+/\ unhookQ = <<>>
+
+State 4: <InitSpawnWatchdog line 193, col 5 to line 205, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Connected"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = TRUE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "WaitingMutex"
+/\ unhookQ = <<>>
+
+State 5: <HostStop line 245, col 5 to line 253, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "WaitingMutex"
+/\ unhookQ = <<>>
+
+State 6: <WDHostGone line 292, col 5 to line 302, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = FALSE
+/\ wdPc = "SettingDetach"
+/\ unhookQ = <<>>
+
+State 7: <WDSetDetaching line 305, col 5 to line 315, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 0
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 0
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "FindingTray"
+/\ unhookQ = <<>>
+
+State 8: <WDFindTrayAndPostUnhook line 319, col 5 to line 345, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 1
+/\ dllLoaded = TRUE
+/\ wdToken = 1
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 1
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "WaitingUnhook"
+/\ unhookQ = <<1>>
+
+State 9: <WDUnhookTimeout line 362, col 5 to line 384, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 1
+/\ dllLoaded = TRUE
+/\ wdToken = 1
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = TRUE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 1
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "ClosingPipe"
+/\ unhookQ = <<1>>
+
+State 10: <WDClosePipe line 401, col 5 to line 416, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 1
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = FALSE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 1
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "Idle"
+/\ unhookQ = <<1>>
+
+State 11: <UIDequeueUnhookClaim line 488, col 5 to line 509, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 1
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = FALSE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = TRUE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = FALSE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = TRUE
+/\ mutexAlive = FALSE
+/\ subclassed = TRUE
+/\ activeUnhookToken = 1
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = FALSE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "Idle"
+/\ unhookQ = <<>>
+
+State 12: <UIFinishUnhook line 513, col 5 to line 529, col 9 of module SystrayHookIPC>
+/\ initPc = "Idle"
+/\ uiInNcDestroy = FALSE
+/\ uiInCopyData = FALSE
+/\ reattachPending = FALSE
+/\ uafUnload = FALSE
+/\ hostRestarts = 0
+/\ unhookSeq = 1
+/\ dllLoaded = TRUE
+/\ wdToken = 0
+/\ wdSafeToUnload = FALSE
+/\ staleUnhookedLiveSession = TRUE
+/\ pipeLeakedOnUnload = FALSE
+/\ pipeCS = [PipeCS |-> "None"]
+/\ gOldWndProcSet = FALSE
+/\ ncDestroyDone = FALSE
+/\ pipeOpen = FALSE
+/\ hostState = "Stopped"
+/\ uiUnhookClaimed = FALSE
+/\ mutexAlive = FALSE
+/\ subclassed = FALSE
+/\ activeUnhookToken = 1
+/\ reattachMode = FALSE
+/\ unhookDoneEvent = TRUE
+/\ activeCalls = 0
+/\ drainAborted = FALSE
+/\ gDetaching = TRUE
+/\ wdPc = "Idle"
+/\ unhookQ = <<>>
+
+1658 states generated, 634 distinct states found, 172 states left on queue.
+The depth of the complete state graph search is 12.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 4).
+Finished in 00s at (2026-12-22 19:26:44)

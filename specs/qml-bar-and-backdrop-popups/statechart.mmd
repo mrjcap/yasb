@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> Hidden : BackdropPopup init
+    Hidden --> Opening : open() [epoch++ & Qt.callLater(finishOpening)]
+    Opening --> Open : finishOpening(epoch) [epoch matches & active]
+    Opening --> ActivationCheck : finishOpening(epoch) [not active]
+    Opening --> Closing : close() [opening=false, epoch++, exit.restart()]
+    Opening --> Hidden : close()/hide() [no exit, opening=false, epoch++]
+    Opening --> StaleFinishHazard:::breaks : old finishOpening fires after close/reopen [unfixed]
+    ActivationCheck --> Open : onActiveChanged(true) [stop timer]
+    ActivationCheck --> Closing : activationCheck.onTriggered
+    Open --> Closing : close() / Escape / barPressed
+    Open --> Hidden : hide()
+    Closing --> Hidden : exit.onFinished [visible=false]
+    Closing --> Opening : open() [stop exit, epoch++]
+    Open --> Destroyed : Component.onDestruction [hide & stop timers]
+    Closing --> Destroyed : Component.onDestruction [hide & stop timers]
+    Opening --> Destroyed : Component.onDestruction [epoch++, hide]
+    ActivationCheck --> OrphanTimerHazard:::breaks : destroyed while timer/callLater active [unfixed]
+    Destroyed --> [*]

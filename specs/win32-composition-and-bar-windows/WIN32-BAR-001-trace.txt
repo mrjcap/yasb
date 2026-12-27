@@ -1,0 +1,205 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 82 and seed -3414055021703004629 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 9664] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\win32-composition-and-bar-windows\Win32BarComposition.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Win32BarComposition
+Starting... (2026-12-23 18:01:00)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:01:00.
+Error: Invariant NoQuitToRecycledTid is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ evBadQuit = FALSE
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = FALSE
+/\ evState = "Init"
+/\ evQuitPending = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ bdClobbered = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = FALSE
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+
+State 2: <HkStopBegin line 238, col 5 to line 248, col 65 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ evBadQuit = FALSE
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = TRUE
+/\ evState = "Init"
+/\ evQuitPending = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ bdClobbered = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = FALSE
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+
+State 3: <HkPublishQueue line 183, col 5 to line 202, col 65 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Exited"
+/\ evBadQuit = FALSE
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = TRUE
+/\ evState = "Init"
+/\ evQuitPending = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ hkQueueReady = TRUE
+/\ hkTidRecycled = FALSE
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ bdClobbered = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = FALSE
+/\ hkTidLive = TRUE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+
+State 4: <HkStopBegin line 238, col 5 to line 248, col 65 of module Win32BarComposition>
+/\ hkMainPhase = "Posting"
+/\ appBarReg = TRUE
+/\ hkState = "Exited"
+/\ evBadQuit = FALSE
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = TRUE
+/\ evState = "Init"
+/\ evQuitPending = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ hkQueueReady = TRUE
+/\ hkTidRecycled = FALSE
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ bdClobbered = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = TRUE
+/\ hkTidLive = TRUE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+
+State 5: <HkPostQuit line 251, col 5 to line 261, col 65 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Exited"
+/\ evBadQuit = FALSE
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = TRUE
+/\ evState = "Init"
+/\ evQuitPending = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = TRUE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ hkQueueReady = TRUE
+/\ hkTidRecycled = FALSE
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ bdClobbered = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = FALSE
+/\ hkTidLive = TRUE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+
+1157 states generated, 483 distinct states found, 357 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 4 (minimum is 0, the maximum 11 and the 95th percentile is 9).
+Finished in 00s at (2026-12-23 18:01:00)

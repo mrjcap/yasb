@@ -1,0 +1,173 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 54 and seed -6626098040001942117 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 25412] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\cli-ipc-and-single-instance\CliIpcSingleInstance.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module AsyncAwait
+Semantic processing of module CliIpcSingleInstance
+Starting... (2026-12-22 19:35:33)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:35:33.
+Error: Invariant NoServerCrashLeak is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Idle", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "None", epoch |-> 0]
+/\ handleFieldEpoch = 0
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 2: <ServerStartPrimary line 114, col 5 to line 122, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Running", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "None", epoch |-> 0]
+/\ handleFieldEpoch = 0
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 3: <ServerCreatePipe line 148, col 5 to line 162, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Running", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "Created", epoch |-> 1]
+/\ handleFieldEpoch = 1
+/\ logAttached = FALSE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 4: <ServerAcceptClient line 166, col 5 to line 179, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Connected", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "Connected", epoch |-> 1]
+/\ handleFieldEpoch = 1
+/\ logAttached = TRUE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 5: <ServerBeginIO line 183, col 5 to line 196, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "HandlingIO", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "Connected", epoch |-> 1]
+/\ handleFieldEpoch = 1
+/\ logAttached = TRUE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = FALSE
+/\ malformedSeen = FALSE
+/\ stopReq = FALSE
+
+State 6: <ServerHandleMalformed line 200, col 5 to line 216, col 9 of module CliIpcSingleInstance>
+/\ syncOverlappedBug = FALSE
+/\ clientPc = "Idle"
+/\ lockOwner = [handle_lock |-> "none"]
+/\ srv = <<[pc |-> "Exited", stopSet |-> FALSE], [pc |-> "Idle", stopSet |-> FALSE]>>
+/\ stopSnapshotEpoch = 0
+/\ clientHandleOpen = FALSE
+/\ cmdDone = FALSE
+/\ uafCancelBug = FALSE
+/\ cmdAfterStopBug = FALSE
+/\ restarted = FALSE
+/\ clientLeakBug = FALSE
+/\ logHandlerClosed = FALSE
+/\ logUafBug = FALSE
+/\ logEmitEpoch = 0
+/\ pipe = [state |-> "Connected", epoch |-> 1]
+/\ handleFieldEpoch = 1
+/\ logAttached = TRUE
+/\ logEmitPc = "Idle"
+/\ stopPc = "Idle"
+/\ dualServerBug = FALSE
+/\ serverCrashBug = TRUE
+/\ malformedSeen = TRUE
+/\ stopReq = FALSE
+
+51 states generated, 40 distinct states found, 21 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 1, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-12-22 19:35:34)
+

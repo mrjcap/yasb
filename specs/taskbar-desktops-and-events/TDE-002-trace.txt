@@ -1,0 +1,68 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 116 and seed -93111296889909960 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 9300] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\taskbar-desktops-and-events\TaskbarDesktopsEvents.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module AsyncAwait
+Semantic processing of module TaskbarDesktopsEvents
+Starting... (2026-12-23 18:01:02)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:01:02.
+Error: Invariant NoFrameworkAttrEscape is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = FALSE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = FALSE
+/\ switchGen = 0
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> FALSE, gen |-> 0, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = FALSE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 0
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = FALSE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+State 2: <AcPackageEvent line 311, col 5 to line 317, col 60 of module TaskbarDesktopsEvents>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = FALSE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = FALSE
+/\ switchGen = 0
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> FALSE, gen |-> 0, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = TRUE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 0
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = TRUE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+12 states generated, 12 distinct states found, 10 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-12-23 18:01:02)

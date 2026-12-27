@@ -1,0 +1,661 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 91 and seed -5338871332789114578 with 4 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 17428] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\logitech-hid-and-battery\LogitechHidLifecycle.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module LogitechHidLifecycle
+Starting... (2026-12-23 17:59:26)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 17:59:26.
+Progress(28) at 2026-12-23 17:59:27: 98,621 states generated, 31,041 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 31041 total distinct states at (2026-12-23 17:59:27)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ users = 0
+/\ monitorLoading = FALSE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = FALSE
+/\ colWriteEvent = "None"
+/\ instance = 0
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "None"
+/\ monitorAlive = FALSE
+/\ pendingBattery = FALSE
+/\ quitConns = 0
+/\ arrivals = "Off"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = FALSE
+/\ wakeHandle = "None"
+/\ mgrThread = "Init"
+/\ staleInstanceAfterQuit = FALSE
+/\ openCollections = 0
+/\ appQuit = FALSE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = FALSE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 0
+
+State 2: <AcquireNewManager line 139, col 5 to line 184, col 60 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = FALSE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = FALSE
+/\ colWriteEvent = "None"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "None"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Off"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = FALSE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Init"
+/\ staleInstanceAfterQuit = FALSE
+/\ openCollections = 0
+/\ appQuit = FALSE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = FALSE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 3: <MonitorRefresh line 393, col 5 to line 422, col 42 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = FALSE
+/\ colWriteEvent = "None"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "None"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Off"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = FALSE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Init"
+/\ staleInstanceAfterQuit = FALSE
+/\ openCollections = 0
+/\ appQuit = FALSE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = FALSE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 4: <WorkerStart line 204, col 5 to line 214, col 59 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = FALSE
+/\ colWriteEvent = "None"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "None"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Registered"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = FALSE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Running"
+/\ staleInstanceAfterQuit = FALSE
+/\ openCollections = 0
+/\ appQuit = FALSE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = FALSE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 5: <CollectionOpen line 536, col 5 to line 558, col 42 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = FALSE
+/\ colWriteEvent = "NULL"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "NULL"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Registered"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = TRUE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Running"
+/\ staleInstanceAfterQuit = FALSE
+/\ openCollections = 0
+/\ appQuit = FALSE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 6: <AppAboutToQuit line 251, col 5 to line 275, col 60 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = TRUE
+/\ colWriteEvent = "NULL"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "NULL"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Registered"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = TRUE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Running"
+/\ staleInstanceAfterQuit = TRUE
+/\ openCollections = 0
+/\ appQuit = TRUE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "NeedSignal"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 7: <WorkerExitLoop line 301, col 5 to line 310, col 59 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = TRUE
+/\ colWriteEvent = "NULL"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "NULL"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Registered"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = TRUE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Exiting"
+/\ staleInstanceAfterQuit = TRUE
+/\ openCollections = 0
+/\ appQuit = TRUE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "NeedSignal"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 8: <StopSignalWake line 279, col 5 to line 295, col 60 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = TRUE
+/\ colWriteEvent = "NULL"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "NULL"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Registered"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = TRUE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Exiting"
+/\ staleInstanceAfterQuit = TRUE
+/\ openCollections = 0
+/\ appQuit = TRUE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 9: <WorkerFinallyCloseArrivals line 349, col 5 to line 358, col 59 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = TRUE
+/\ colWriteEvent = "NULL"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "NULL"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Closed"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = TRUE
+/\ wakeHandle = "Open"
+/\ mgrThread = "Exiting"
+/\ staleInstanceAfterQuit = TRUE
+/\ openCollections = 0
+/\ appQuit = TRUE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 10: <WorkerFinallyCloseWake line 362, col 5 to line 388, col 42 of module LogitechHidLifecycle>
+/\ users = 1
+/\ monitorLoading = TRUE
+/\ refreshing = FALSE
+/\ refreshSignalQueued = FALSE
+/\ newEpOpened = 0
+/\ mgrStopping = TRUE
+/\ colWriteEvent = "Closed"
+/\ instance = 1
+/\ collectionCapExceeded = FALSE
+/\ colEvent = "Closed"
+/\ monitorAlive = TRUE
+/\ pendingBattery = FALSE
+/\ quitConns = 1
+/\ arrivals = "Closed"
+/\ wakeUseAfterClose = FALSE
+/\ colReadPending = FALSE
+/\ wakeHandle = "Closed"
+/\ mgrThread = "Exited"
+/\ staleInstanceAfterQuit = TRUE
+/\ openCollections = 0
+/\ appQuit = TRUE
+/\ rescanPhase = "Idle"
+/\ nullEventHazard = TRUE
+/\ stopPc = "Idle"
+/\ quitSignalLeaked = FALSE
+/\ gen = 1
+
+State 11: Stuttering
+Finished checking temporal properties in 00s at 2026-12-23 17:59:28
+The coverage statistics at 2026-12-23 17:59:28
+<Init line 107, col 1 to line 107, col 4 of module LogitechHidLifecycle>: 2:2
+  line 108, col 5 to line 133, col 30 of module LogitechHidLifecycle: 2
+<AcquireNewManager line 138, col 1 to line 138, col 25 of module LogitechHidLifecycle>: 14:212
+  line 139, col 8 to line 139, col 15 of module LogitechHidLifecycle: 62416
+  |line 139, col 9 to line 139, col 15 of module LogitechHidLifecycle: 62204
+  line 140, col 8 to line 140, col 20 of module LogitechHidLifecycle: 26362
+  |line 140, col 9 to line 140, col 20 of module LogitechHidLifecycle: 26150
+  line 141, col 8 to line 141, col 19 of module LogitechHidLifecycle: 16232
+  |line 141, col 8 to line 141, col 15 of module LogitechHidLifecycle: 16020
+  line 142, col 8 to line 142, col 19 of module LogitechHidLifecycle: 212
+  |line 142, col 8 to line 142, col 10 of module LogitechHidLifecycle: 16020
+  |line 142, col 14 to line 142, col 19 of module LogitechHidLifecycle: 16020
+  line 143, col 9 to line 143, col 15 of module LogitechHidLifecycle: 3096
+  |line 143, col 9 to line 143, col 11 of module LogitechHidLifecycle: 3092
+  line 143, col 20 to line 143, col 39 of module LogitechHidLifecycle: 3300
+  |line 143, col 20 to line 143, col 28 of module LogitechHidLifecycle: 3092
+  line 144, col 8 to line 144, col 21 of module LogitechHidLifecycle: 212
+  line 145, col 8 to line 145, col 17 of module LogitechHidLifecycle: 212
+  line 146, col 8 to line 146, col 27 of module LogitechHidLifecycle: 212
+  line 147, col 8 to line 147, col 30 of module LogitechHidLifecycle: 212
+  line 148, col 8 to line 148, col 35 of module LogitechHidLifecycle: 212
+  line 149, col 8 to line 149, col 26 of module LogitechHidLifecycle: 212
+  line 150, col 8 to line 150, col 30 of module LogitechHidLifecycle: 212
+  line 151, col 8 to line 151, col 23 of module LogitechHidLifecycle: 212
+  line 152, col 8 to line 152, col 27 of module LogitechHidLifecycle: 212
+  line 153, col 8 to line 153, col 28 of module LogitechHidLifecycle: 212
+  line 154, col 8 to line 154, col 23 of module LogitechHidLifecycle: 212
+  line 155, col 8 to line 155, col 25 of module LogitechHidLifecycle: 212
+  line 156, col 8 to line 156, col 30 of module LogitechHidLifecycle: 212
+  line 157, col 8 to line 157, col 30 of module LogitechHidLifecycle: 212
+  line 158, col 11 to line 158, col 16 of module LogitechHidLifecycle: 212
+  line 159, col 16 to line 159, col 34 of module LogitechHidLifecycle: 106
+  line 160, col 16 to line 160, col 35 of module LogitechHidLifecycle: 106
+  line 161, col 16 to line 161, col 35 of module LogitechHidLifecycle: 106
+  line 162, col 16 to line 162, col 34 of module LogitechHidLifecycle: 106
+  line 163, col 16 to line 163, col 32 of module LogitechHidLifecycle: 106
+  line 164, col 16 to line 164, col 41 of module LogitechHidLifecycle: 106
+  line 165, col 16 to line 165, col 40 of module LogitechHidLifecycle: 106
+  line 166, col 16 to line 166, col 38 of module LogitechHidLifecycle: 106
+  line 167, col 21 to line 167, col 33 of module LogitechHidLifecycle: 0
+  line 168, col 21 to line 168, col 40 of module LogitechHidLifecycle: 0
+  line 169, col 21 to line 169, col 39 of module LogitechHidLifecycle: 0
+  line 170, col 21 to line 170, col 41 of module LogitechHidLifecycle: 0
+  line 171, col 21 to line 171, col 40 of module LogitechHidLifecycle: 0
+  line 172, col 21 to line 172, col 30 of module LogitechHidLifecycle: 0
+  line 173, col 21 to line 173, col 41 of module LogitechHidLifecycle: 0
+  line 174, col 21 to line 174, col 39 of module LogitechHidLifecycle: 0
+  line 175, col 21 to line 175, col 45 of module LogitechHidLifecycle: 0
+  line 176, col 18 to line 182, col 43 of module LogitechHidLifecycle: 106
+  line 183, col 8 to line 184, col 60 of module LogitechHidLifecycle: 212
+<AcquireStaleManager line 188, col 1 to line 188, col 19 of module LogitechHidLifecycle>: 0:0
+  line 189, col 8 to line 189, col 20 of module LogitechHidLifecycle: 31101
+  line 190, col 8 to line 190, col 20 of module LogitechHidLifecycle: 16017
+  line 192, col 8 to line 192, col 17 of module LogitechHidLifecycle: 0
+  line 193, col 8 to line 193, col 27 of module LogitechHidLifecycle: 0
+  line 194, col 8 to line 194, col 30 of module LogitechHidLifecycle: 0
+  line 195, col 8 to line 195, col 37 of module LogitechHidLifecycle: 0
+  line 196, col 8 to line 200, col 77 of module LogitechHidLifecycle: 0
+<WorkerStart line 203, col 1 to line 203, col 11 of module LogitechHidLifecycle>: 28:44
+  line 204, col 8 to line 204, col 20 of module LogitechHidLifecycle: 31145
+  |line 204, col 8 to line 204, col 15 of module LogitechHidLifecycle: 31101
+  line 205, col 8 to line 205, col 25 of module LogitechHidLifecycle: 15128
+  |line 205, col 8 to line 205, col 16 of module LogitechHidLifecycle: 15084
+  line 206, col 8 to line 206, col 19 of module LogitechHidLifecycle: 88
+  |line 206, col 9 to line 206, col 19 of module LogitechHidLifecycle: 44
+  line 207, col 8 to line 207, col 29 of module LogitechHidLifecycle: 44
+  line 208, col 8 to line 208, col 31 of module LogitechHidLifecycle: 44
+  line 209, col 8 to line 214, col 59 of module LogitechHidLifecycle: 44
+<MonitorRelease line 217, col 1 to line 217, col 14 of module LogitechHidLifecycle>: 2927:15083
+  line 218, col 8 to line 218, col 19 of module LogitechHidLifecycle: 15083
+  line 219, col 8 to line 219, col 16 of module LogitechHidLifecycle: 30166
+  |line 219, col 8 to line 219, col 12 of module LogitechHidLifecycle: 15083
+  line 220, col 8 to line 220, col 17 of module LogitechHidLifecycle: 15083
+  line 221, col 8 to line 221, col 28 of module LogitechHidLifecycle: 15083
+  line 222, col 8 to line 222, col 30 of module LogitechHidLifecycle: 15083
+  line 223, col 8 to line 223, col 20 of module LogitechHidLifecycle: 15083
+  line 224, col 11 to line 224, col 35 of module LogitechHidLifecycle: 15083
+  line 225, col 16 to line 225, col 70 of module LogitechHidLifecycle: 0
+  line 226, col 16 to line 226, col 41 of module LogitechHidLifecycle: 0
+  line 227, col 16 to line 227, col 34 of module LogitechHidLifecycle: 15083
+  line 228, col 16 to line 228, col 39 of module LogitechHidLifecycle: 15083
+  line 229, col 11 to line 229, col 22 of module LogitechHidLifecycle: 15083
+  line 230, col 16 to line 230, col 34 of module LogitechHidLifecycle: 5064
+  line 231, col 19 to line 231, col 36 of module LogitechHidLifecycle: 5064
+  line 232, col 24 to line 232, col 39 of module LogitechHidLifecycle: 43
+  line 233, col 24 to line 233, col 44 of module LogitechHidLifecycle: 43
+  line 234, col 24 to line 234, col 43 of module LogitechHidLifecycle: 43
+  line 235, col 27 to line 235, col 45 of module LogitechHidLifecycle: 43
+  line 236, col 29 to line 237, col 53 of module LogitechHidLifecycle: 15
+  line 238, col 32 to line 238, col 53 of module LogitechHidLifecycle: 28
+  line 239, col 32 to line 239, col 56 of module LogitechHidLifecycle: 28
+  line 240, col 24 to line 240, col 50 of module LogitechHidLifecycle: 43
+  line 241, col 24 to line 241, col 45 of module LogitechHidLifecycle: 5021
+  line 242, col 24 to line 242, col 104 of module LogitechHidLifecycle: 5021
+  line 243, col 13 to line 243, col 114 of module LogitechHidLifecycle: 10019
+  line 244, col 8 to line 247, col 42 of module LogitechHidLifecycle: 15083
+<AppAboutToQuit line 250, col 1 to line 250, col 14 of module LogitechHidLifecycle>: 1807:5064
+  line 251, col 8 to line 251, col 15 of module LogitechHidLifecycle: 36164
+  |line 251, col 9 to line 251, col 15 of module LogitechHidLifecycle: 31100
+  line 252, col 8 to line 252, col 20 of module LogitechHidLifecycle: 18137
+  |line 252, col 8 to line 252, col 15 of module LogitechHidLifecycle: 13073
+  line 253, col 8 to line 253, col 22 of module LogitechHidLifecycle: 5064
+  line 254, col 11 to line 254, col 35 of module LogitechHidLifecycle: 5064
+  line 255, col 16 to line 255, col 28 of module LogitechHidLifecycle: 0
+  line 256, col 16 to line 256, col 25 of module LogitechHidLifecycle: 0
+  line 257, col 16 to line 257, col 29 of module LogitechHidLifecycle: 0
+  line 258, col 16 to line 258, col 47 of module LogitechHidLifecycle: 0
+  line 259, col 16 to line 259, col 55 of module LogitechHidLifecycle: 5064
+  line 260, col 16 to line 260, col 45 of module LogitechHidLifecycle: 5064
+  line 261, col 11 to line 261, col 22 of module LogitechHidLifecycle: 5064
+  line 262, col 16 to line 262, col 34 of module LogitechHidLifecycle: 5064
+  line 263, col 19 to line 263, col 36 of module LogitechHidLifecycle: 5064
+  line 264, col 24 to line 264, col 39 of module LogitechHidLifecycle: 43
+  line 265, col 24 to line 265, col 44 of module LogitechHidLifecycle: 43
+  line 266, col 24 to line 266, col 43 of module LogitechHidLifecycle: 43
+  line 267, col 24 to line 267, col 45 of module LogitechHidLifecycle: 43
+  line 268, col 24 to line 268, col 71 of module LogitechHidLifecycle: 43
+  line 269, col 24 to line 269, col 45 of module LogitechHidLifecycle: 5021
+  line 270, col 24 to line 270, col 104 of module LogitechHidLifecycle: 5021
+  line 271, col 13 to line 271, col 114 of module LogitechHidLifecycle: 0
+  line 272, col 8 to line 275, col 60 of module LogitechHidLifecycle: 5064
+<StopSignalWake line 278, col 1 to line 278, col 14 of module LogitechHidLifecycle>: 4776:12975
+  line 279, col 8 to line 279, col 28 of module LogitechHidLifecycle: 44074
+  |line 279, col 8 to line 279, col 13 of module LogitechHidLifecycle: 31099
+  line 280, col 8 to line 280, col 23 of module LogitechHidLifecycle: 12975
+  line 281, col 11 to line 281, col 26 of module LogitechHidLifecycle: 12975
+  line 282, col 13 to line 282, col 60 of module LogitechHidLifecycle: 0
+  line 283, col 16 to line 283, col 36 of module LogitechHidLifecycle: 12975
+  line 284, col 21 to line 284, col 45 of module LogitechHidLifecycle: 336
+  line 285, col 21 to line 285, col 45 of module LogitechHidLifecycle: 336
+  line 286, col 21 to line 286, col 39 of module LogitechHidLifecycle: 12639
+  line 287, col 26 to line 287, col 48 of module LogitechHidLifecycle: 5460
+  line 288, col 26 to line 288, col 52 of module LogitechHidLifecycle: 5460
+  line 289, col 23 to line 289, col 70 of module LogitechHidLifecycle: 7179
+  line 290, col 8 to line 295, col 60 of module LogitechHidLifecycle: 12975
+<WorkerExitLoop line 300, col 1 to line 300, col 14 of module LogitechHidLifecycle>: 7502:8426
+  line 301, col 8 to line 301, col 28 of module LogitechHidLifecycle: 39524
+  |line 301, col 8 to line 301, col 16 of module LogitechHidLifecycle: 31098
+  line 302, col 8 to line 302, col 18 of module LogitechHidLifecycle: 8426
+  line 303, col 8 to line 303, col 29 of module LogitechHidLifecycle: 8426
+  line 304, col 8 to line 310, col 59 of module LogitechHidLifecycle: 8426
+<WorkerException line 313, col 1 to line 313, col 15 of module LogitechHidLifecycle>: 1383:1636
+  line 314, col 8 to line 314, col 28 of module LogitechHidLifecycle: 32733
+  |line 314, col 8 to line 314, col 16 of module LogitechHidLifecycle: 31097
+  line 315, col 8 to line 315, col 19 of module LogitechHidLifecycle: 11697
+  |line 315, col 9 to line 315, col 19 of module LogitechHidLifecycle: 10061
+  line 316, col 8 to line 316, col 29 of module LogitechHidLifecycle: 1636
+  line 317, col 8 to line 323, col 59 of module LogitechHidLifecycle: 1636
+<ArrivalCallbackFire line 327, col 1 to line 327, col 19 of module LogitechHidLifecycle>: 0:20106
+  line 328, col 8 to line 328, col 30 of module LogitechHidLifecycle: 51203
+  |line 328, col 8 to line 328, col 15 of module LogitechHidLifecycle: 31097
+  line 329, col 11 to line 329, col 26 of module LogitechHidLifecycle: 20106
+  line 331, col 18 to line 331, col 65 of module LogitechHidLifecycle: 0
+  line 332, col 18 to line 332, col 65 of module LogitechHidLifecycle: 0
+  line 333, col 16 to line 333, col 36 of module LogitechHidLifecycle: 20106
+  line 334, col 21 to line 334, col 45 of module LogitechHidLifecycle: 0
+  line 335, col 21 to line 335, col 45 of module LogitechHidLifecycle: 0
+  line 336, col 21 to line 336, col 39 of module LogitechHidLifecycle: 20106
+  line 337, col 26 to line 337, col 48 of module LogitechHidLifecycle: 8685
+  line 338, col 26 to line 338, col 52 of module LogitechHidLifecycle: 8685
+  line 339, col 23 to line 339, col 70 of module LogitechHidLifecycle: 11421
+  line 340, col 8 to line 345, col 60 of module LogitechHidLifecycle: 20106
+<WorkerFinallyCloseArrivals line 348, col 1 to line 348, col 26 of module LogitechHidLifecycle>: 8820:10045
+  line 349, col 8 to line 349, col 28 of module LogitechHidLifecycle: 41142
+  |line 349, col 8 to line 349, col 16 of module LogitechHidLifecycle: 31097
+  line 350, col 8 to line 350, col 30 of module LogitechHidLifecycle: 30135
+  |line 350, col 8 to line 350, col 15 of module LogitechHidLifecycle: 20090
+  line 351, col 8 to line 351, col 27 of module LogitechHidLifecycle: 10045
+  line 352, col 8 to line 358, col 59 of module LogitechHidLifecycle: 10045
+<WorkerFinallyCloseWake line 361, col 1 to line 361, col 22 of module LogitechHidLifecycle>: 571:10045
+  line 362, col 8 to line 362, col 28 of module LogitechHidLifecycle: 41141
+  |line 362, col 8 to line 362, col 16 of module LogitechHidLifecycle: 31096
+  line 363, col 8 to line 363, col 26 of module LogitechHidLifecycle: 30134
+  |line 363, col 8 to line 363, col 15 of module LogitechHidLifecycle: 20089
+  line 364, col 8 to line 364, col 28 of module LogitechHidLifecycle: 10045
+  line 365, col 8 to line 365, col 27 of module LogitechHidLifecycle: 10045
+  line 366, col 8 to line 366, col 28 of module LogitechHidLifecycle: 10045
+  line 367, col 8 to line 367, col 23 of module LogitechHidLifecycle: 10045
+  line 368, col 8 to line 368, col 30 of module LogitechHidLifecycle: 10045
+  line 369, col 8 to line 369, col 65 of module LogitechHidLifecycle: 10045
+  line 370, col 8 to line 370, col 75 of module LogitechHidLifecycle: 10045
+  line 371, col 11 to line 371, col 26 of module LogitechHidLifecycle: 10045
+  line 372, col 16 to line 372, col 34 of module LogitechHidLifecycle: 0
+  line 373, col 16 to line 373, col 37 of module LogitechHidLifecycle: 0
+  line 374, col 16 to line 374, col 40 of module LogitechHidLifecycle: 0
+  line 375, col 16 to line 375, col 41 of module LogitechHidLifecycle: 10045
+  line 376, col 16 to line 376, col 37 of module LogitechHidLifecycle: 10045
+  line 377, col 19 to line 377, col 37 of module LogitechHidLifecycle: 10045
+  line 378, col 21 to line 378, col 43 of module LogitechHidLifecycle: 4340
+  line 379, col 21 to line 379, col 45 of module LogitechHidLifecycle: 5705
+  line 380, col 11 to line 380, col 42 of module LogitechHidLifecycle: 10045
+  line 381, col 16 to line 381, col 34 of module LogitechHidLifecycle: 0
+  line 382, col 16 to line 382, col 38 of module LogitechHidLifecycle: 0
+  line 383, col 16 to line 383, col 42 of module LogitechHidLifecycle: 0
+  line 384, col 13 to line 384, col 73 of module LogitechHidLifecycle: 10045
+  line 385, col 8 to line 388, col 42 of module LogitechHidLifecycle: 10045
+<MonitorRefresh line 392, col 1 to line 392, col 14 of module LogitechHidLifecycle>: 1638:3012
+  line 393, col 8 to line 393, col 19 of module LogitechHidLifecycle: 3012
+  line 394, col 8 to line 394, col 22 of module LogitechHidLifecycle: 18090
+  |line 394, col 9 to line 394, col 22 of module LogitechHidLifecycle: 15078
+  line 395, col 11 to line 395, col 28 of module LogitechHidLifecycle: 3012
+  line 397, col 21 to line 397, col 42 of module LogitechHidLifecycle: 0
+  line 398, col 21 to line 398, col 38 of module LogitechHidLifecycle: 0
+  line 399, col 21 to line 399, col 42 of module LogitechHidLifecycle: 0
+  line 400, col 21 to line 400, col 68 of module LogitechHidLifecycle: 0
+  line 401, col 21 to line 401, col 112 of module LogitechHidLifecycle: 0
+  line 402, col 16 to line 402, col 37 of module LogitechHidLifecycle: 3012
+  line 403, col 19 to line 403, col 55 of module LogitechHidLifecycle: 3012
+  |line 403, col 19 to line 403, col 39 of module LogitechHidLifecycle: 3012
+  |line 403, col 44 to line 403, col 55 of module LogitechHidLifecycle: 973
+  line 404, col 24 to line 404, col 41 of module LogitechHidLifecycle: 325
+  line 405, col 24 to line 405, col 45 of module LogitechHidLifecycle: 325
+  line 406, col 24 to line 406, col 71 of module LogitechHidLifecycle: 325
+  line 407, col 24 to line 407, col 63 of module LogitechHidLifecycle: 2687
+  line 408, col 27 to line 408, col 42 of module LogitechHidLifecycle: 2687
+  line 409, col 29 to line 409, col 76 of module LogitechHidLifecycle: 0
+  line 410, col 32 to line 410, col 52 of module LogitechHidLifecycle: 2687
+  line 411, col 37 to line 411, col 61 of module LogitechHidLifecycle: 80
+  line 412, col 37 to line 412, col 61 of module LogitechHidLifecycle: 80
+  line 413, col 37 to line 413, col 55 of module LogitechHidLifecycle: 2607
+  line 414, col 42 to line 414, col 64 of module LogitechHidLifecycle: 1125
+  line 415, col 42 to line 415, col 68 of module LogitechHidLifecycle: 1125
+  line 416, col 39 to line 416, col 86 of module LogitechHidLifecycle: 1482
+  line 417, col 8 to line 422, col 42 of module LogitechHidLifecycle: 3012
+<WorkerCompleteBatteryTask line 424, col 1 to line 424, col 25 of module LogitechHidLifecycle>: 18:338
+  line 425, col 8 to line 425, col 28 of module LogitechHidLifecycle: 31432
+  |line 425, col 8 to line 425, col 16 of module LogitechHidLifecycle: 31094
+  line 426, col 8 to line 426, col 19 of module LogitechHidLifecycle: 10399
+  |line 426, col 9 to line 426, col 19 of module LogitechHidLifecycle: 10061
+  line 427, col 8 to line 427, col 17 of module LogitechHidLifecycle: 338
+  line 428, col 8 to line 428, col 21 of module LogitechHidLifecycle: 338
+  line 429, col 8 to line 429, col 30 of module LogitechHidLifecycle: 338
+  line 430, col 8 to line 436, col 59 of module LogitechHidLifecycle: 338
+<WorkerFinishRefresh line 438, col 1 to line 438, col 19 of module LogitechHidLifecycle>: 22:324
+  line 439, col 8 to line 439, col 28 of module LogitechHidLifecycle: 31418
+  |line 439, col 8 to line 439, col 16 of module LogitechHidLifecycle: 31094
+  line 440, col 8 to line 440, col 19 of module LogitechHidLifecycle: 10385
+  |line 440, col 9 to line 440, col 19 of module LogitechHidLifecycle: 10061
+  line 441, col 8 to line 441, col 17 of module LogitechHidLifecycle: 324
+  line 442, col 8 to line 442, col 22 of module LogitechHidLifecycle: 986
+  |line 442, col 9 to line 442, col 22 of module LogitechHidLifecycle: 662
+  line 443, col 8 to line 443, col 26 of module LogitechHidLifecycle: 324
+  line 444, col 8 to line 444, col 34 of module LogitechHidLifecycle: 324
+  line 445, col 8 to line 450, col 59 of module LogitechHidLifecycle: 324
+<MonitorReceiveRefreshFinished line 452, col 1 to line 452, col 29 of module LogitechHidLifecycle>: 0:6996
+  line 453, col 8 to line 453, col 26 of module LogitechHidLifecycle: 6996
+  line 454, col 8 to line 454, col 35 of module LogitechHidLifecycle: 6996
+  line 455, col 11 to line 455, col 40 of module LogitechHidLifecycle: 6996
+  |line 455, col 11 to line 455, col 22 of module LogitechHidLifecycle: 6996
+  |line 455, col 27 to line 455, col 40 of module LogitechHidLifecycle: 2996
+  line 456, col 13 to line 456, col 35 of module LogitechHidLifecycle: 2996
+  line 457, col 13 to line 457, col 36 of module LogitechHidLifecycle: 4000
+  line 458, col 8 to line 463, col 59 of module LogitechHidLifecycle: 6996
+<RescanSeedExistingEndpoint line 468, col 1 to line 468, col 26 of module LogitechHidLifecycle>: 80:306
+  line 469, col 8 to line 469, col 28 of module LogitechHidLifecycle: 31400
+  |line 469, col 8 to line 469, col 16 of module LogitechHidLifecycle: 31094
+  line 470, col 8 to line 470, col 19 of module LogitechHidLifecycle: 10367
+  |line 470, col 9 to line 470, col 19 of module LogitechHidLifecycle: 10061
+  line 471, col 8 to line 471, col 27 of module LogitechHidLifecycle: 1942
+  |line 471, col 8 to line 471, col 18 of module LogitechHidLifecycle: 1636
+  line 472, col 8 to line 472, col 26 of module LogitechHidLifecycle: 1072
+  |line 472, col 8 to line 472, col 22 of module LogitechHidLifecycle: 766
+  line 473, col 8 to line 473, col 44 of module LogitechHidLifecycle: 306
+  line 474, col 8 to line 479, col 77 of module LogitechHidLifecycle: 306
+<RescanBeginNewEndpoint line 481, col 1 to line 481, col 22 of module LogitechHidLifecycle>: 104:290
+  line 482, col 8 to line 482, col 28 of module LogitechHidLifecycle: 31384
+  |line 482, col 8 to line 482, col 16 of module LogitechHidLifecycle: 31094
+  line 483, col 8 to line 483, col 19 of module LogitechHidLifecycle: 10351
+  |line 483, col 9 to line 483, col 19 of module LogitechHidLifecycle: 10061
+  line 484, col 8 to line 484, col 27 of module LogitechHidLifecycle: 1926
+  |line 484, col 8 to line 484, col 18 of module LogitechHidLifecycle: 1636
+  line 485, col 8 to line 485, col 43 of module LogitechHidLifecycle: 1056
+  |line 485, col 8 to line 485, col 22 of module LogitechHidLifecycle: 766
+  |line 485, col 26 to line 485, col 43 of module LogitechHidLifecycle: 766
+  line 486, col 8 to line 486, col 36 of module LogitechHidLifecycle: 290
+  line 487, col 8 to line 487, col 23 of module LogitechHidLifecycle: 290
+  line 488, col 8 to line 493, col 59 of module LogitechHidLifecycle: 290
+<RescanOpenNewEpCollection line 496, col 1 to line 496, col 25 of module LogitechHidLifecycle>: 259:580
+  line 497, col 8 to line 497, col 28 of module LogitechHidLifecycle: 31674
+  |line 497, col 8 to line 497, col 16 of module LogitechHidLifecycle: 31094
+  line 498, col 8 to line 498, col 19 of module LogitechHidLifecycle: 10641
+  |line 498, col 9 to line 498, col 19 of module LogitechHidLifecycle: 10061
+  line 499, col 8 to line 499, col 35 of module LogitechHidLifecycle: 2216
+  |line 499, col 8 to line 499, col 18 of module LogitechHidLifecycle: 1636
+  line 500, col 8 to line 500, col 22 of module LogitechHidLifecycle: 580
+  |line 500, col 8 to line 500, col 18 of module LogitechHidLifecycle: 870
+  line 501, col 8 to line 503, col 44 of module LogitechHidLifecycle: 580
+  line 504, col 8 to line 504, col 37 of module LogitechHidLifecycle: 580
+  line 505, col 8 to line 510, col 77 of module LogitechHidLifecycle: 580
+<RescanCommitNewEndpoint line 513, col 1 to line 513, col 23 of module LogitechHidLifecycle>: 66:290
+  line 514, col 8 to line 514, col 28 of module LogitechHidLifecycle: 31384
+  |line 514, col 8 to line 514, col 16 of module LogitechHidLifecycle: 31094
+  line 515, col 8 to line 515, col 19 of module LogitechHidLifecycle: 10351
+  |line 515, col 9 to line 515, col 19 of module LogitechHidLifecycle: 10061
+  line 516, col 8 to line 516, col 35 of module LogitechHidLifecycle: 1926
+  |line 516, col 8 to line 516, col 18 of module LogitechHidLifecycle: 1636
+  line 517, col 8 to line 517, col 22 of module LogitechHidLifecycle: 290
+  |line 517, col 8 to line 517, col 18 of module LogitechHidLifecycle: 870
+  line 518, col 12 to line 518, col 33 of module LogitechHidLifecycle: 580
+  line 520, col 14 to line 520, col 28 of module LogitechHidLifecycle: 870
+  |line 520, col 14 to line 520, col 24 of module LogitechHidLifecycle: 580
+  line 521, col 8 to line 521, col 55 of module LogitechHidLifecycle: 290
+  line 522, col 8 to line 522, col 28 of module LogitechHidLifecycle: 290
+  line 523, col 8 to line 523, col 23 of module LogitechHidLifecycle: 290
+  line 524, col 11 to line 524, col 58 of module LogitechHidLifecycle: 290
+  line 525, col 13 to line 525, col 41 of module LogitechHidLifecycle: 290
+  line 526, col 13 to line 526, col 43 of module LogitechHidLifecycle: 0
+  line 527, col 8 to line 531, col 78 of module LogitechHidLifecycle: 290
+<CollectionOpen line 535, col 1 to line 535, col 37 of module LogitechHidLifecycle>: 1025:1621
+  line 536, col 8 to line 536, col 28 of module LogitechHidLifecycle: 125994
+  |line 536, col 8 to line 536, col 16 of module LogitechHidLifecycle: 124373
+  line 537, col 8 to line 537, col 19 of module LogitechHidLifecycle: 41862
+  |line 537, col 9 to line 537, col 19 of module LogitechHidLifecycle: 40241
+  line 538, col 8 to line 538, col 38 of module LogitechHidLifecycle: 8162
+  |line 538, col 8 to line 538, col 15 of module LogitechHidLifecycle: 6541
+  |line 538, col 21 to line 538, col 38 of module LogitechHidLifecycle: 6541
+  line 539, col 11 to line 539, col 33 of module LogitechHidLifecycle: 1621
+  |line 539, col 11 to line 539, col 19 of module LogitechHidLifecycle: 1621
+  |line 539, col 24 to line 539, col 33 of module LogitechHidLifecycle: 810
+  line 540, col 16 to line 540, col 33 of module LogitechHidLifecycle: 405
+  line 541, col 16 to line 541, col 38 of module LogitechHidLifecycle: 405
+  line 542, col 16 to line 542, col 37 of module LogitechHidLifecycle: 405
+  line 543, col 16 to line 543, col 40 of module LogitechHidLifecycle: 405
+  line 544, col 16 to line 544, col 38 of module LogitechHidLifecycle: 1216
+  line 545, col 21 to line 545, col 40 of module LogitechHidLifecycle: 0
+  line 546, col 21 to line 546, col 45 of module LogitechHidLifecycle: 0
+  line 547, col 21 to line 547, col 43 of module LogitechHidLifecycle: 0
+  line 548, col 21 to line 548, col 45 of module LogitechHidLifecycle: 0
+  line 549, col 18 to line 552, col 43 of module LogitechHidLifecycle: 1216
+  line 553, col 8 to line 558, col 42 of module LogitechHidLifecycle: 1621
+<CollectionWrite line 560, col 1 to line 560, col 15 of module LogitechHidLifecycle>: 0:1230
+  line 561, col 8 to line 561, col 28 of module LogitechHidLifecycle: 32323
+  |line 561, col 8 to line 561, col 16 of module LogitechHidLifecycle: 31093
+  line 562, col 8 to line 562, col 19 of module LogitechHidLifecycle: 11290
+  |line 562, col 9 to line 562, col 19 of module LogitechHidLifecycle: 10060
+  line 563, col 8 to line 563, col 25 of module LogitechHidLifecycle: 2865
+  |line 563, col 8 to line 563, col 15 of module LogitechHidLifecycle: 1635
+  line 564, col 8 to line 564, col 27 of module LogitechHidLifecycle: 2460
+  |line 564, col 8 to line 564, col 15 of module LogitechHidLifecycle: 1230
+  line 565, col 11 to line 565, col 32 of module LogitechHidLifecycle: 1230
+  line 566, col 13 to line 566, col 35 of module LogitechHidLifecycle: 560
+  line 567, col 13 to line 567, col 37 of module LogitechHidLifecycle: 670
+  line 568, col 8 to line 574, col 42 of module LogitechHidLifecycle: 1230
+<Quiescent line 577, col 1 to line 577, col 9 of module LogitechHidLifecycle>: 0:256
+  line 578, col 9 to line 578, col 15 of module LogitechHidLifecycle: 128
+  line 578, col 20 to line 578, col 31 of module LogitechHidLifecycle: 31221
+  |line 578, col 20 to line 578, col 22 of module LogitechHidLifecycle: 31093
+  |line 578, col 26 to line 578, col 31 of module LogitechHidLifecycle: 31093
+  line 579, col 8 to line 579, col 27 of module LogitechHidLifecycle: 43387
+  |line 579, col 8 to line 579, col 16 of module LogitechHidLifecycle: 43131
+  line 580, col 8 to line 580, col 27 of module LogitechHidLifecycle: 1290
+  |line 580, col 9 to line 580, col 27 of module LogitechHidLifecycle: 1034
+  line 581, col 8 to line 581, col 22 of module LogitechHidLifecycle: 1066
+  |line 581, col 9 to line 581, col 22 of module LogitechHidLifecycle: 810
+  line 582, col 8 to line 582, col 22 of module LogitechHidLifecycle: 728
+  |line 582, col 8 to line 582, col 13 of module LogitechHidLifecycle: 472
+  line 583, col 8 to line 583, col 21 of module LogitechHidLifecycle: 256
+<TypeOK line 79, col 1 to line 79, col 6 of module LogitechHidLifecycle>
+  line 80, col 5 to line 105, col 34 of module LogitechHidLifecycle: 31041
+End of statistics.
+98621 states generated, 31041 distinct states found, 0 states left on queue.
+Finished in 02s at (2026-12-23 17:59:28)

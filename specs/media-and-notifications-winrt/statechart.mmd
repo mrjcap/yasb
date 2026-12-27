@@ -1,0 +1,49 @@
+stateDiagram-v2
+    direction LR
+
+    state "MediaService (media.py)" as Media {
+        [*] --> M_Starting
+        M_Starting --> M_Running : SessionManager.request_async() [!_stop.is_set()]
+        M_Starting --> M_Stopping : stop() during request_async() [GuardMediaStopTaskFence]
+        M_Running --> M_Running : _track / _forget / _refresh (epoch++)
+        M_Running --> M_SyncProps : _sync_properties(gen, read)
+        M_SyncProps --> M_FetchArt : _read_art(thumbnail) [is_current_property_read]
+        M_SyncProps --> M_Running : drop stale read [!GuardMediaGenFence -> FORBIDDEN overwrite]
+        M_FetchArt --> M_Running : commit art [is_current_property_read] / stream.close()
+        M_FetchArt --> M_Running : drop stale art [!GuardMediaGenFence -> FORBIDDEN overwrite]
+        M_Running --> M_Stopping : stop() [_stop.set()]
+        M_SyncProps --> M_Stopping : cancel task / stream.close()
+        M_FetchArt --> M_Stopping : cancel task / stream.close()
+        M_Stopping --> M_Stopping : _start_task() rejected [_stop.is_set()]
+        M_Stopping --> M_Closed : _cancel_tasks() drained + loop.close()
+        M_Closed --> [*]
+
+        note right of M_Stopping
+            FORBIDDEN (MNR-001):
+            _start_task() creating a task in _tasks
+            after _stop.is_set() and _cancel_tasks()
+            snapshot, leaving pending task on closed loop.
+        end note
+    }
+
+    state "WindowsNotificationEventListener (windows_notification.py)" as Notif {
+        [*] --> N_Running
+        N_Running --> N_Running : _wnf_toast_callback(stamp, count) [stamp >= last_stamp]
+        N_Running --> N_Running : drop stale WNF stamp [stamp < last_stamp]
+        N_Running --> N_Activating : _submit(_activate, item) [!_stopped under _stop_lock]
+        N_Activating --> N_Running : activate_toast() / show_app() / _remove()
+        N_Running --> N_Stopping : stop() [_stopped = TRUE under _stop_lock]
+        N_Activating --> N_Stopping : abort on _stopped [GuardNotifStopSubmitFence]
+        N_Stopping --> N_Stopping : _submit() rejected [_stopped under _stop_lock]
+        N_Stopping --> N_Stopping : _wnf_toast_callback() ignored [_stopped]
+        N_Stopping --> N_Closed : _unsubscribe_wnf() + _cancel_pending_tasks() + loop.close()
+        N_Closed --> [*]
+
+        note right of N_Stopping
+            FORBIDDEN (MNR-002):
+            _submit() scheduling _activate/_clear/_remove/_refresh
+            after _stopped = TRUE, leaking unclosed coroutine on
+            RuntimeError, or _activate() calling COM activator
+            after stop().
+        end note
+    }

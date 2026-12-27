@@ -1,0 +1,100 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 2 and seed -1114923609600203227 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 25012] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\updates-github-and-server-monitors\UpdatesGithubMonitors.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module UpdatesGithubMonitors
+Starting... (2026-12-22 19:49:06)
+Implied-temporal checking--satisfiability problem has 5 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:49:06.
+Error: Invariant NoResourceLeakInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ ghSyncGen = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ updActiveCheckGen = 0
+/\ updPhase = "Alive"
+/\ smErrInjected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+
+State 2: <UpdStartCheck line 111, col 5 to line 120, col 105 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ updWorkers = {1}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {"f1"}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ updActiveCheckGen = 1
+/\ updPhase = "Alive"
+/\ smErrInjected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+
+State 3: <UpdSubprocessError line 157, col 5 to line 162, col 113 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ updWorkers = {1}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {"f1"}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = TRUE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ updActiveCheckGen = 1
+/\ updPhase = "Alive"
+/\ smErrInjected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = TRUE
+/\ ghFetchRunning = FALSE
+
+20 states generated, 16 distinct states found, 13 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 12 (minimum is 12, the maximum 12 and the 95th percentile is 12).
+Finished in 00s at (2026-12-22 19:49:06)

@@ -1,0 +1,148 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 51 and seed -685271785805299750 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 10676] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\audio-loopback-and-wasapi\AudioLoopbackWasapi.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module AudioLoopbackWasapi
+Starting... (2026-12-22 19:43:13)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:43:13.
+Error: Invariant NoZombieThreadAfterShutdown is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 2: <AttachBegin line 122, col 5 to line 139, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = TRUE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "AfterRegister"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = TRUE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Idle"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 0
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 3: <ShutdownBegin line 170, col 5 to line 185, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = FALSE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "AfterRegister"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = FALSE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "Off"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Active"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 1
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+State 4: <AttachFinish line 142, col 5 to line 167, col 9 of module AudioLoopbackWasapi>
+/\ watcherReg = FALSE
+/\ attachGen = 0
+/\ zombieSpawned = TRUE
+/\ cbDroppedReplug = FALSE
+/\ attachPc = "Idle"
+/\ comLive = FALSE
+/\ cbPc = "Idle"
+/\ hasReader = FALSE
+/\ running = TRUE
+/\ cacheVal = "Empty"
+/\ cbRemovedD1 = FALSE
+/\ cbLastDev = "Unset"
+/\ clientOpen = FALSE
+/\ workerPc = "CoInit"
+/\ cbLock = [StateLock |-> "None"]
+/\ boundDevice = "None"
+/\ activeFlag = FALSE
+/\ prefetchPc = "Off"
+/\ handlesOpen = TRUE
+/\ shutdownPc = "Active"
+/\ handleUac = FALSE
+/\ doubleClose = FALSE
+/\ comError = FALSE
+/\ cbReplugged = FALSE
+/\ shutdownGen = 1
+/\ prefetchGen = 0
+/\ publishedAfterStop = FALSE
+/\ device = "D1"
+/\ cacheGen = 0
+/\ devDirty = FALSE
+
+37 states generated, 29 distinct states found, 20 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 4 (minimum is 1, the maximum 7 and the 95th percentile is 7).
+Finished in 00s at (2026-12-22 19:43:13)

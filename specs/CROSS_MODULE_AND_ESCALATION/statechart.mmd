@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> Running
+    state Running {
+        [*] --> ActiveServices
+        ActiveServices --> IconThemeReload : IconService._reload_all() bumps _epoch
+        IconThemeReload --> ActiveServices : BatteryHistory drops stale epoch
+        ActiveServices --> SuppressAppBar : Systray broadcast_taskbar_created
+        SuppressAppBar --> ActiveServices : QTimer(0) unsuppress
+    }
+    Running --> ShuttingDown : BeginShutdown (fence watcher, bump bgEpoch)
+    state ShuttingDown {
+        [*] --> Draining
+        Draining --> CliStopped : StopCliServer (in-flight drained)
+        Draining --> SystrayStopped : StopSystrayAndFlushAppBar
+        Draining --> SingletonsDrained : DrainNewSingletons (Logitech/Disk/Alarm/Energy)
+    }
+    ShuttingDown --> Stopped : CompleteShutdown (EventService stop, release mutex)
+    Stopped --> [*]

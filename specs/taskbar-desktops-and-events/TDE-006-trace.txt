@@ -1,0 +1,119 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 106 and seed 2928701775102656238 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 27700] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\taskbar-desktops-and-events\TaskbarDesktopsEvents.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module AsyncAwait
+Semantic processing of module TaskbarDesktopsEvents
+Starting... (2026-12-23 18:01:08)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:01:08.
+Error: Invariant NoStaleSwitchFocus is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = FALSE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = FALSE
+/\ switchGen = 0
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> FALSE, gen |-> 0, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = FALSE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 0
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = FALSE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+State 2: <WsSwitchTo line 276, col 5 to line 284, col 69 of module TaskbarDesktopsEvents>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = FALSE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = FALSE
+/\ switchGen = 1
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> TRUE, gen |-> 1, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = FALSE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 0
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = FALSE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+State 3: <WsSwitchTo line 276, col 5 to line 284, col 69 of module TaskbarDesktopsEvents>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = FALSE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = TRUE
+/\ switchGen = 2
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> TRUE, gen |-> 2, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = FALSE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 1
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = FALSE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+State 4: <WsFireStaleSwitch line 298, col 5 to line 304, col 77 of module TaskbarDesktopsEvents>
+/\ busShutdown = FALSE
+/\ shellCheckQueued = FALSE
+/\ staleSwitchFocus = TRUE
+/\ staleListenerCall = FALSE
+/\ stalePendingActive = FALSE
+/\ switchGen = 2
+/\ staleTimerViolation = FALSE
+/\ pendingSwitch = [active |-> TRUE, gen |-> 2, target |-> 1]
+/\ emitIdx = 1
+/\ acFwEventChecked = FALSE
+/\ shellState = "Up"
+/\ listenerState = "Active"
+/\ wmObj = [state |-> "Alive", epoch |-> 1]
+/\ acPostStopEmit = FALSE
+/\ pendingEpoch = 0
+/\ badEmit = FALSE
+/\ stalePendingGen = 0
+/\ wmTracked = TRUE
+/\ pendingKind = "none"
+/\ acAttrEscaped = FALSE
+/\ registered = {1, 2}
+/\ emitSnap = <<>>
+/\ acState = "Running"
+
+759 states generated, 334 distinct states found, 259 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 5 (minimum is 0, the maximum 12 and the 95th percentile is 11).
+Finished in 00s at (2026-12-23 18:01:08)

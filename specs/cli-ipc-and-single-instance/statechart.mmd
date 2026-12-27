@@ -1,0 +1,44 @@
+stateDiagram-v2
+    [*] --> Stopped
+
+    state "Single-Instance & Process Lifecycle (main.py)" as Process {
+        Stopped --> LockHeld: single_instance_lock() acquired
+        LockHeld --> Running: YASBApplication init + start_cli_server()
+        Running --> Stopping: stop / reload / app.run() return
+        Stopping --> LockHeld: stop_cli_server() + EventService.shutdown()
+        LockHeld --> Stopped: release mutex + run_pending_exit_command()
+    }
+
+    state "CliPipeHandler / LogPipeServer Generation" as Server {
+        Idle --> Creating: start() [GuardSingleGeneration: no live thread]
+        Creating --> WaitingConnect: CreateNamedPipe(FILE_FLAG_OVERLAPPED)
+        Creating --> Cleaning: stop_event set before connect
+        WaitingConnect --> Connected: ConnectNamedPipe / ERROR_PIPE_CONNECTED
+        WaitingConnect --> Cleaning: stop_win32_event -> CancelIoEx + GetOverlappedResult
+        Connected --> HandlingIO: [stop_event clear]
+        Connected --> Cleaning: [RecheckStopBeforeCmd: stop_event set]
+        HandlingIO --> Dispatching: _read_overlapped() valid cmd & [stop_event clear]
+        HandlingIO --> Cleaning: decode error / disconnect / stop_event set [SafeDecodeAndCleanup]
+        Dispatching --> Cleaning: ACK written via _write_overlapped + cli_command()
+        Cleaning --> DetachingLog: removeHandler + SetEvent(conn_close) + handler.close() [OrderedLogTeardown]
+        DetachingLog --> ClosingHandle: lock(_handle_lock) -> DisconnectNamedPipe + CloseHandle [GuardHandleLock]
+        ClosingHandle --> Creating: [not stop_event.is_set()]
+        ClosingHandle --> Exited: [stop_event.is_set()]
+    }
+
+    state "Log Client (cli.py log)" as LogClient {
+        ClientDisconnected --> ClientConnected: CreateFile(LOG_SERVER_PIPE_NAME)
+        ClientConnected --> ClientStreaming: write PING / read DATA+PONG
+        ClientStreaming --> ClientClosing: write fail or read None [break inner loop]
+        ClientStreaming --> ClientClosing: KeyboardInterrupt
+        ClientClosing --> ClientDisconnected: CloseHandle(handle) [CloseClientHandle]
+    }
+
+    note right of HandlingIO
+        FORBIDDEN:
+        - ReadFile/WriteFile with lpOverlapped=NULL on FILE_FLAG_OVERLAPPED handle
+        - CancelIoEx(handle, NULL) after CloseHandle(handle)
+        - PipeLogHandler.emit() writing after CloseHandle(handle)
+        - start() clearing stop_event while prior server thread is alive
+        - cli_command() executing after stop_event is set
+    end note
