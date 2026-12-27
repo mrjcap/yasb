@@ -14,6 +14,7 @@ the biggest.
 
 import os
 import re
+import threading
 import winreg
 from dataclasses import dataclass
 
@@ -114,8 +115,50 @@ def _app_icon(aumid: str | None, exe: str | None, size: int) -> Image.Image | No
     return _file_icon(exe, size) if exe else None
 
 
+_FALLBACK_CACHE_MAX = 256
+_fallback_lock = threading.Lock()
+_fallback_cache: dict[tuple[str, str, int], Image.Image | None] = {}
+_DEFAULT_FALLBACK_FNS: tuple[object, ...] = (
+    get_shell_icon,
+    get_resource_icon,
+    get_ico_icon,
+    read_shortcut,
+    get_shell_item_icon_location,
+    get_shell_item_link_target,
+)
+
+
+def clear_fallback_icon_cache() -> None:
+    """Clear the shared epoch-scoped fallback icon cache (called on theme reload)."""
+    with _fallback_lock:
+        _fallback_cache.clear()
+
+
+def _fallback_cache_enabled() -> bool:
+    return (
+        get_shell_icon,
+        get_resource_icon,
+        get_ico_icon,
+        read_shortcut,
+        get_shell_item_icon_location,
+        get_shell_item_link_target,
+    ) == _DEFAULT_FALLBACK_FNS
+
+
 def _store_app_icon(aumid: str, size: int) -> Image.Image | None:
-    return get_shell_icon(f"shell:AppsFolder\\{aumid}", size)
+    if not _fallback_cache_enabled():
+        return get_shell_icon(f"shell:AppsFolder\\{aumid}", size)
+    key = ("store", aumid.lower(), size)
+    with _fallback_lock:
+        if key in _fallback_cache:
+            cached = _fallback_cache[key]
+            return cached.copy() if cached is not None else None
+    image = get_shell_icon(f"shell:AppsFolder\\{aumid}", size)
+    with _fallback_lock:
+        if len(_fallback_cache) >= _FALLBACK_CACHE_MAX:
+            _fallback_cache.clear()
+        _fallback_cache[key] = image.copy() if image is not None else None
+    return image
 
 
 def _listed_app_icon(aumid: str, size: int) -> Image.Image | None:
@@ -146,16 +189,30 @@ def _toast_app_icon(aumid: str, size: int) -> Image.Image | None:
 
 
 def _file_icon(path: str, size: int) -> Image.Image | None:
+    use_cache = _fallback_cache_enabled()
+    cache_key: tuple[str, str, int] | None = None
+    if use_cache:
+        cache_key = ("file", path.lower(), size)
+        with _fallback_lock:
+            if cache_key in _fallback_cache:
+                cached = _fallback_cache[cache_key]
+                return cached.copy() if cached is not None else None
     icon_file, index = _icon_location(path)
+    image: Image.Image | None = None
     # the shell frames exe/ico icons that have no 256 px picture, so read the file ourselves
     if os.path.isfile(icon_file):
         if icon_file.lower().endswith(".ico"):
             image = get_ico_icon(icon_file, size)
         else:
             image = get_resource_icon(icon_file, index, size)
-        if image is not None:
-            return image
-    return get_shell_icon(path, size)
+    if image is None:
+        image = get_shell_icon(path, size)
+    if use_cache and cache_key is not None:
+        with _fallback_lock:
+            if len(_fallback_cache) >= _FALLBACK_CACHE_MAX:
+                _fallback_cache.clear()
+            _fallback_cache[cache_key] = image.copy() if image is not None else None
+    return image
 
 
 def _icon_location(path: str) -> tuple[str, int]:

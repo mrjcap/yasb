@@ -7,6 +7,7 @@ before any compression.
 
 import fnmatch
 import os
+import stat
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,6 +50,7 @@ class _Candidate:
     absolute: Path
     relative: str
     size: int
+    mtime_ns: int = 0
 
 
 def _is_excluded_file(name: str, relative: str, extra: tuple[str, ...] = ()) -> bool:
@@ -73,10 +75,6 @@ def _is_excluded_file(name: str, relative: str, extra: tuple[str, ...] = ()) -> 
     return False
 
 
-def _relative_posix(root: Path, path: Path) -> str:
-    return path.relative_to(root).as_posix()
-
-
 def collect_files(root: Path, exclude: tuple[str, ...] = ()) -> list[_Candidate]:
     """Walk `root` and decide what belongs in a snapshot.
 
@@ -90,39 +88,48 @@ def collect_files(root: Path, exclude: tuple[str, ...] = ()) -> list[_Candidate]
 
     resolved_root = root.resolve()
     included: list[_Candidate] = []
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 
-    def walk(directory: Path) -> None:
+    def walk(directory: str, rel_prefix: str) -> None:
         try:
-            entries = sorted(os.scandir(directory), key=lambda e: e.name.lower())
+            with os.scandir(directory) as it:
+                entries = sorted(it, key=lambda e: e.name.lower())
         except OSError:
             return
 
         for entry in entries:
-            path = Path(entry.path)
             try:
-                if entry.is_symlink() or entry.is_junction():
+                st = entry.stat(follow_symlinks=False)
+                is_reparse = bool(reparse_flag and (getattr(st, "st_file_attributes", 0) & reparse_flag))
+                if is_reparse and (entry.is_symlink() or entry.is_junction()):
+                    continue
+                if not reparse_flag and (entry.is_symlink() or entry.is_junction()):
                     continue
 
-                if entry.is_dir(follow_symlinks=False):
+                mode = st.st_mode
+                if stat.S_ISDIR(mode):
                     if entry.name not in EXCLUDE_DIRS:
-                        walk(path)
+                        child_rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+                        walk(entry.path, child_rel)
                     continue
 
-                if not entry.is_file(follow_symlinks=False):
+                if not stat.S_ISREG(mode):
                     continue
 
-                if _is_excluded_file(entry.name, _relative_posix(root, path), exclude):
+                relative = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+                if _is_excluded_file(entry.name, relative, exclude):
                     continue
 
-                # Symlinks are skipped above; this catches anything else pointing outside.
-                if not path.resolve().is_relative_to(resolved_root):
+                path = Path(entry.path)
+                # Symlinks and junctions are skipped above; only invoke Path.resolve() on remaining reparse points.
+                if is_reparse and not path.resolve().is_relative_to(resolved_root):
                     continue
 
-                included.append(_Candidate(path, _relative_posix(root, path), entry.stat().st_size))
+                included.append(_Candidate(path, relative, st.st_size, st.st_mtime_ns))
             except OSError:
                 continue
 
-    walk(root)
+    walk(str(root), "")
     included.sort(key=lambda candidate: candidate.relative)
     return included
 

@@ -28,7 +28,7 @@ Item {
         color: line.color
 
         NumberAnimation on x {
-            running: line.running && line.visible && line.width > 0
+            running: line.running && line.visible && line.width > 0 && (line.Window.window?.visible ?? false)
             loops: Animation.Infinite
             from: -bar.width
             to: line.width

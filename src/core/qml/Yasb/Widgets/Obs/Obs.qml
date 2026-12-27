@@ -445,7 +445,7 @@ Item {
 
             RecordDot {
                 visible: !obs.paused
-                blinking: obs.settings.blinkingIcon && obs.recording && !obs.paused
+                blinking: obs.settings.blinkingIcon && obs.recording && !obs.paused && (obs.Window.window?.visible ?? true)
             }
 
             Glyph {

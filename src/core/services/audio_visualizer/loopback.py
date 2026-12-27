@@ -1,10 +1,12 @@
 """WASAPI loopback capture of a render device."""
 
 import contextlib
+import itertools
 import logging
 import threading
 import time
 from array import array
+from collections import deque
 from ctypes import POINTER, Array, COMError, c_ubyte, c_void_p, cast
 from ctypes.wintypes import HANDLE
 from typing import Any
@@ -309,8 +311,8 @@ class AudioVisualizerCaptureService(QObject):
         # capture thread, read by the device watcher.
         self._endpoint: tuple[str | None, bool] = (None, True)
         self._lock = threading.Lock()
-        self._ring_l: list[float] = []
-        self._ring_r: list[float] = []
+        self._ring_l: deque[float] = deque(maxlen=_RING_SIZE)
+        self._ring_r: deque[float] = deque(maxlen=_RING_SIZE)
         # (framerate, wanted-channels) per attached widget, plus a count of the
         # ones currently on screen, the only ones that need spectra.
         self._readers: list[tuple[int, frozenset[str]]] = []
@@ -559,8 +561,10 @@ class AudioVisualizerCaptureService(QObject):
         Caller holds the lock. Returns silence while the stream is idle,
         because ``_mark_stopped`` and ``_open`` clear the rings.
         """
-        left = self._ring_l[-n:]
-        right = self._ring_r[-n:]
+        ring_len = len(self._ring_l)
+        start = max(0, ring_len - n)
+        left = list(itertools.islice(self._ring_l, start, None))
+        right = list(itertools.islice(self._ring_r, max(0, len(self._ring_r) - n), None))
         pad = n - len(left)
         if pad > 0:
             head = [0.0] * pad
@@ -955,10 +959,6 @@ class AudioVisualizerCaptureService(QObject):
             with self._lock:
                 self._ring_l.extend(left)
                 self._ring_r.extend(right)
-                overflow = len(self._ring_l) - _RING_SIZE
-                if overflow > 0:
-                    del self._ring_l[:overflow]
-                    del self._ring_r[:overflow]
             got_audio = True
 
         return got_audio

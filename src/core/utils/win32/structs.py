@@ -653,6 +653,67 @@ class SOCKADDR_IN(ct.Structure):
     ]
 
 
+class SOCKADDR_IN6(ct.Structure):
+    """IPv6 socket address"""
+
+    _fields_ = [
+        ("sin6_family", USHORT),
+        ("sin6_port", USHORT),
+        ("sin6_flowinfo", ULONG),
+        ("sin6_addr", BYTE * 16),
+        ("sin6_scope_id", ULONG),
+    ]
+
+
+class MIB_TCPROW_OWNER_PID(ct.Structure):
+    """IPv4 TCP connection table entry with owning PID."""
+
+    _fields_ = [
+        ("dwState", DWORD),
+        ("dwLocalAddr", DWORD),
+        ("dwLocalPort", DWORD),
+        ("dwRemoteAddr", DWORD),
+        ("dwRemotePort", DWORD),
+        ("dwOwningPid", DWORD),
+    ]
+
+
+class MIB_TCP6ROW_OWNER_PID(ct.Structure):
+    """IPv6 TCP connection table entry with owning PID."""
+
+    _fields_ = [
+        ("ucLocalAddr", BYTE * 16),
+        ("dwLocalScopeId", DWORD),
+        ("dwLocalPort", DWORD),
+        ("ucRemoteAddr", BYTE * 16),
+        ("dwRemoteScopeId", DWORD),
+        ("dwRemotePort", DWORD),
+        ("dwState", DWORD),
+        ("dwOwningPid", DWORD),
+    ]
+
+
+class MIB_UDPROW_OWNER_PID(ct.Structure):
+    """IPv4 UDP listener table entry with owning PID."""
+
+    _fields_ = [
+        ("dwLocalAddr", DWORD),
+        ("dwLocalPort", DWORD),
+        ("dwOwningPid", DWORD),
+    ]
+
+
+class MIB_UDP6ROW_OWNER_PID(ct.Structure):
+    """IPv6 UDP listener table entry with owning PID."""
+
+    _fields_ = [
+        ("ucLocalAddr", BYTE * 16),
+        ("dwLocalScopeId", DWORD),
+        ("dwLocalPort", DWORD),
+        ("dwOwningPid", DWORD),
+    ]
+
+
 class SOCKET_ADDRESS(ct.Structure):
     """Socket address with length"""
 

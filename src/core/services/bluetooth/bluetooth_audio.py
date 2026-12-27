@@ -11,9 +11,10 @@ from comtypes import (
     CoCreateInstance,
 )
 from pycaw.api.mmdeviceapi import PROPERTYKEY, IMMDevice, IMMDeviceEnumerator
-from pycaw.constants import AudioDeviceState, CLSID_MMDeviceEnumerator
-from pycaw.pycaw import AudioUtilities
+from pycaw.constants import DEVICE_STATE, AudioDeviceState, CLSID_MMDeviceEnumerator
+from pycaw.pycaw import AudioUtilities, EDataFlow
 
+from core.services.volume.service import _device_name  # pyright: ignore[reportPrivateUsage]
 from core.utils.win32.bindings.audioclient import (
     IConnector,
     IDeviceTopology,
@@ -60,21 +61,38 @@ def _oneshot(ks: IKsControl, prop_id: int) -> bool:
         return False
 
 
+_ENDPOINT_STATES = DEVICE_STATE.ACTIVE.value | DEVICE_STATE.UNPLUGGED.value
+
+
+def _iter_audio_endpoints(enumerator: IMMDeviceEnumerator | None = None):
+    """Yield (IMMDevice, friendly_name, state_value) without dumping all ~100 COM properties."""
+    enum = enumerator or AudioUtilities.GetDeviceEnumerator()
+    collection = enum.EnumAudioEndpoints(EDataFlow.eAll.value, _ENDPOINT_STATES)
+    for index in range(collection.GetCount()):
+        try:
+            dev = collection.Item(index)
+            name = _device_name(dev) or ""
+            state = int(dev.GetState())
+        except Exception:
+            continue
+        yield dev, name, state
+
+
 def _matching_endpoints(device_name: str):
     needle = (device_name or "").casefold().strip()
     if not needle:
         return
-    for device in AudioUtilities.GetAllDevices():
-        if needle in (device.FriendlyName or "").casefold():
-            yield device
+    for dev, name, state in _iter_audio_endpoints():
+        if needle in name.casefold():
+            yield dev, name, state
 
 
 def audio_is_connected(device_name: str) -> bool | None:
     """True if any endpoint Active; False if all Unplugged; None if no endpoints."""
     seen = False
-    for device in _matching_endpoints(device_name):
+    for _dev, _name, state in _matching_endpoints(device_name):
         seen = True
-        if device.state == AudioDeviceState.Active:
+        if state == AudioDeviceState.Active.value:
             return True
     return False if seen else None
 
@@ -106,12 +124,8 @@ def _ks_controls(address: str | int, device_name: str = "") -> list[IKsControl]:
 
     # (ks_filter_id, container_id|None, matched_by_mac_or_name)
     candidates: list[tuple[str, str | None, bool]] = []
-    for device in AudioUtilities.GetAllDevices():
-        friendly = (device.FriendlyName or "").casefold()
-        try:
-            dev = enumerator.GetDevice(device.id)
-        except Exception:
-            continue
+    for dev, name, _state in _iter_audio_endpoints(enumerator):
+        friendly = name.casefold()
         cid = _container_id(dev)
         try:
             itopo = dev.Activate(IID_IDeviceTopology, CLSCTX_ALL, None).QueryInterface(IDeviceTopology)

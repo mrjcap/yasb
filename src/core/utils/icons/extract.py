@@ -78,13 +78,14 @@ def get_resource_icon(path: str, index: int, size: int) -> Image.Image | None:
     if not module:
         return None
     try:
-        names = EnumResourceNames(module, RT_GROUP_ICON)
         if index < 0:
             name: int | str = -index
-        elif index < len(names):
-            name = names[index]
         else:
-            return None
+            names = EnumResourceNames(module, RT_GROUP_ICON)
+            if index < len(names):
+                name = names[index]
+            else:
+                return None
         group = LoadResourceData(module, name, RT_GROUP_ICON)
         sizes = _stored_sizes(group, 14) if group else []
         if not sizes:

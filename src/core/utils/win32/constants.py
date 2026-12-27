@@ -174,6 +174,11 @@ PIPE_WAIT = 0x00000000
 # Address family constants (from Winsock)
 AF_UNSPEC = 0  # Unspecified
 AF_INET = 2  # IPv4
+AF_INET6 = 23  # IPv6
+
+# IP Helper TCP/UDP table classes
+TCP_TABLE_OWNER_PID_ALL = 5
+UDP_TABLE_OWNER_PID = 1
 
 # Network interface constants
 IF_TYPE_SOFTWARE_LOOPBACK = 24

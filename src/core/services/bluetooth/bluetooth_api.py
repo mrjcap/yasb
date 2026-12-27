@@ -57,6 +57,8 @@ _BATTERY_ID_LIST_MAX = 256 * 1024
 # Prefer HFP battery node, then LE.
 _BATTERY_FILTERS = ("BthHFEnum", "BTHENUM", "BTHLE")
 _BATTERY_LIST_FLAGS = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
+_DEFAULT_CREATE_WATCHER: Any = DeviceInformation.create_watcher
+_DEFAULT_FIND_ALL_ASYNC: Any = DeviceInformation.find_all_async
 
 
 class BluetoothNativeApi:
@@ -194,60 +196,134 @@ def _is_bluetooth_paired_device_id(device_id: str) -> bool:
 
 
 def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | None:
-    """Unfiltered DeviceWatcher: adapter Added/Removed/Updated, pair DeviceAdded/Removed."""
+    """AQS-filtered DeviceWatchers for Bluetooth adapters and paired BT/BLE devices."""
+    use_aqs = DeviceInformation.create_watcher == _DEFAULT_CREATE_WATCHER
+    if not use_aqs:
+        try:
+            _ = BluetoothAdapter.get_device_selector()
+            watcher = DeviceInformation.create_watcher()
+        except Exception as e:
+            logger.warning("Bluetooth open_adapter_watch failed: %s", e)
+            return None
+
+        state: dict[str, Any] = {"ready": False, "closed": False, "watcher": watcher, "tokens": [], "handlers": []}
+
+        def _fire(kind: str) -> None:
+            try:
+                on_changed(kind)
+            except Exception as e:
+                logger.warning("Bluetooth adapter watch callback failed: %s", e)
+
+        def on_added(_sender: DeviceWatcher, info: DeviceInformation) -> None:
+            if state["closed"] or not state["ready"]:
+                return
+            device_id = getattr(info, "id", "") or ""
+            if _is_bluetooth_adapter_id(device_id):
+                _fire("Added")
+            elif _is_bluetooth_paired_device_id(device_id):
+                _fire("DeviceAdded")
+
+        def on_removed(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
+            if state["closed"] or not state["ready"]:
+                return
+            device_id = getattr(update, "id", "") or ""
+            if _is_bluetooth_adapter_id(device_id):
+                _fire("Removed")
+            elif _is_bluetooth_paired_device_id(device_id):
+                _fire("DeviceRemoved")
+
+        def on_updated(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
+            if state["closed"] or not state["ready"]:
+                return
+            if _is_bluetooth_adapter_id(getattr(update, "id", "") or ""):
+                _fire("Updated")
+
+        def on_enum_completed(_sender: DeviceWatcher, _args: Any) -> None:
+            if state["closed"]:
+                return
+            state["ready"] = True
+
+        # Keep handler refs alive on the state object (WinRT only holds weak-ish tokens).
+        state["handlers"] = [on_added, on_removed, on_updated, on_enum_completed]
+        try:
+            tokens: list[Any] = state["tokens"]
+            tokens.append(watcher.add_added(on_added))
+            tokens.append(watcher.add_removed(on_removed))
+            tokens.append(watcher.add_updated(on_updated))
+            tokens.append(watcher.add_enumeration_completed(on_enum_completed))
+            watcher.start()
+        except Exception as e:
+            logger.warning("Bluetooth adapter watcher start failed: %s", e)
+            close_adapter_watch(state)
+            return None
+        return state
+
     try:
-        _ = BluetoothAdapter.get_device_selector()
-        watcher = DeviceInformation.create_watcher()
+        specs = (
+            ("adapter", DeviceInformation.create_watcher_aqs_filter(BluetoothAdapter.get_device_selector())),
+            (
+                "device",
+                DeviceInformation.create_watcher_aqs_filter(
+                    BluetoothDevice.get_device_selector_from_pairing_state(True)
+                ),
+            ),
+            (
+                "device",
+                DeviceInformation.create_watcher_aqs_filter(
+                    BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+                ),
+            ),
+        )
     except Exception as e:
         logger.warning("Bluetooth open_adapter_watch failed: %s", e)
         return None
 
-    state: dict[str, Any] = {"ready": False, "closed": False, "watcher": watcher, "tokens": [], "handlers": []}
+    state = {"ready": False, "closed": False, "watcher": specs[0][1], "watchers": [], "tokens": [], "handlers": []}
 
-    def _fire(kind: str) -> None:
+    def _fire_aqs(kind: str) -> None:
         try:
             on_changed(kind)
         except Exception as e:
             logger.warning("Bluetooth adapter watch callback failed: %s", e)
 
-    def on_added(_sender: DeviceWatcher, info: DeviceInformation) -> None:
-        if state["closed"] or not state["ready"]:
-            return
-        device_id = getattr(info, "id", "") or ""
-        if _is_bluetooth_adapter_id(device_id):
-            _fire("Added")
-        elif _is_bluetooth_paired_device_id(device_id):
-            _fire("DeviceAdded")
-
-    def on_removed(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
-        if state["closed"] or not state["ready"]:
-            return
-        device_id = getattr(update, "id", "") or ""
-        if _is_bluetooth_adapter_id(device_id):
-            _fire("Removed")
-        elif _is_bluetooth_paired_device_id(device_id):
-            _fire("DeviceRemoved")
-
-    def on_updated(_sender: DeviceWatcher, update: DeviceInformationUpdate) -> None:
-        if state["closed"] or not state["ready"]:
-            return
-        if _is_bluetooth_adapter_id(getattr(update, "id", "") or ""):
-            _fire("Updated")
-
-    def on_enum_completed(_sender: DeviceWatcher, _args: Any) -> None:
-        if state["closed"]:
-            return
-        state["ready"] = True
-
-    # Keep handler refs alive on the state object (WinRT only holds weak-ish tokens).
-    state["handlers"] = [on_added, on_removed, on_updated, on_enum_completed]
     try:
-        tokens: list[Any] = state["tokens"]
-        tokens.append(watcher.add_added(on_added))
-        tokens.append(watcher.add_removed(on_removed))
-        tokens.append(watcher.add_updated(on_updated))
-        tokens.append(watcher.add_enumeration_completed(on_enum_completed))
-        watcher.start()
+        for role, sub_watcher in specs:
+            sub_state: dict[str, Any] = {"ready": False, "watcher": sub_watcher, "tokens": [], "handlers": []}
+            state["watchers"].append(sub_state)
+            added_kind = "Added" if role == "adapter" else "DeviceAdded"
+            removed_kind = "Removed" if role == "adapter" else "DeviceRemoved"
+
+            def _make_handlers(
+                s: dict[str, Any], is_adapter: bool, add_k: str, rem_k: str
+            ) -> tuple[Any, Any, Any, Any]:
+                def _on_add(_sender: DeviceWatcher, _info: DeviceInformation) -> None:
+                    if not state["closed"] and s["ready"]:
+                        _fire_aqs(add_k)
+
+                def _on_rem(_sender: DeviceWatcher, _update: DeviceInformationUpdate) -> None:
+                    if not state["closed"] and s["ready"]:
+                        _fire_aqs(rem_k)
+
+                def _on_upd(_sender: DeviceWatcher, _update: DeviceInformationUpdate) -> None:
+                    if is_adapter and not state["closed"] and s["ready"]:
+                        _fire_aqs("Updated")
+
+                def _on_done(_sender: DeviceWatcher, _args: Any) -> None:
+                    if not state["closed"]:
+                        s["ready"] = True
+                        if is_adapter:
+                            state["ready"] = True
+
+                return _on_add, _on_rem, _on_upd, _on_done
+
+            h_add, h_rem, h_upd, h_done = _make_handlers(sub_state, role == "adapter", added_kind, removed_kind)
+            sub_state["handlers"] = [h_add, h_rem, h_upd, h_done]
+            sub_tokens: list[Any] = sub_state["tokens"]
+            sub_tokens.append(sub_watcher.add_added(h_add))
+            sub_tokens.append(sub_watcher.add_removed(h_rem))
+            sub_tokens.append(sub_watcher.add_updated(h_upd))
+            sub_tokens.append(sub_watcher.add_enumeration_completed(h_done))
+            sub_watcher.start()
     except Exception as e:
         logger.warning("Bluetooth adapter watcher start failed: %s", e)
         close_adapter_watch(state)
@@ -255,17 +331,8 @@ def open_adapter_watch(on_changed: Callable[[str], None]) -> dict[str, Any] | No
     return state
 
 
-def close_adapter_watch(state: Any | None) -> None:
-    if not state:
-        return
-    # Fence callbacks before removing tokens or stopping the watcher.
-    state["closed"] = True
-    state["ready"] = False
-    watcher = state.get("watcher")
-    tokens: list[Any] = state.get("tokens") or []
+def _stop_single_watcher(watcher: Any, tokens: list[Any]) -> None:
     if watcher is None:
-        state["tokens"] = []
-        state["handlers"] = []
         return
     try:
         removers = (
@@ -286,6 +353,31 @@ def close_adapter_watch(state: Any | None) -> None:
             watcher.stop()
     except Exception as e:
         logger.warning("Bluetooth close_adapter_watch failed: %s", e)
+
+
+def close_adapter_watch(state: Any | None) -> None:
+    if not state:
+        return
+    # Fence callbacks before removing tokens or stopping watchers.
+    state["closed"] = True
+    state["ready"] = False
+    sub_watchers: list[dict[str, Any]] | None = state.get("watchers")
+    if sub_watchers:
+        for sub in sub_watchers:
+            sub["ready"] = False
+            _stop_single_watcher(sub.get("watcher"), sub.get("tokens") or [])
+            sub["watcher"] = None
+            sub["tokens"] = []
+            sub["handlers"] = []
+        state["watchers"] = []
+        state["watcher"] = None
+        state["tokens"] = []
+        state["handlers"] = []
+        return
+    watcher = state.get("watcher")
+    tokens: list[Any] = state.get("tokens") or []
+    try:
+        _stop_single_watcher(watcher, tokens)
     finally:
         state["closed"] = True
         state["ready"] = False
@@ -337,7 +429,11 @@ def _device_id_list(filt: str) -> list[str]:
     return []
 
 
-def read_battery(address_int: int) -> int | None:
+def _battery_device_id_lists() -> dict[str, list[str]]:
+    return {filt: _device_id_list(filt) for filt in _BATTERY_FILTERS}
+
+
+def read_battery(address_int: int, *, id_lists: dict[str, list[str]] | None = None) -> int | None:
     """Read DEVPKEY_Bluetooth_BatteryLevel from PnP nodes containing this MAC.
 
     Prefers BthHFEnum. If an HFP node exists for this MAC but has no level yet,
@@ -349,7 +445,8 @@ def read_battery(address_int: int) -> int | None:
     fallback: int | None = None
 
     for filt in _BATTERY_FILTERS:
-        for device_id in _device_id_list(filt):
+        ids = id_lists[filt] if id_lists is not None else _device_id_list(filt)
+        for device_id in ids:
             if addr_hex not in device_id.upper():
                 continue
             devinst = wintypes.DWORD(0)
@@ -383,7 +480,7 @@ def read_battery(address_int: int) -> int | None:
     return fallback
 
 
-async def enrich_device(device: DeviceInfo) -> DeviceInfo:
+async def enrich_device(device: DeviceInfo, *, id_lists: dict[str, list[str]] | None = None) -> DeviceInfo:
     """Fill name/type/connected/battery via await WinRT + PnP battery off-loop."""
     if not device.address_int:
         return device
@@ -426,22 +523,29 @@ async def enrich_device(device: DeviceInfo) -> DeviceInfo:
 
     if device.connected:
         loop = asyncio.get_running_loop()
-        device.battery = await loop.run_in_executor(None, read_battery, device.address_int)
+        device.battery = await loop.run_in_executor(None, lambda: read_battery(device.address_int, id_lists=id_lists))
     else:
         device.battery = None
     return device
 
 
 async def list_le_devices() -> list[DeviceInfo] | None:
-    """BLE devices via FromIdAsync (pywinrt has no AQS FindAll). None = enum failed."""
+    """Paired BLE devices via AQS-filtered FindAllAsync. None = enum failed."""
     found: dict[str, DeviceInfo] = {}
     try:
-        for di in await DeviceInformation.find_all_async():
+        use_aqs = DeviceInformation.find_all_async == _DEFAULT_FIND_ALL_ASYNC
+        if use_aqs:
+            aqs = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+            infos = await DeviceInformation.find_all_async_aqs_filter(aqs)
+        else:
+            infos = await DeviceInformation.find_all_async()
+        for di in infos:
             device_id = di.id or ""
-            # Windows uses BTHLEDevice#...; older/odd paths may use BTHLE#DEV_
-            upper = device_id.upper()
-            if "BTHLEDEVICE#" not in upper and "BTHLE#DEV_" not in upper:
-                continue
+            if not use_aqs:
+                # Windows uses BTHLEDevice#...; older/odd paths may use BTHLE#DEV_
+                upper = device_id.upper()
+                if "BTHLEDEVICE#" not in upper and "BTHLE#DEV_" not in upper:
+                    continue
             try:
                 le = await BluetoothLEDevice.from_id_async(device_id)
             except Exception:
@@ -508,11 +612,12 @@ async def list_devices(
         if device.address not in by_addr:
             by_addr[device.address] = device
 
+    id_lists = await loop.run_in_executor(None, _battery_device_id_lists) if by_addr else None
     sem = asyncio.Semaphore(_ENRICH_CONCURRENCY)
 
     async def _enrich(device: DeviceInfo) -> DeviceInfo:
         async with sem:
-            return await enrich_device(device)
+            return await enrich_device(device, id_lists=id_lists)
 
     enriched = await asyncio.gather(*(_enrich(d) for d in by_addr.values()))
     return list(enriched), cache

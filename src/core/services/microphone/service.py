@@ -11,9 +11,12 @@ from pycaw.pycaw import AudioUtilities, EDataFlow, ERole
 from pycaw.utils import AudioDevice
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from core.services.volume.service import _audio_device, _device_name  # pyright: ignore[reportPrivateUsage]
+
 _DEFAULT_ROLE = ERole.eMultimedia
 _DEFAULT_ROLES = [ERole.eConsole, ERole.eMultimedia, ERole.eCommunications]
 _RPC_E_CHANGED_MODE = (-2147417850, 0x80010106)
+_DEFAULT_CREATE_DEVICE: Any = AudioUtilities.CreateDevice
 
 
 class _UnsetType:
@@ -24,8 +27,11 @@ _UNSET = _UnsetType()
 
 
 def _active_inputs() -> list[tuple[str, str | None]]:
-    devices = AudioUtilities.GetAllDevices(data_flow=EDataFlow.eCapture.value, device_state=DEVICE_STATE.ACTIVE.value)
-    return [(d.id, d.FriendlyName) for d in devices]
+    collection = AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(
+        EDataFlow.eCapture.value, DEVICE_STATE.ACTIVE.value
+    )
+    devices = (collection.Item(index) for index in range(collection.GetCount()))
+    return [(device.GetId(), _device_name(device)) for device in devices]
 
 
 class AudioInputListener(Protocol):
@@ -128,6 +134,8 @@ class AudioInputService(QObject):
             enumerator = self._enumerator or AudioUtilities.GetDeviceEnumerator()
             mic_pointer = enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture.value, _DEFAULT_ROLE.value)
             if mic_pointer:
+                if AudioUtilities.CreateDevice is _DEFAULT_CREATE_DEVICE:
+                    return _audio_device(mic_pointer)
                 return AudioUtilities.CreateDevice(mic_pointer)
         except Exception:
             pass

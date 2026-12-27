@@ -25,7 +25,15 @@ from PyQt6.QtCore import QCoreApplication, QObject, Qt, QThread, pyqtSignal, pyq
 from PyQt6.QtGui import QImage, QPixmap
 
 from core.services.theme.mode import WindowsTheme
-from core.utils.icons.sources import AppIcon, FileIcon, IconSource, ProcessIcon, WindowIcon, load_icon
+from core.utils.icons.sources import (
+    AppIcon,
+    FileIcon,
+    IconSource,
+    ProcessIcon,
+    WindowIcon,
+    clear_fallback_icon_cache,
+    load_icon,
+)
 from core.utils.win32.bindings.kernel32 import snapshot_processes
 from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.utils.win32.bindings.user32 import GetClassName, GetWindowThreadProcessId, InternalGetWindowText, IsWindow
@@ -42,6 +50,7 @@ _snapshot_lock = threading.Lock()
 _snapshot_time = 0.0
 _snapshot_fn: object = None
 _snapshot_map: dict[int, tuple[str, int, str]] | None = None
+_snapshot_refreshing = False
 
 
 class _Priority(IntEnum):
@@ -144,7 +153,7 @@ class IconService(QObject):
             return None
         key = _Key(source, physical, grayscale)
         pixmap_key = key
-        owner, title = _owner_and_title(source)
+        owner, title = _owner_and_title_nonblocking(source)
         if isinstance(source, ProcessIcon) and owner is None:
             return None
         with self._lock:
@@ -154,16 +163,24 @@ class IconService(QObject):
                 icon = None
             if icon is not None:
                 self._cache.move_to_end(key)
-            if icon is None or icon.title != title:
-                self._enqueue(key, _Priority.SHOWN, (owner, title))
-            elif not icon.complete:
-                self._enqueue(key, _Priority.LATER, (owner, title))
             if icon is None and grayscale:
                 colored_key = _Key(source, physical, False)
                 colored = self._cache.get(colored_key)
                 if colored is not None and colored.owner == owner:
-                    icon = colored
-                    pixmap_key = colored_key
+                    if _load is _DEFAULT_LOAD and colored.complete and colored.title == title:
+                        gray_image = _qimage_to_grayscale(colored.image) if colored.image is not None else None
+                        icon = _Icon(gray_image, owner, title, True)
+                        self._cache[key] = icon
+                        self._cache.move_to_end(key)
+                        self._cache_bytes += _image_bytes(icon)
+                    else:
+                        icon = colored
+                        pixmap_key = colored_key
+                        self._enqueue(key, _Priority.SHOWN, (owner, title))
+            if icon is None or (pixmap_key == key and icon.title != title):
+                self._enqueue(key, _Priority.SHOWN, (owner, title))
+            elif pixmap_key == key and not icon.complete:
+                self._enqueue(key, _Priority.LATER, (owner, title))
             eviction_version = self._eviction_version
 
         if self._pruned_version != eviction_version:
@@ -234,21 +251,25 @@ class IconService(QObject):
 
     @pyqtSlot()
     def _on_icon_loaded(self) -> None:
+        live_images: dict[_Key, QImage] | None = None
         with self._lock:
             self._change_pending = False
             self._prune_pending = False
             stopped = self._stopped
             eviction_version = self._eviction_version
-            live_images = {k: icon.image for k, icon in self._cache.items() if icon.image is not None}
-        for cache_key in [k for k, (image, _) in self._pixmaps.items() if live_images.get(k[0]) is not image]:
-            del self._pixmaps[cache_key]
-        self._pruned_version = eviction_version
+            if self._pruned_version != eviction_version:
+                live_images = {k: icon.image for k, icon in self._cache.items() if icon.image is not None}
+        if live_images is not None:
+            for cache_key in [k for k, (image, _) in self._pixmaps.items() if live_images.get(k[0]) is not image]:
+                del self._pixmaps[cache_key]
+            self._pruned_version = eviction_version
         if not stopped:
             self.icons_changed.emit()
 
     @pyqtSlot()
     def _reload_all(self) -> None:
         request_prune = False
+        clear_fallback_icon_cache()
         with self._lock:
             if self._stopped:
                 return
@@ -424,13 +445,58 @@ def _load(key: _Key) -> _Icon | None:
     return _Icon(_to_qimage(loaded.image, key.physical, key.grayscale), owner, title, loaded.complete)
 
 
-def _cached_process_snapshot() -> dict[int, tuple[str, int, str]]:
+_DEFAULT_LOAD = _load
+
+
+def _trigger_async_snapshot_refresh(fn: object) -> None:
+    global _snapshot_refreshing
+    with _snapshot_lock:
+        if _snapshot_refreshing:
+            return
+        _snapshot_refreshing = True
+
+    def _worker() -> None:
+        global _snapshot_time, _snapshot_fn, _snapshot_map, _snapshot_refreshing
+        try:
+            current_fn = snapshot_processes
+            if current_fn is not fn:
+                return
+            entries = {entry.pid: ("proc", entry.parent_pid, entry.exe) for entry in current_fn()}
+            with _snapshot_lock:
+                if snapshot_processes is current_fn:
+                    _snapshot_map = entries
+                    _snapshot_fn = current_fn
+                    _snapshot_time = time.monotonic()
+        except Exception:
+            logger.debug("Async process snapshot refresh failed", exc_info=True)
+        finally:
+            with _snapshot_lock:
+                _snapshot_refreshing = False
+
+    threading.Thread(target=_worker, name="yasb-icon-proc-snap", daemon=True).start()
+
+
+def _cached_process_snapshot(*, blocking: bool = True) -> dict[int, tuple[str, int, str]]:
     global _snapshot_time, _snapshot_fn, _snapshot_map
     fn = snapshot_processes
     now = time.monotonic()
     with _snapshot_lock:
-        if _snapshot_map is not None and _snapshot_fn is fn and now - _snapshot_time < PROCESS_SNAPSHOT_TTL_S:
-            return _snapshot_map
+        if _snapshot_map is not None and _snapshot_fn is fn:
+            if now - _snapshot_time < PROCESS_SNAPSHOT_TTL_S:
+                return _snapshot_map
+            if not blocking:
+                cached = _snapshot_map
+                need_async = True
+            else:
+                cached = None
+                need_async = False
+        else:
+            cached = None
+            need_async = False
+    if cached is not None:
+        if need_async:
+            _trigger_async_snapshot_refresh(fn)
+        return cached
     entries = {entry.pid: ("proc", entry.parent_pid, entry.exe) for entry in fn()}
     with _snapshot_lock:
         _snapshot_map = entries
@@ -439,11 +505,11 @@ def _cached_process_snapshot() -> dict[int, tuple[str, int, str]]:
         return _snapshot_map
 
 
-def _process_owner(pid: int) -> object:
+def _process_owner(pid: int, *, blocking: bool = True) -> object:
     path = get_process_path(pid)
     if path is not None:
         return path
-    return _cached_process_snapshot().get(pid)
+    return _cached_process_snapshot(blocking=blocking).get(pid)
 
 
 def _owner_and_title(source: IconSource) -> tuple[object, str | None]:
@@ -457,6 +523,31 @@ def _owner_and_title(source: IconSource) -> tuple[object, str | None]:
             return _process_owner(pid), None
         case _:
             return None, None
+
+
+_DEFAULT_OWNER_AND_TITLE = _owner_and_title
+
+
+def _owner_and_title_nonblocking(source: IconSource) -> tuple[object, str | None]:
+    if _owner_and_title is not _DEFAULT_OWNER_AND_TITLE:
+        return _owner_and_title(source)
+    if isinstance(source, ProcessIcon):
+        return _process_owner(source.pid, blocking=False), None
+    return _owner_and_title(source)
+
+
+def _qimage_to_grayscale(image: QImage) -> QImage:
+    rgba = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    ptr = rgba.constBits()
+    if ptr is None:
+        return rgba.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(QImage.Format.Format_RGBA8888)
+    raw = ptr.asstring(rgba.sizeInBytes())
+    pil_img = Image.frombytes(  # pyright: ignore[reportUnknownMemberType]
+        "RGBA", (rgba.width(), rgba.height()), raw, "raw", "RGBA", rgba.bytesPerLine()
+    )
+    gray_rgba = pil_img.convert("LA").convert("RGBA")
+    out_data = gray_rgba.tobytes("raw", "RGBA")  # pyright: ignore[reportUnknownMemberType]
+    return QImage(out_data, rgba.width(), rgba.height(), QImage.Format.Format_RGBA8888).copy()
 
 
 def _is_empty(source: IconSource) -> bool:

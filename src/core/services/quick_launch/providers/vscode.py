@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import urllib.parse
 from pathlib import Path
 from threading import Event
@@ -22,8 +23,11 @@ from core.services.quick_launch.providers.resources.icons import (
     ICON_VSCODE,
 )
 from core.services.vscode.get_vscode_state_db_path import get_state_db_path
+from core.services.vscode.history import get_history_modified_time
 from core.utils.shell_utils import shell_open
 from core.utils.win32.constants import SW_HIDE
+
+_DEFAULT_SQLITE_CONNECT: Any = sqlite3.connect
 
 _EXT_ICON_MAP: dict[str, str] = {}
 for _icon, _exts in (
@@ -109,12 +113,31 @@ class VSCodeProvider(BaseProvider):
         if not state_storage_path:
             state_storage_path = get_state_db_path()
         self._state_file_path = state_storage_path
+        self._cache_lock = threading.Lock()
+        self._cached_mtime: float | None = None
+        self._cached_recents: list[dict[str, Any]] | None = None
+
+    def on_deactivate(self) -> None:
+        with self._cache_lock:
+            self._cached_mtime = None
+            self._cached_recents = None
 
     def _get_recents(self, cancel_event: Event | None = None) -> list[dict[str, Any]]:
         if cancel_event and cancel_event.is_set():
             return []
         if not os.path.exists(self._state_file_path):
+            with self._cache_lock:
+                self._cached_mtime = None
+                self._cached_recents = None
             return []
+
+        use_cache = sqlite3.connect is _DEFAULT_SQLITE_CONNECT
+        mtime_key: float | None = None
+        if use_cache:
+            mtime_key = get_history_modified_time(self._state_file_path)
+            with self._cache_lock:
+                if self._cached_recents is not None and self._cached_mtime == mtime_key:
+                    return list(self._cached_recents)
 
         try:
             uri = Path(os.path.abspath(self._state_file_path)).as_uri() + "?mode=ro"
@@ -128,10 +151,16 @@ class VSCodeProvider(BaseProvider):
             if cancel_event and cancel_event.is_set():
                 return []
 
+            entries: list[dict[str, Any]] = []
             if row and row[0]:
                 data = json.loads(row[0])
                 if "entries" in data:
-                    return data["entries"]
+                    entries = data["entries"]
+            if use_cache and mtime_key is not None:
+                with self._cache_lock:
+                    self._cached_mtime = mtime_key
+                    self._cached_recents = list(entries)
+            return entries
         except Exception as e:
             if not (cancel_event and cancel_event.is_set()):
                 logging.error("Failed to read VSCode recents: %s", e)

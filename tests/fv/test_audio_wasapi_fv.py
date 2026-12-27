@@ -109,8 +109,10 @@ def test_aud_wasapi_002_publish_frame_and_silence_noop_when_not_running(
             svc._wanted_channels = frozenset({"average"})
             svc._frame_pending = False
             svc._last_emit_ns = 0
-            svc._ring_l = list(samples)
-            svc._ring_r = list(samples)
+            svc._ring_l.clear()
+            svc._ring_l.extend(samples)
+            svc._ring_r.clear()
+            svc._ring_r.extend(samples)
 
         svc._publish_frame()
         assert svc._active is False

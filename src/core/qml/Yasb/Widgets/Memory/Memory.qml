@@ -363,10 +363,10 @@ Item {
                 Item {
                     id: graph
 
-                    readonly property var points: memory.history.map((value, index) => Qt.point(
+                    readonly property var points: popup.visible ? memory.history.map((value, index) => Qt.point(
                         memory.history.length > 1 ? index * width / (memory.history.length - 1) : width,
-                        1 + (height - 2) * (1 - Math.max(0, Math.min(value, 100)) / 100)))
-                    readonly property string line: memory.spline(points)
+                        1 + (height - 2) * (1 - Math.max(0, Math.min(value, 100)) / 100))) : []
+                    readonly property string line: popup.visible ? memory.spline(points) : ""
                     readonly property string grid: {
                         if (!memory.settings.graphGrid || width <= 0 || height <= 0)
                             return ""
