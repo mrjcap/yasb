@@ -1,0 +1,131 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 30 and seed -685712374033208745 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 28876] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\system-hardware-monitors\SystemHardwareMonitors.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module SystemHardwareMonitors
+Starting... (2026-12-23 18:01:23)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:01:24.
+Error: Invariant NoZombieWorker is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ dndCbPc = "Idle"
+/\ dndGen = 0
+/\ wUsers = 1
+/\ batHalfInitError = FALSE
+/\ wZombieStart = FALSE
+/\ wInst = "W1"
+/\ dndStopReq = FALSE
+/\ wAboutToQuitLeak = FALSE
+/\ batPc = [b1 |-> "Idle", b2 |-> "Idle"]
+/\ wReleased = FALSE
+/\ dndEmitAfterStop = FALSE
+/\ wAboutToQuitConn = TRUE
+/\ pwrDispatches = 0
+/\ wState = "Idle"
+/\ wQuitting = FALSE
+/\ wInstClobbered = FALSE
+/\ wApiOpen = FALSE
+/\ wCallerPc = "Idle"
+/\ locks = [dnd |-> "None", bat |-> "None", pwr |-> "None"]
+/\ batPhase = "Uninit"
+/\ dndInitPc = [d1 |-> "Idle", d2 |-> "Idle"]
+/\ dndCbGen = 0
+/\ dndState = "Stopped"
+/\ dndSubs = 0
+/\ pwrState = "Ready"
+/\ wStopSet = FALSE
+
+State 2: <WorkerSubCheck line 218, col 5 to line 221, col 184 of module SystemHardwareMonitors>
+/\ dndCbPc = "Idle"
+/\ dndGen = 0
+/\ wUsers = 1
+/\ batHalfInitError = FALSE
+/\ wZombieStart = FALSE
+/\ wInst = "W1"
+/\ dndStopReq = FALSE
+/\ wAboutToQuitLeak = FALSE
+/\ batPc = [b1 |-> "Idle", b2 |-> "Idle"]
+/\ wReleased = FALSE
+/\ dndEmitAfterStop = FALSE
+/\ wAboutToQuitConn = TRUE
+/\ pwrDispatches = 0
+/\ wState = "Idle"
+/\ wQuitting = FALSE
+/\ wInstClobbered = FALSE
+/\ wApiOpen = FALSE
+/\ wCallerPc = "CheckedNotQuit"
+/\ locks = [dnd |-> "None", bat |-> "None", pwr |-> "None"]
+/\ batPhase = "Uninit"
+/\ dndInitPc = [d1 |-> "Idle", d2 |-> "Idle"]
+/\ dndCbGen = 0
+/\ dndState = "Stopped"
+/\ dndSubs = 0
+/\ pwrState = "Ready"
+/\ wStopSet = FALSE
+
+State 3: <WorkerQuit line 246, col 5 to line 258, col 112 of module SystemHardwareMonitors>
+/\ dndCbPc = "Idle"
+/\ dndGen = 0
+/\ wUsers = 1
+/\ batHalfInitError = FALSE
+/\ wZombieStart = FALSE
+/\ wInst = "W1"
+/\ dndStopReq = FALSE
+/\ wAboutToQuitLeak = TRUE
+/\ batPc = [b1 |-> "Idle", b2 |-> "Idle"]
+/\ wReleased = FALSE
+/\ dndEmitAfterStop = FALSE
+/\ wAboutToQuitConn = TRUE
+/\ pwrDispatches = 0
+/\ wState = "Released"
+/\ wQuitting = TRUE
+/\ wInstClobbered = FALSE
+/\ wApiOpen = FALSE
+/\ wCallerPc = "CheckedNotQuit"
+/\ locks = [dnd |-> "None", bat |-> "None", pwr |-> "None"]
+/\ batPhase = "Uninit"
+/\ dndInitPc = [d1 |-> "Idle", d2 |-> "Idle"]
+/\ dndCbGen = 0
+/\ dndState = "Stopped"
+/\ dndSubs = 0
+/\ pwrState = "Ready"
+/\ wStopSet = TRUE
+
+State 4: <WorkerSubApply line 224, col 5 to line 243, col 142 of module SystemHardwareMonitors>
+/\ dndCbPc = "Idle"
+/\ dndGen = 0
+/\ wUsers = 1
+/\ batHalfInitError = FALSE
+/\ wZombieStart = TRUE
+/\ wInst = "W1"
+/\ dndStopReq = FALSE
+/\ wAboutToQuitLeak = TRUE
+/\ batPc = [b1 |-> "Idle", b2 |-> "Idle"]
+/\ wReleased = FALSE
+/\ dndEmitAfterStop = FALSE
+/\ wAboutToQuitConn = TRUE
+/\ pwrDispatches = 0
+/\ wState = "Running"
+/\ wQuitting = TRUE
+/\ wInstClobbered = FALSE
+/\ wApiOpen = TRUE
+/\ wCallerPc = "Subscribed"
+/\ locks = [dnd |-> "None", bat |-> "None", pwr |-> "None"]
+/\ batPhase = "Uninit"
+/\ dndInitPc = [d1 |-> "Idle", d2 |-> "Idle"]
+/\ dndCbGen = 0
+/\ dndState = "Stopped"
+/\ dndSubs = 0
+/\ pwrState = "Ready"
+/\ wStopSet = FALSE
+
+129 states generated, 81 distinct states found, 58 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 4 (minimum is 1, the maximum 7 and the 95th percentile is 7).
+Finished in 00s at (2026-12-23 18:01:24)

@@ -106,13 +106,15 @@ def layout_text(klid: str) -> str:
 
 
 def foreground_layout() -> tuple[int, int]:
-    """Return the foreground HWND and its thread's layout, or 0 for YASB windows."""
+    """Return the foreground HWND and its thread's layout, or (0, 0) when none or a YASB window has focus."""
     hwnd = user32.GetForegroundWindow() or 0
+    if not hwnd:
+        return 0, 0
     pid = ctypes.c_ulong()
     thread_id = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     # Keep the previous foreground layout while a YASB window has focus.
-    if hwnd and pid.value == os.getpid():
-        return hwnd, 0
+    if pid.value == os.getpid():
+        return 0, 0
     return hwnd, user32.GetKeyboardLayout(thread_id) or 0
 
 
@@ -218,7 +220,9 @@ class KeyboardLanguage(QObject):
     # Remember the target window before the menu takes focus.
     @pyqtSlot()
     def rememberWindow(self) -> None:
-        self._target_window, _ = foreground_layout()
+        hwnd, _ = foreground_layout()
+        if hwnd:
+            self._target_window = hwnd
 
     @pyqtSlot(str)
     def activate(self, layout_id: str) -> None:
@@ -232,7 +236,9 @@ class KeyboardLanguage(QObject):
         window = self._target_window
         if window and user32.IsWindow(window) and _class_name(window) not in SHELL_CLASSES:
             user32.SetForegroundWindow(window)
-            user32.PostMessageW(window, WM_INPUTLANGCHANGEREQUEST, 0, hkl)
+            if not user32.PostMessageW(window, WM_INPUTLANGCHANGEREQUEST, 0, hkl):
+                logging.warning("Could not switch keyboard layout %s for window %s", layout_id, window)
+                return
         elif not user32.ActivateKeyboardLayout(ctypes.c_void_p(hkl), 0):
             if not user32.LoadKeyboardLayoutW(layout_klid(hkl), KLF_ACTIVATE):
                 logging.error("Could not switch to keyboard layout %s", layout_id)

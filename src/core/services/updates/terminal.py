@@ -1,10 +1,16 @@
 import shutil
 import subprocess
 
+# PowerShell's lexer (SpecialCharacters.IsSingleQuote) treats ASCII apostrophe and all four
+# Unicode single quotation marks as single-quoted string delimiters.
+_PS_SINGLE_QUOTES = ("'", "\u2018", "\u2019", "\u201a", "\u201b")
+
 
 def quote(value: str) -> str:
     """A PowerShell single-quoted string, which takes nothing in it as code."""
-    return "'" + value.replace("'", "''") + "'"
+    for char in _PS_SINGLE_QUOTES:
+        value = value.replace(char, char + char)
+    return f"'{value}'"
 
 
 def open_terminal(title: str, commands: list[str]) -> subprocess.Popen[bytes]:

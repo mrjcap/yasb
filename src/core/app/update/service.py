@@ -8,9 +8,11 @@ architecture-specific updates (x64 and ARM64) and ensures version consistency.
 
 import json
 import logging
+import os
 import platform
 import re
 import ssl
+import tempfile
 import threading
 import time
 import urllib.error
@@ -36,6 +38,7 @@ GITHUB_FALLBACK_URL = "https://api.yasb.dev/github-meta.json"
 INSTALLER_URL = re.compile(
     r"https://github\.com/amnweb/yasb/releases/download/(?!\.\.?/)[\w.+-]+/[\w.+-]+\.msi", re.ASCII
 )
+INSTALLER_ASSET_NAME = re.compile(r"[\w.+-]+\.msi", re.ASCII)
 FALLBACK_KEYS = {"stable": "stable_release", "preview": "nightly_release", "dev": "dev_release"}
 # Releases republished under one tag for every build, told apart by commit hash
 ROLLING_CHANNELS = ("preview", "dev")
@@ -208,7 +211,10 @@ class UpdateService:
         # Preview and dev: yasb-{channel}-{arch}.msi (e.g., yasb-preview-x64.msi)
         rolling_prefixes = tuple(f"yasb-{rolling}-" for rolling in ROLLING_CHANNELS)
         for asset in assets:
-            name = asset.get("name", "").lower()
+            raw_name = asset.get("name", "")
+            if not isinstance(raw_name, str) or not INSTALLER_ASSET_NAME.fullmatch(raw_name):
+                continue
+            name = raw_name.lower()
             if channel in ROLLING_CHANNELS:
                 if name == f"yasb-{channel}-{arch_suffix}.msi":
                     return asset
@@ -275,6 +281,9 @@ class UpdateService:
 
             if not msi_asset:
                 raise ValueError(f"No MSI installer found for {ARCHITECTURE} architecture")
+            asset_name = str(msi_asset.get("name", ""))
+            if not INSTALLER_ASSET_NAME.fullmatch(asset_name):
+                raise ValueError(f"Invalid installer asset name: {asset_name!r}")
             download_url = str(msi_asset.get("browser_download_url", ""))
             if not INSTALLER_URL.fullmatch(download_url):
                 raise ValueError(f"The installer isn't from YASB's GitHub releases: {download_url}")
@@ -343,10 +352,29 @@ class UpdateService:
 
     def update_last_check_time(self) -> None:
         """Record the current time as the last update check time."""
+        tmp_path: str | None = None
         try:
-            LAST_CHECK_FILE.write_text(json.dumps({"checked": time.time()}))
+            LAST_CHECK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=LAST_CHECK_FILE.parent,
+                prefix=".update_check.",
+                suffix=".tmp",
+                delete=False,
+            ) as file:
+                tmp_path = file.name
+                json.dump({"checked": time.time()}, file)
+            os.replace(tmp_path, LAST_CHECK_FILE)
+            tmp_path = None
         except Exception as e:
             logging.warning("Failed to update last check time: %s", e)
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def get_version_info(self) -> dict[str, Any]:
         """Get comprehensive version and architecture information.
@@ -420,7 +448,7 @@ def start_update_checker() -> None:
             release_info = update_service.check_for_updates(timeout=10)
 
             if release_info:
-                for cb in _update_callbacks:
+                for cb in tuple(_update_callbacks):
                     cb(release_info)
 
                 if update_service.current_channel in ROLLING_CHANNELS:

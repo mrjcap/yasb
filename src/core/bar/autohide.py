@@ -1,8 +1,10 @@
 import logging
 from typing import TYPE_CHECKING, override
 
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer
 from PyQt6.QtGui import QCursor, QGuiApplication, QWindow
+from PyQt6.QtQuick import QQuickItem
 
 if TYPE_CHECKING:
     from core.bar.window import BarWindow
@@ -37,6 +39,7 @@ class AutoHideManager(QObject):
         self.bar = bar
         self._zone: AutoHideZone | None = None
         self._hide_timer: QTimer | None = None
+        self._zone_timer: QTimer | None = None
         self._enabled = False
 
     def setup_autohide(self) -> None:
@@ -45,6 +48,9 @@ class AutoHideManager(QObject):
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide_bar)
+        self._zone_timer = QTimer(self)
+        self._zone_timer.setSingleShot(True)
+        self._zone_timer.timeout.connect(self.setup_detection_zone)
         self.bar.installEventFilter(self)
 
         try:
@@ -52,11 +58,13 @@ class AutoHideManager(QObject):
         except Exception as e:
             logging.error("Failed to remove AppBar reservation: %s", e)
 
-        QTimer.singleShot(HIDE_DELAY_MS, self.setup_detection_zone)
+        self._zone_timer.start(HIDE_DELAY_MS)
 
     def setup_detection_zone(self) -> None:
+        if not self._enabled or self._zone is None or sip.isdeleted(self.bar):
+            return
         screen = self.bar.screen()
-        if not self._enabled or self._zone is None or screen is None:
+        if screen is None:
             return
         area = screen.geometry()
         edge = self.bar.config.edge
@@ -74,8 +82,13 @@ class AutoHideManager(QObject):
         if self._hide_timer is not None:
             self._hide_timer.start(HIDE_DELAY_MS)
 
+    def hide_zone(self) -> None:
+        if self._zone is not None:
+            self._zone.hide()
+
     def show_bar(self) -> None:
-        if self._enabled and not self.bar.isVisible():
+        if self._enabled and (not self.bar.isVisible() or self.bar.is_hiding):
+            self.hide_zone()
             self.bar.show_bar()
 
     def hide_bar(self) -> None:
@@ -90,6 +103,21 @@ class AutoHideManager(QObject):
             self._zone.raise_()
 
     def _belongs_to_bar(self, window: QWindow) -> bool:
+        if (
+            window.property("ownerBar") is self.bar
+            or window.property("_placedOwnerBar") is self.bar
+            or window.property("barWindow") is self.bar
+        ):
+            return True
+        # QWindow.parent() shadows QObject.parent() and returns only a native QWindow parent;
+        # use QObject.parent() to walk QML QQuickItem ancestors.
+        parent_obj = QObject.parent(window)
+        while parent_obj is not None:
+            if parent_obj is self.bar:
+                return True
+            if isinstance(parent_obj, QQuickItem) and parent_obj.window() is self.bar:
+                return True
+            parent_obj = QObject.parent(parent_obj)
         parent = window.transientParent()
         while parent is not None:
             if parent is self.bar:
@@ -139,17 +167,24 @@ class AutoHideManager(QObject):
     def is_enabled(self) -> bool:
         return self._enabled
 
-    def cleanup(self) -> None:
+    def cleanup(self, restore_app_bar: bool = True) -> None:
+        if self._zone_timer is not None:
+            self._zone_timer.stop()
         if self._hide_timer is not None:
             self._hide_timer.stop()
         if self._zone is not None:
             self._zone.hide()
             self._zone.destroy()
             self._zone = None
-        self.bar.removeEventFilter(self)
+        if not sip.isdeleted(self.bar):
+            self.bar.removeEventFilter(self)
         self._enabled = False
 
-        if self.bar.config.reserve_space:
+        if (
+            restore_app_bar
+            and not sip.isdeleted(self.bar)
+            and (self.bar.config.reserve_space or self.bar.hide_on_fullscreen)
+        ):
             try:
                 self.bar.update_app_bar()
             except Exception as e:

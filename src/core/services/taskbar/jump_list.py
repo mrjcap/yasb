@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import traceback
 import unicodedata
 from pathlib import Path
 from typing import Any, cast
@@ -86,23 +87,48 @@ def jump_list(app_id: str) -> list[dict[str, Any]]:
     return []
 
 
-def explorer_pinned_folders() -> list[tuple[str, str]]:
-    """The folders pinned to Quick Access, each (name, path), with the Recycle Bin when it is pinned there."""
-    result = CoInitialize()
+def _read_quick_access_folders() -> list[tuple[str, str]]:
     folders: list[tuple[str, str]] = []
+    shell: Any = None
+    quick_access: Any = None
+    items: Any = None
+    item: Any = None
     try:
-        quick_access = create_dispatch("Shell.Application").NameSpace(f"shell:::{{{KnownCLSID.QUICK_ACCESS}}}")
-        for item in quick_access.Items():
+        shell = create_dispatch("Shell.Application")
+        quick_access = shell.NameSpace(f"shell:::{{{KnownCLSID.QUICK_ACCESS}}}")
+        if quick_access is None:
+            return folders
+        items = quick_access.Items()
+        for item in items:
             try:
                 path: str = item.Path
                 if not path or not item.IsFolder:
                     continue
                 if (item.IsFileSystem and os.path.isdir(path)) or KnownCLSID.RECYCLE_BIN in path.upper():
                     folders.append((item.Name or os.path.basename(path) or path, path))
-            except Exception:
-                logging.warning("Could not read a Quick Access item", exc_info=True)
-    except Exception:
-        logging.warning("Could not read Quick Access", exc_info=True)
+            except Exception as exc:
+                tb_text = traceback.format_exc()
+                if exc.__traceback__ is not None:
+                    traceback.clear_frames(exc.__traceback__)
+                logging.warning("Could not read a Quick Access item\n%s", tb_text)
+    except Exception as exc:
+        tb_text = traceback.format_exc()
+        if exc.__traceback__ is not None:
+            traceback.clear_frames(exc.__traceback__)
+        logging.warning("Could not read Quick Access\n%s", tb_text)
+    finally:
+        item = None
+        items = None
+        quick_access = None
+        shell = None
+    return folders
+
+
+def explorer_pinned_folders() -> list[tuple[str, str]]:
+    """The folders pinned to Quick Access, each (name, path), with the Recycle Bin when it is pinned there."""
+    result = CoInitialize()
+    try:
+        folders = _read_quick_access_folders()
     finally:
         if result >= 0:
             CoUninitialize()

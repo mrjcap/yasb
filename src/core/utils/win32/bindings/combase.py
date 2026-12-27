@@ -7,6 +7,7 @@ import ctypes
 import weakref
 from ctypes import POINTER, WinDLL, c_long, c_uint32, c_void_p
 from ctypes.wintypes import WCHAR
+from typing import Any
 
 from comtypes import GUID
 
@@ -64,12 +65,13 @@ class HSTRING(c_void_p):
     """A WinRT string.
 
     Constructing one from a Python string allocates a WinRT string, freed when
-    this object is collected. Instances received from COM calls are not owned by
-    us, so no finalizer is attached to those.
+    this object is collected. COM `[out]` parameters are converted to a Python
+    `str` and freed immediately via `WindowsDeleteString`.
     """
 
     def __init__(self, value: str | None = None):
         super().__init__()
+        self._finalizer: Any = None
         if not value:
             self.value = None
             return
@@ -77,6 +79,19 @@ class HSTRING(c_void_p):
         length = (len(encoded) // 2) - 1
         check_hresult(WindowsCreateString(encoded, length, ctypes.byref(self)))
         self._finalizer = weakref.finalize(self, _delete_hstring, self.value)
+
+    def __ctypes_from_outparam__(self) -> Any:
+        raw = self.value
+        try:
+            return str(self)
+        finally:
+            self.value = None
+            finalizer = getattr(self, "_finalizer", None)
+            if finalizer is not None:
+                finalizer.detach()
+                self._finalizer = None
+            if raw is not None:
+                _delete_hstring(raw)
 
     def __str__(self) -> str:
         if self.value is None:

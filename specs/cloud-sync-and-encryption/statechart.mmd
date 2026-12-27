@@ -1,0 +1,36 @@
+stateDiagram-v2
+    [*] --> Loading: Cloud.start() with cached session
+    [*] --> Connect: Cloud.start() without cached session
+
+    state "Session & Auth (ui/cloud.py, session.py, api.py)" as Auth {
+        Loading --> Loading: GET /me in flight (captured authEpoch)
+        Loading --> Connect: 401 -> ApiClient._on_auth_failure\nbumps authEpoch, cancels settle, clears account
+        Loading --> Backups: 200 (epoch == authEpoch) -> settle fires\n_show_backups
+        Backups --> Connect: signOut() or 401\nbumps authEpoch, cancels settle, clears account
+        Connect --> WaitingSignIn: signIn() (if load() fails, tokens & key cleared)
+        WaitingSignIn --> Loading: _on_signed_in -> apply_login + save()
+        WaitingSignIn --> Connect: cancelSignIn() / failure
+        WaitingSignIn --> Connect: [FORBIDDEN] stale _settle timer fires _show_connect
+        Connect --> Backups: [FORBIDDEN] stale _settle timer fires _show_backups
+    }
+
+    state "Disk Persistence (session.py)" as Disk {
+        [*] --> SyncedEmpty
+        SyncedEmpty --> VaultWritten: save() writes vault.bin atomically
+        VaultWritten --> SyncedUser: save() writes session.bin atomically
+        VaultWritten --> RolledBackOrEmpty: session.bin write fails -> restore previous vault / unlink
+        VaultWritten --> TornDisk: [FORBIDDEN] session.bin fails without vault rollback
+        SyncedUser --> SyncedEmpty: sign_out() removes/empties both files
+    }
+
+    state "Operations & config_lock (operations.py, run_auto_backup.py)" as Ops {
+        Idle --> Starting: Operations._begin() emits busy(True)
+        Starting --> Running: [!_settled] Operation.start() claims cloud.lock
+        Starting --> Done: [re-entrant cancel()] _settled=TRUE and start() no-ops
+        Starting --> LeakedLock: [FORBIDDEN] start() runs after re-entrant cancel()
+        Running --> DeferredDrain: cancel() times out; keeps cloud.lock & detaches parent
+        DeferredDrain --> Done: thread.finished / wait_for_winding_down() unlocks cloud.lock
+        Running --> Done: finished / cancel() stops worker & unlocks cloud.lock
+        Idle --> AutoBackup: run_auto_backup tryLock(0) succeeds
+        AutoBackup --> Idle: mark_backed_up() then finally unlock
+    }

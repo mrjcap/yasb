@@ -1,0 +1,54 @@
+stateDiagram-v2
+    direction TB
+
+    state "Startup Link Server (app.py)" as Link {
+        [*] --> listening
+        listening --> buffered : ReceiveLinkBeforeAttach [GuardStartupLinkBuffer]
+        listening --> attached : AttachWindow
+        buffered --> delivered : AttachWindow
+        attached --> delivered : ReceiveLinkAfterAttach
+        delivered --> closed : CloseLinkServer
+    }
+
+    state "Install & Swap (window.py, operations.py)" as Swap {
+        [*] --> idle
+        idle --> active : StartInstall [GuardBusyCasefold, GuardConfigExclusive]
+        active --> swapping : BeginSwap
+        swapping --> finished : CommitSwap
+        swapping --> finished : SwapFailRollbackOk
+        swapping --> finished : SwapFailRollbackFail [GuardPreserveBackupOnRollbackFail]
+    }
+
+    state "Catalog Refresh & Scan (window.py)" as Refresh {
+        [*] --> r_idle
+        r_idle --> fetching : StartRefresh
+        fetching --> scanned : RefreshScan
+        scanned --> r_done : RefreshDeliver [GuardRefreshEpochFence, GuardScanSeqFence]
+    }
+
+    state "Settings Atomic Save (settings.py)" as Settings {
+        [*] --> s_idle
+        s_idle --> staged : StageSettings [GuardUniqueSettingsTemp]
+        staged --> s_done : ReplaceSettings
+    }
+
+    state ".install.json & changed() TOCTOU (db160cdb)" as FilesList {
+        [*] --> u_idle
+        u_idle --> u_idle : WriteFilesList [GuardAtomicFilesList]
+        u_idle --> u_idle : UserEditAddon
+        u_idle --> checked_clean : CheckChanged [unchanged or fail-open]
+        u_idle --> prompted : CheckChanged [edited or fail-closed]
+        checked_clean --> checked_clean : UserEditAddon
+        checked_clean --> prompted : RunUpdateUnconfirmed [GuardRecheckChangedOnUpdate]
+        checked_clean --> updated : RunUpdateUnconfirmed
+        prompted --> updated : ConfirmPromptedUpdate
+    }
+
+    state "reopen() Teardown & --restart-wait (db160cdb)" as Reopen {
+        [*] --> running
+        running --> quitting : TriggerReopen
+        quitting --> pipe_closed : ClosePipeBeforeUnlock
+        pipe_closed --> spawned : DeepLinkDuringTeardown [GuardReopenTeardownFence]
+        pipe_closed --> spawned : SpawnReopenProcess [GuardReopenTeardownFence]
+        spawned --> re_done : ReopenComplete
+    }

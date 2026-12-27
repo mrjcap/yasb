@@ -1,0 +1,348 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 109 and seed -5668149637107927033 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 17060] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-bar-and-backdrop-popups\QmlBarBackdropPopups.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlBarBackdropPopups
+Starting... (2026-12-23 21:53:46)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 21:53:46.
+Error: Invariant InvNoMarkdownShowAfterDestroy is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = FALSE
+/\ popEpoch = 1
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = FALSE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = FALSE
+/\ updState = "ready"
+/\ mdDestroyed = FALSE
+/\ popDestroyed = FALSE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+State 2: <PopupDestroy line 212, col 5 to line 227, col 67 of module QmlBarBackdropPopups>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = FALSE
+/\ popEpoch = 2
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = FALSE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = FALSE
+/\ updState = "ready"
+/\ mdDestroyed = FALSE
+/\ popDestroyed = TRUE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+State 3: <UpdatePressEscapeOrClose line 252, col 5 to line 261, col 67 of module QmlBarBackdropPopups>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = TRUE
+/\ popEpoch = 2
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = FALSE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = FALSE
+/\ updState = "ready"
+/\ mdDestroyed = FALSE
+/\ popDestroyed = TRUE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+State 4: <MarkdownQueueShow line 266, col 5 to line 273, col 52 of module QmlBarBackdropPopups>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = TRUE
+/\ popEpoch = 2
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = TRUE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = FALSE
+/\ updState = "ready"
+/\ mdDestroyed = FALSE
+/\ popDestroyed = TRUE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+State 5: <MarkdownDestroy line 276, col 5 to line 282, col 54 of module QmlBarBackdropPopups>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = TRUE
+/\ popEpoch = 2
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = TRUE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = FALSE
+/\ updState = "ready"
+/\ mdDestroyed = TRUE
+/\ popDestroyed = TRUE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+State 6: <MarkdownRunShow line 285, col 5 to line 296, col 32 of module QmlBarBackdropPopups>
+/\ pendingFinishEpoch = 0
+/\ popLostFocus = FALSE
+/\ popActive = FALSE
+/\ popClosing = FALSE
+/\ updClosed = TRUE
+/\ popEpoch = 2
+/\ popTimerRunning = FALSE
+/\ staleFinishRan = FALSE
+/\ closedWhileInstalling = FALSE
+/\ mdPendingShow = FALSE
+/\ popVisible = FALSE
+/\ mdShowAfterDestroy = TRUE
+/\ updState = "ready"
+/\ mdDestroyed = TRUE
+/\ popDestroyed = TRUE
+/\ callbackAfterDestroy = FALSE
+/\ popOpening = FALSE
+/\ popExitRunning = FALSE
+
+The coverage statistics at 2026-12-23 21:53:46
+<Init line 45, col 1 to line 45, col 4 of module QmlBarBackdropPopups>: 2:2
+  line 46, col 5 to line 63, col 33 of module QmlBarBackdropPopups: 2
+<PopupOpen line 67, col 1 to line 67, col 9 of module QmlBarBackdropPopups>: 11:95
+  line 68, col 8 to line 68, col 20 of module QmlBarBackdropPopups: 327
+  |line 68, col 9 to line 68, col 20 of module QmlBarBackdropPopups: 232
+  line 69, col 8 to line 69, col 26 of module QmlBarBackdropPopups: 95
+  |line 69, col 8 to line 69, col 15 of module QmlBarBackdropPopups: 181
+  |line 69, col 19 to line 69, col 26 of module QmlBarBackdropPopups: 181
+  line 70, col 8 to line 70, col 25 of module QmlBarBackdropPopups: 95
+  line 71, col 8 to line 71, col 25 of module QmlBarBackdropPopups: 95
+  line 72, col 8 to line 72, col 25 of module QmlBarBackdropPopups: 95
+  line 73, col 8 to line 73, col 26 of module QmlBarBackdropPopups: 95
+  line 74, col 8 to line 74, col 28 of module QmlBarBackdropPopups: 95
+  line 75, col 8 to line 75, col 31 of module QmlBarBackdropPopups: 95
+  line 76, col 8 to line 76, col 30 of module QmlBarBackdropPopups: 95
+  line 77, col 11 to line 77, col 30 of module QmlBarBackdropPopups: 95
+  line 78, col 13 to line 79, col 49 of module QmlBarBackdropPopups: 95
+  line 80, col 16 to line 80, col 39 of module QmlBarBackdropPopups: 0
+  line 82, col 16 to line 82, col 104 of module QmlBarBackdropPopups: 0
+  line 83, col 8 to line 85, col 67 of module QmlBarBackdropPopups: 95
+<PopupGainFocus line 87, col 1 to line 87, col 14 of module QmlBarBackdropPopups>: 10:90
+  line 88, col 8 to line 88, col 20 of module QmlBarBackdropPopups: 322
+  |line 88, col 9 to line 88, col 20 of module QmlBarBackdropPopups: 232
+  line 89, col 8 to line 89, col 17 of module QmlBarBackdropPopups: 90
+  line 90, col 8 to line 90, col 17 of module QmlBarBackdropPopups: 239
+  |line 90, col 9 to line 90, col 17 of module QmlBarBackdropPopups: 149
+  line 91, col 8 to line 91, col 24 of module QmlBarBackdropPopups: 90
+  line 92, col 8 to line 92, col 28 of module QmlBarBackdropPopups: 90
+  line 93, col 8 to line 93, col 31 of module QmlBarBackdropPopups: 90
+  line 94, col 8 to line 97, col 67 of module QmlBarBackdropPopups: 90
+<PopupLoseFocus line 99, col 1 to line 99, col 14 of module QmlBarBackdropPopups>: 6:59
+  line 100, col 8 to line 100, col 20 of module QmlBarBackdropPopups: 291
+  |line 100, col 9 to line 100, col 20 of module QmlBarBackdropPopups: 232
+  line 101, col 8 to line 101, col 17 of module QmlBarBackdropPopups: 59
+  line 102, col 8 to line 102, col 16 of module QmlBarBackdropPopups: 59
+  line 103, col 8 to line 103, col 25 of module QmlBarBackdropPopups: 59
+  line 104, col 8 to line 104, col 64 of module QmlBarBackdropPopups: 59
+  |line 104, col 24 to line 104, col 64 of module QmlBarBackdropPopups: 59
+  ||line 104, col 27 to line 104, col 36 of module QmlBarBackdropPopups: 59
+  ||line 104, col 43 to line 104, col 46 of module QmlBarBackdropPopups: 23
+  ||line 104, col 53 to line 104, col 64 of module QmlBarBackdropPopups: 36
+  line 105, col 8 to line 108, col 67 of module QmlBarBackdropPopups: 59
+<PopupCloseWithExit line 110, col 1 to line 110, col 18 of module QmlBarBackdropPopups>: 5:67
+  line 111, col 8 to line 111, col 20 of module QmlBarBackdropPopups: 299
+  |line 111, col 9 to line 111, col 20 of module QmlBarBackdropPopups: 232
+  line 112, col 8 to line 112, col 17 of module QmlBarBackdropPopups: 67
+  line 113, col 8 to line 113, col 18 of module QmlBarBackdropPopups: 216
+  |line 113, col 9 to line 113, col 18 of module QmlBarBackdropPopups: 149
+  line 114, col 8 to line 114, col 26 of module QmlBarBackdropPopups: 67
+  |line 114, col 8 to line 114, col 15 of module QmlBarBackdropPopups: 108
+  |line 114, col 19 to line 114, col 26 of module QmlBarBackdropPopups: 108
+  line 115, col 8 to line 115, col 31 of module QmlBarBackdropPopups: 67
+  line 116, col 8 to line 116, col 28 of module QmlBarBackdropPopups: 67
+  line 117, col 8 to line 117, col 25 of module QmlBarBackdropPopups: 67
+  line 118, col 8 to line 118, col 29 of module QmlBarBackdropPopups: 67
+  line 119, col 11 to line 119, col 30 of module QmlBarBackdropPopups: 67
+  line 120, col 13 to line 121, col 39 of module QmlBarBackdropPopups: 67
+  line 122, col 16 to line 122, col 39 of module QmlBarBackdropPopups: 0
+  line 123, col 16 to line 123, col 35 of module QmlBarBackdropPopups: 0
+  line 124, col 8 to line 127, col 67 of module QmlBarBackdropPopups: 67
+<PopupFinishOpening line 129, col 1 to line 129, col 18 of module QmlBarBackdropPopups>: 10:118
+  line 130, col 8 to line 130, col 29 of module QmlBarBackdropPopups: 118
+  |line 130, col 8 to line 130, col 25 of module QmlBarBackdropPopups: 232
+  line 131, col 8 to line 131, col 30 of module QmlBarBackdropPopups: 118
+  line 132, col 11 to line 132, col 22 of module QmlBarBackdropPopups: 118
+  line 133, col 19 to line 133, col 37 of module QmlBarBackdropPopups: 22
+  line 134, col 21 to line 136, col 70 of module QmlBarBackdropPopups: 22
+  line 137, col 24 to line 137, col 51 of module QmlBarBackdropPopups: 0
+  line 138, col 24 to line 139, col 108 of module QmlBarBackdropPopups: 0
+  line 140, col 16 to line 140, col 35 of module QmlBarBackdropPopups: 96
+  line 141, col 21 to line 141, col 78 of module QmlBarBackdropPopups: 96
+  |line 141, col 21 to line 141, col 63 of module QmlBarBackdropPopups: 96
+  ||line 141, col 21 to line 141, col 49 of module QmlBarBackdropPopups: 96
+  ||line 141, col 54 to line 141, col 63 of module QmlBarBackdropPopups: 67
+  |line 141, col 68 to line 141, col 78 of module QmlBarBackdropPopups: 67
+  line 142, col 23 to line 144, col 72 of module QmlBarBackdropPopups: 29
+  line 145, col 26 to line 145, col 44 of module QmlBarBackdropPopups: 67
+  line 146, col 29 to line 146, col 37 of module QmlBarBackdropPopups: 67
+  line 147, col 31 to line 149, col 80 of module QmlBarBackdropPopups: 23
+  line 150, col 34 to line 150, col 45 of module QmlBarBackdropPopups: 44
+  line 151, col 39 to line 151, col 59 of module QmlBarBackdropPopups: 17
+  line 152, col 39 to line 152, col 56 of module QmlBarBackdropPopups: 17
+  line 153, col 39 to line 153, col 60 of module QmlBarBackdropPopups: 17
+  line 154, col 39 to line 154, col 62 of module QmlBarBackdropPopups: 17
+  line 155, col 39 to line 156, col 88 of module QmlBarBackdropPopups: 17
+  line 157, col 39 to line 157, col 61 of module QmlBarBackdropPopups: 27
+  line 158, col 39 to line 160, col 88 of module QmlBarBackdropPopups: 27
+  line 162, col 21 to line 162, col 39 of module QmlBarBackdropPopups: 0
+  line 163, col 21 to line 163, col 103 of module QmlBarBackdropPopups: 0
+  line 165, col 26 to line 167, col 59 of module QmlBarBackdropPopups: 0
+  line 169, col 34 to line 169, col 54 of module QmlBarBackdropPopups: 0
+  line 170, col 34 to line 170, col 57 of module QmlBarBackdropPopups: 0
+  line 171, col 34 to line 172, col 91 of module QmlBarBackdropPopups: 0
+  line 173, col 34 to line 173, col 56 of module QmlBarBackdropPopups: 0
+  line 174, col 34 to line 175, col 107 of module QmlBarBackdropPopups: 0
+  line 176, col 8 to line 177, col 67 of module QmlBarBackdropPopups: 118
+<PopupActivationTimerFire line 179, col 1 to line 179, col 24 of module QmlBarBackdropPopups>: 5:18
+  line 180, col 8 to line 180, col 22 of module QmlBarBackdropPopups: 18
+  line 181, col 8 to line 181, col 31 of module QmlBarBackdropPopups: 18
+  line 182, col 11 to line 182, col 22 of module QmlBarBackdropPopups: 18
+  line 183, col 16 to line 183, col 43 of module QmlBarBackdropPopups: 0
+  line 184, col 16 to line 185, col 103 of module QmlBarBackdropPopups: 0
+  line 186, col 16 to line 186, col 69 of module QmlBarBackdropPopups: 18
+  line 187, col 21 to line 187, col 38 of module QmlBarBackdropPopups: 18
+  line 188, col 21 to line 188, col 42 of module QmlBarBackdropPopups: 18
+  line 189, col 21 to line 190, col 114 of module QmlBarBackdropPopups: 18
+  line 191, col 18 to line 192, col 127 of module QmlBarBackdropPopups: 0
+  line 193, col 8 to line 194, col 67 of module QmlBarBackdropPopups: 18
+<PopupExitFinished line 196, col 1 to line 196, col 17 of module QmlBarBackdropPopups>: 5:41
+  line 197, col 8 to line 197, col 21 of module QmlBarBackdropPopups: 41
+  line 198, col 8 to line 198, col 30 of module QmlBarBackdropPopups: 41
+  line 199, col 11 to line 199, col 22 of module QmlBarBackdropPopups: 41
+  line 200, col 16 to line 200, col 43 of module QmlBarBackdropPopups: 0
+  line 201, col 16 to line 202, col 104 of module QmlBarBackdropPopups: 0
+  line 203, col 16 to line 203, col 34 of module QmlBarBackdropPopups: 41
+  line 204, col 16 to line 204, col 33 of module QmlBarBackdropPopups: 41
+  line 205, col 16 to line 205, col 34 of module QmlBarBackdropPopups: 41
+  line 206, col 16 to line 207, col 79 of module QmlBarBackdropPopups: 41
+  line 208, col 8 to line 209, col 67 of module QmlBarBackdropPopups: 41
+<PopupDestroy line 211, col 1 to line 211, col 12 of module QmlBarBackdropPopups>: 14:181
+  line 212, col 8 to line 212, col 20 of module QmlBarBackdropPopups: 413
+  |line 212, col 9 to line 212, col 20 of module QmlBarBackdropPopups: 232
+  line 213, col 8 to line 213, col 27 of module QmlBarBackdropPopups: 181
+  line 214, col 11 to line 214, col 29 of module QmlBarBackdropPopups: 181
+  line 215, col 13 to line 222, col 39 of module QmlBarBackdropPopups: 181
+  line 223, col 13 to line 224, col 67 of module QmlBarBackdropPopups: 0
+  line 225, col 8 to line 227, col 67 of module QmlBarBackdropPopups: 181
+<UpdateStartDownload line 231, col 1 to line 231, col 19 of module QmlBarBackdropPopups>: 24:87
+  line 232, col 8 to line 232, col 17 of module QmlBarBackdropPopups: 318
+  |line 232, col 9 to line 232, col 17 of module QmlBarBackdropPopups: 231
+  line 233, col 8 to line 233, col 25 of module QmlBarBackdropPopups: 247
+  |line 233, col 8 to line 233, col 15 of module QmlBarBackdropPopups: 160
+  line 234, col 8 to line 234, col 32 of module QmlBarBackdropPopups: 87
+  line 235, col 8 to line 239, col 67 of module QmlBarBackdropPopups: 87
+<UpdateFinishDownload line 241, col 1 to line 241, col 20 of module QmlBarBackdropPopups>: 21:51
+  line 242, col 8 to line 242, col 17 of module QmlBarBackdropPopups: 282
+  |line 242, col 9 to line 242, col 17 of module QmlBarBackdropPopups: 231
+  line 243, col 8 to line 243, col 31 of module QmlBarBackdropPopups: 211
+  |line 243, col 8 to line 243, col 15 of module QmlBarBackdropPopups: 160
+  line 244, col 8 to line 244, col 31 of module QmlBarBackdropPopups: 51
+  line 245, col 8 to line 249, col 67 of module QmlBarBackdropPopups: 51
+<UpdatePressEscapeOrClose line 251, col 1 to line 251, col 24 of module QmlBarBackdropPopups>: 47:160
+  line 252, col 8 to line 252, col 17 of module QmlBarBackdropPopups: 391
+  |line 252, col 9 to line 252, col 17 of module QmlBarBackdropPopups: 231
+  line 253, col 11 to line 253, col 61 of module QmlBarBackdropPopups: 160
+  line 254, col 13 to line 254, col 68 of module QmlBarBackdropPopups: 22
+  line 255, col 16 to line 255, col 32 of module QmlBarBackdropPopups: 138
+  line 256, col 16 to line 256, col 92 of module QmlBarBackdropPopups: 138
+  line 257, col 16 to line 257, col 37 of module QmlBarBackdropPopups: 138
+  line 258, col 8 to line 261, col 67 of module QmlBarBackdropPopups: 160
+<MarkdownQueueShow line 265, col 1 to line 265, col 17 of module QmlBarBackdropPopups>: 90:105
+  line 266, col 8 to line 266, col 19 of module QmlBarBackdropPopups: 335
+  |line 266, col 9 to line 266, col 19 of module QmlBarBackdropPopups: 230
+  line 267, col 8 to line 267, col 21 of module QmlBarBackdropPopups: 265
+  |line 267, col 9 to line 267, col 21 of module QmlBarBackdropPopups: 160
+  line 268, col 8 to line 268, col 28 of module QmlBarBackdropPopups: 105
+  line 269, col 8 to line 273, col 52 of module QmlBarBackdropPopups: 105
+<MarkdownDestroy line 275, col 1 to line 275, col 15 of module QmlBarBackdropPopups>: 147:159
+  line 276, col 8 to line 276, col 19 of module QmlBarBackdropPopups: 388
+  |line 276, col 9 to line 276, col 19 of module QmlBarBackdropPopups: 229
+  line 277, col 8 to line 277, col 26 of module QmlBarBackdropPopups: 159
+  line 278, col 8 to line 282, col 54 of module QmlBarBackdropPopups: 159
+<MarkdownRunShow line 284, col 1 to line 284, col 15 of module QmlBarBackdropPopups>: 16:71
+  line 285, col 8 to line 285, col 20 of module QmlBarBackdropPopups: 55
+  line 286, col 8 to line 286, col 29 of module QmlBarBackdropPopups: 55
+  |line 286, col 25 to line 286, col 29 of module QmlBarBackdropPopups: 71
+  line 287, col 11 to line 287, col 21 of module QmlBarBackdropPopups: 71
+  line 288, col 16 to line 288, col 38 of module QmlBarBackdropPopups: 17
+  line 289, col 18 to line 289, col 49 of module QmlBarBackdropPopups: 0
+  line 290, col 18 to line 290, col 43 of module QmlBarBackdropPopups: 1
+  |line 290, col 40 to line 290, col 43 of module QmlBarBackdropPopups: 17
+  line 291, col 13 to line 291, col 44 of module QmlBarBackdropPopups: 54
+  line 292, col 8 to line 296, col 32 of module QmlBarBackdropPopups: 55
+<Quiescent line 298, col 1 to line 298, col 9 of module QmlBarBackdropPopups>: 0:3
+  line 299, col 8 to line 299, col 19 of module QmlBarBackdropPopups: 3
+  line 300, col 8 to line 300, col 29 of module QmlBarBackdropPopups: 47
+  |line 300, col 8 to line 300, col 25 of module QmlBarBackdropPopups: 44
+  line 301, col 8 to line 301, col 23 of module QmlBarBackdropPopups: 25
+  |line 301, col 9 to line 301, col 23 of module QmlBarBackdropPopups: 22
+  line 302, col 8 to line 302, col 22 of module QmlBarBackdropPopups: 25
+  |line 302, col 9 to line 302, col 22 of module QmlBarBackdropPopups: 22
+  line 303, col 8 to line 303, col 16 of module QmlBarBackdropPopups: 2
+  line 303, col 21 to line 303, col 43 of module QmlBarBackdropPopups: 23
+  |line 303, col 21 to line 303, col 28 of module QmlBarBackdropPopups: 22
+  line 304, col 8 to line 304, col 18 of module QmlBarBackdropPopups: 3
+  line 305, col 8 to line 305, col 21 of module QmlBarBackdropPopups: 6
+  |line 305, col 9 to line 305, col 21 of module QmlBarBackdropPopups: 3
+  line 306, col 8 to line 306, col 21 of module QmlBarBackdropPopups: 3
+<TypeOK line 329, col 1 to line 329, col 6 of module QmlBarBackdropPopups>
+  line 330, col 5 to line 347, col 37 of module QmlBarBackdropPopups: 412
+<InvNoStaleFinishOpening line 349, col 1 to line 349, col 23 of module QmlBarBackdropPopups>
+  line 349, col 28 to line 349, col 42 of module QmlBarBackdropPopups: 412
+<InvNoPopupCallbackAfterDestroy line 350, col 1 to line 350, col 30 of module QmlBarBackdropPopups>
+  line 350, col 35 to line 350, col 55 of module QmlBarBackdropPopups: 412
+<InvNoOpeningWhileClosing line 351, col 1 to line 351, col 24 of module QmlBarBackdropPopups>
+  line 351, col 29 to line 351, col 55 of module QmlBarBackdropPopups: 412
+  |line 351, col 31 to line 351, col 54 of module QmlBarBackdropPopups: 412
+  ||line 351, col 31 to line 351, col 40 of module QmlBarBackdropPopups: 412
+  ||line 351, col 45 to line 351, col 54 of module QmlBarBackdropPopups: 108
+<InvNoTimerWhileClosing line 352, col 1 to line 352, col 22 of module QmlBarBackdropPopups>
+  line 352, col 27 to line 352, col 58 of module QmlBarBackdropPopups: 412
+  |line 352, col 29 to line 352, col 57 of module QmlBarBackdropPopups: 412
+  ||line 352, col 29 to line 352, col 43 of module QmlBarBackdropPopups: 412
+  ||line 352, col 48 to line 352, col 57 of module QmlBarBackdropPopups: 33
+<InvNoCloseWhileInstalling line 353, col 1 to line 353, col 25 of module QmlBarBackdropPopups>
+  line 353, col 30 to line 353, col 51 of module QmlBarBackdropPopups: 412
+<InvNoMarkdownShowAfterDestroy line 354, col 1 to line 354, col 29 of module QmlBarBackdropPopups>
+  line 354, col 34 to line 354, col 52 of module QmlBarBackdropPopups: 412
+End of statistics.
+1299 states generated, 412 distinct states found, 169 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 7 and the 95th percentile is 5).
+Finished in 00s at (2026-12-23 21:53:46)
+

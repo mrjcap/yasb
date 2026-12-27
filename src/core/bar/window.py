@@ -1,10 +1,12 @@
 import logging
 import math
 import uuid
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import override
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QCoreApplication,
     QEvent,
@@ -128,7 +130,7 @@ class BarContext(QObject):
 
     @pyqtSlot()
     def screenshot(self) -> None:
-        QTimer.singleShot(SCREENSHOT_DELAY_MS, self._window.save_screenshot)
+        self._window.schedule_screenshot()
 
     @pyqtSlot()
     def reload(self) -> None:
@@ -158,6 +160,10 @@ class BarWindow(QQuickWindow):
         self._trim_timer = QTimer(engine)
         self._trim_timer.setSingleShot(True)
         self._trim_timer.timeout.connect(engine.trimComponentCache)
+        self._screenshot_timer = QTimer(self)
+        self._screenshot_timer.setSingleShot(True)
+        self._screenshot_timer.setInterval(SCREENSHOT_DELAY_MS)
+        self._screenshot_timer.timeout.connect(self.save_screenshot)
         self.revisions = revisions or Revisions()
         self.name = name
         self.config = config
@@ -170,6 +176,9 @@ class BarWindow(QQuickWindow):
         self._follows_maximized = False
         self._hide_when_maximized = config.auto_hide == "maximized" and not config.reserve_space
         self._had_autohide_before = False
+        self._closed = False
+        self._ready = False
+        self._cli_hidden = False
         # Set by create(), which runs after the first layout loads
         # We need this to track maximized windows when YASB needs it.
         self.hwnd = 0
@@ -192,35 +201,40 @@ class BarWindow(QQuickWindow):
         self.setColor(QColor(Qt.GlobalColor.transparent))
         self.widthChanged.connect(self._fit_item)
         self.heightChanged.connect(self._fit_item)
-        self._load_bar()
+        try:
+            self._load_bar()
 
-        self.create()
-        self.hwnd = int(self.winId())
+            self.create()
+            self.hwnd = int(self.winId())
 
-        self.reposition()
-        if config.backdrop and not host_backdrop_supported():
-            logging.warning("Bar %s has no blur: its backdrop needs Windows 11", self.name)
-        elif config.backdrop:
-            try:
-                self._backdrop_window = BackdropWindow(self)
-                self._fit_backdrop()
-            except OSError:
-                logging.exception("Could not create the backdrop for bar %s", self.name)
-        self._animation = BarAnimationManager(self, self)
+            self.reposition()
+            if config.backdrop and not host_backdrop_supported():
+                logging.warning("Bar %s has no blur: its backdrop needs Windows 11", self.name)
+            elif config.backdrop:
+                try:
+                    self._backdrop_window = BackdropWindow(self)
+                    self._fit_backdrop()
+                except OSError, RuntimeError:
+                    logging.exception("Could not create the backdrop for bar %s", self.name)
+            self._animation = BarAnimationManager(self, self)
 
-        if self.hide_on_fullscreen or config.reserve_space:
-            AppBarManager().register_bar(self.hwnd, self)
-        self.update_app_bar()
+            if self.hide_on_fullscreen or config.reserve_space:
+                AppBarManager().register_bar(self.hwnd, self)
+            self.update_app_bar()
 
-        if config.auto_hide == "always":
-            self.enable_autohide()
-        self._on_maximized_changed()
+            if config.auto_hide == "always":
+                self.enable_autohide()
 
-        screen.geometryChanged.connect(self._on_screen_changed, Qt.ConnectionType.QueuedConnection)
-        self.cli_requested.connect(self.handle_cli)
-        self._event_service.register_event("handle_bar_cli", self.cli_requested)
+            screen.geometryChanged.connect(self._on_screen_changed, Qt.ConnectionType.QueuedConnection)
+            self.cli_requested.connect(self.handle_cli)
+            self._event_service.register_event("handle_bar_cli", self.cli_requested)
 
-        self._animation.show_bar(initial=True)
+            self._ready = True
+            self._follow_maximized()
+            self._animation.show_bar(initial=True)
+        except Exception:
+            self.cleanup()
+            raise
 
     def _resolve_bar_file(self) -> Path:
         """The bar's layout file, as config.yaml names it, or the built-in bar."""
@@ -246,6 +260,20 @@ class BarWindow(QQuickWindow):
             return None, None, errors
         return item, context, []
 
+    def _disconnect_item_signals(self, item: QQuickItem) -> None:
+        if self.config.length == "auto":
+            with suppress(TypeError, RuntimeError):
+                (item.implicitHeightChanged if self.config.vertical else item.implicitWidthChanged).disconnect(
+                    self._fit_item
+                )
+        if item.property("edgeRadius") is not None:
+            with suppress(TypeError, RuntimeError, AttributeError):
+                getattr(item, "edgeRadiusChanged").disconnect(self.reposition)
+        with suppress(TypeError, RuntimeError, AttributeError):
+            getattr(item, "backdropShapesChanged").disconnect(self._fit_backdrop)
+        with suppress(TypeError, RuntimeError, AttributeError):
+            getattr(item, "backdropPathChanged").disconnect(self._fit_backdrop)
+
     def _show(self, item: QQuickItem, context: BarContext, path: Path) -> None:
         old_item, old_context = self.item, self.context
         self.item, self.context, self.shown_file = item, context, path
@@ -257,13 +285,17 @@ class BarWindow(QQuickWindow):
         getattr(item, "backdropShapesChanged").connect(self._fit_backdrop)
         getattr(item, "backdropPathChanged").connect(self._fit_backdrop)
         if old_item is not None:
+            self._disconnect_item_signals(old_item)
             old_item.setParentItem(None)
             old_item.deleteLater()
+            QCoreApplication.sendPostedEvents(old_item, QEvent.Type.DeferredDelete.value)
         if old_context is not None:
             old_context.deleteLater()
+            QCoreApplication.sendPostedEvents(old_context, QEvent.Type.DeferredDelete.value)
         self._trim_timer.start()
         self._warn_about_missing_slots(path)
-        self._follow_maximized()
+        if self._ready:
+            self._follow_maximized()
 
     def _fit_item(self) -> None:
         if self.item is None:
@@ -388,6 +420,21 @@ class BarWindow(QQuickWindow):
     def autohide_enabled(self) -> bool:
         return self.autohide_manager is not None and self.autohide_manager.is_enabled()
 
+    @property
+    def is_hiding(self) -> bool:
+        return self._animation.is_hiding()
+
+    @property
+    def is_cli_hidden(self) -> bool:
+        return self._cli_hidden
+
+    @override
+    def setGeometry(self, *args: object) -> None:  # type: ignore[override]
+        super().setGeometry(*args)  # type: ignore[call-overload]
+        animation: BarAnimationManager | None = getattr(self, "_animation", None)
+        if animation is not None:
+            animation.sync_target(self.geometry())
+
     def _content_length(self) -> int:
         if self.item is None:
             return 0
@@ -400,6 +447,8 @@ class BarWindow(QQuickWindow):
     def _edge_overhang(self, bar: QRect, screen: QRect) -> int:
         if self._fits_content():
             # We don't want islands of the bar's edge curves to hang in the screen area when the bar is auto-sized
+            return 0
+        if screen.width() <= 0 or screen.height() <= 0 or bar.width() <= 0 or bar.height() <= 0:
             return 0
         radius = self.item.property("edgeRadius") if self.item is not None else None
         if self.config.vertical:
@@ -425,31 +474,38 @@ class BarWindow(QQuickWindow):
         self._update_mask()
 
     def _update_mask(self) -> None:
-        if not self.overhang:
+        size, width, height, edge = self.overhang, self.width(), self.height(), self.config.edge
+        if not size or width <= 0 or height <= 0 or (width <= size if self.config.vertical else height <= size):
             if not self.mask().isEmpty():
                 self.setMask(QRegion())
             return
         # Transparent pixels of this window still take clicks, so of the strip the edge curves hang in,
         # only the two corners holding the curves keep them
-        size, width, height, edge = self.overhang, self.width(), self.height(), self.config.edge
         if self.config.vertical:
+            corner_size = min(size, height)
             mask = QRegion(size if edge == "right" else 0, 0, width - size, height)
             strip = 0 if edge == "right" else width - size
-            corners = [QRegion(strip, 0, size, size), QRegion(strip, height - size, size, size)]
+            corners = [QRegion(strip, 0, size, corner_size), QRegion(strip, height - corner_size, size, corner_size)]
         else:
+            corner_size = min(size, width)
             mask = QRegion(0, size if edge == "bottom" else 0, width, height - size)
             strip = 0 if edge == "bottom" else height - size
-            corners = [QRegion(0, strip, size, size), QRegion(width - size, strip, size, size)]
+            corners = [QRegion(0, strip, corner_size, size), QRegion(width - corner_size, strip, corner_size, size)]
         for corner in corners:
             mask = mask.united(corner)
         if mask != self.mask():
             self.setMask(mask)
 
     def _on_screen_changed(self) -> None:
+        if self._closed:
+            return
         self.reposition()
-        self.update_app_bar()
+        if not self._cli_hidden and not self.autohide_enabled:
+            self.update_app_bar()
         if self.autohide_manager is not None and self.autohide_manager.is_enabled():
             self.autohide_manager.setup_detection_zone()
+        if self._follows_maximized:
+            self._maximized_windows.refresh()
         self._on_maximized_changed()
 
     def _follow_maximized(self) -> None:
@@ -526,15 +582,24 @@ class BarWindow(QQuickWindow):
             self.context.autoHideChanged.emit()
 
     def disable_autohide(self) -> None:
+        self._cli_hidden = False
         if self.autohide_manager is not None:
             self.autohide_manager.cleanup()
             self.autohide_manager = None
-        if not self.isVisible():
+        if not self.isVisible() or self._animation.is_hiding():
             self.show_bar()
+        elif self._animation._pending == "hide":  # pyright: ignore[reportPrivateUsage]
+            self._animation._pending = None  # pyright: ignore[reportPrivateUsage]
         if self.context is not None:
             self.context.autoHideChanged.emit()
 
+    def schedule_screenshot(self) -> None:
+        if not self._closed and not sip.isdeleted(self):
+            self._screenshot_timer.start()
+
     def save_screenshot(self) -> Path | None:
+        if self._closed or sip.isdeleted(self):
+            return None
         screen = self.target_screen
         area, bar = screen.geometry(), self.geometry()
         edge = self.config.edge
@@ -567,33 +632,60 @@ class BarWindow(QQuickWindow):
         if screen_name and self.target_screen.name() != screen_name:
             return
         manages_app_bar = self.config.reserve_space and not self.autohide_enabled
-        if action == "show" or (action == "toggle" and not self.isVisible()):
+        if action == "show" or (action == "toggle" and (not self.isVisible() or self._animation.is_hiding())):
+            self._cli_hidden = False
             self.show_bar()
             if manages_app_bar:
                 self.update_app_bar()
         elif action in ("hide", "toggle"):
+            self._cli_hidden = True
             if manages_app_bar:
                 self.remove_app_bar()
             self.hide_bar()
 
     def cleanup(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if not sip.isdeleted(self._screenshot_timer):
+            self._screenshot_timer.stop()
+        with suppress(TypeError, RuntimeError):
+            self.target_screen.geometryChanged.disconnect(self._on_screen_changed)
         self._event_service.unregister_event("handle_bar_cli", self.cli_requested)
-        AppBarManager().unregister_bar(self.hwnd)
+        if self.hwnd:
+            AppBarManager().unregister_bar(self.hwnd)
         if self._follows_maximized:
             self._stop_following_maximized()
         if self.autohide_manager is not None:
-            self.autohide_manager.cleanup()
-        self._animation.cleanup()
+            self.autohide_manager.cleanup(restore_app_bar=False)
+            self.autohide_manager = None
+        animation: BarAnimationManager | None = getattr(self, "_animation", None)
+        if animation is not None:
+            animation.cleanup()
         self.remove_app_bar()
+        if not sip.isdeleted(self._trim_timer):
+            self._trim_timer.stop()
+            self._trim_timer.deleteLater()
         if self._backdrop_window is not None:
-            self._backdrop_window.close()
+            backdrop = self._backdrop_window
             self._backdrop_window = None
+            try:
+                backdrop.close()
+            except OSError:
+                logging.exception("Could not close the backdrop for bar %s", self.name)
         if self.item is not None:
-            self.item.setParentItem(None)
-            self.item.deleteLater()
-            # Windows destroys the windows of the item's popups together with this one, so Qt must delete them first
-            QCoreApplication.sendPostedEvents(self.item, QEvent.Type.DeferredDelete.value)
+            item = self.item
             self.item = None
+            self._disconnect_item_signals(item)
+            item.setParentItem(None)
+            item.deleteLater()
+            # Windows destroys the windows of the item's popups together with this one, so Qt must delete them first
+            QCoreApplication.sendPostedEvents(item, QEvent.Type.DeferredDelete.value)
+        if self.context is not None:
+            context = self.context
+            self.context = None
+            context.deleteLater()
+            QCoreApplication.sendPostedEvents(context, QEvent.Type.DeferredDelete.value)
 
     @override
     def mousePressEvent(self, a0: QMouseEvent | None) -> None:

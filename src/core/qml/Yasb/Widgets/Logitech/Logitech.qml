@@ -289,14 +289,14 @@ Item {
         font.pixelSize: logitech.settings.iconSize
 
         Behavior on color {
-            ColorAnimation { duration: Math.min(150, logitech.settings.blinkInterval / 2) }
+            ColorAnimation { duration: Math.min(150, Math.max(50, logitech.settings.blinkInterval) / 2) }
         }
 
         // Only while charging, not while on power and full
         Timer {
-            interval: logitech.settings.blinkInterval
+            interval: Math.max(50, logitech.settings.blinkInterval)
             repeat: true
-            running: blinking.visible && blinking.blinking && logitech.settings.blinkCharging
+            running: blinking.visible && blinking.blinking && logitech.settings.blinkCharging && (logitech.Window.window?.visible ?? true)
             onRunningChanged: {
                 if (!running)
                     blinking.blinkOn = true

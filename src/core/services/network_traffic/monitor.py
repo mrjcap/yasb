@@ -2,9 +2,11 @@ import atexit
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import date
 from typing import Any, ClassVar
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QMetaObject, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
 from core.services.network.adapters import Adapter, read_adapter, read_counters
@@ -43,16 +45,18 @@ class TrafficSampler(QObject):
     changed = pyqtSignal(object, str)
     historyChanged = pyqtSignal()
     _ready = pyqtSignal(object, object, str)
-    _failed = pyqtSignal()
+    _failed = pyqtSignal(int)
     _instances: ClassVar[dict[str, TrafficSampler]] = {}
 
     @classmethod
     def instance(cls, interface: str = "auto") -> TrafficSampler:
         # Windows matches adapter names in any case, and so do these
         key = interface.casefold()
-        if key not in cls._instances:
-            cls._instances[key] = cls(interface)
-        return cls._instances[key]
+        sampler = cls._instances.get(key)
+        if sampler is None or sip.isdeleted(sampler):
+            sampler = cls(interface)
+            cls._instances[key] = sampler
+        return sampler
 
     def __init__(self, interface: str = "auto") -> None:
         super().__init__()
@@ -63,6 +67,8 @@ class TrafficSampler(QObject):
         self._stopping = threading.Event()
         self._reset = False
         self._thread: threading.Thread | None = None
+        self._worker_gen = 0
+        self._failed_gen: int | None = None
         self._session = Session()
         # The connection and its adapter, looked up again when the network changes
         self._network_changed = threading.Event()
@@ -80,8 +86,22 @@ class TrafficSampler(QObject):
         self._restart.setSingleShot(True)
         self._restart.setInterval(1000)
         self._restart.timeout.connect(self._restart_worker)
-        stopping, wake, watcher, key = self._stopping, self._wake, self._watcher, id(self)
-        self.destroyed.connect(lambda: (stopping.set(), wake.set(), watcher.unsubscribe(key)))
+        stopping, wake, watcher, watcher_key = self._stopping, self._wake, self._watcher, id(self)
+        instances, instance_key = type(self)._instances, interface.casefold()
+
+        def evict() -> None:
+            current = instances.get(instance_key)
+            if current is not None and sip.isdeleted(current):
+                instances.pop(instance_key, None)
+
+        def on_destroyed() -> None:
+            stopping.set()
+            wake.set()
+            watcher.unsubscribe(watcher_key)
+            if QCoreApplication.instance() is not None:
+                QTimer.singleShot(0, evict)
+
+        self.destroyed.connect(on_destroyed)
         if (app := QCoreApplication.instance()) is not None:
             app.aboutToQuit.connect(self.stop)
 
@@ -89,9 +109,13 @@ class TrafficSampler(QObject):
         if self._stopping.is_set():
             return
         with self._lock:
+            was_empty = not self._subscribers
             self._subscribers[key] = interval
+            need_start = self._thread is None or not self._thread.is_alive()
+        if was_empty:
+            self._network_changed.set()
         self._watcher.subscribe(id(self))
-        if self._thread is None or not self._thread.is_alive():
+        if need_start:
             self._start_worker()
         self._wake.set()
 
@@ -100,6 +124,7 @@ class TrafficSampler(QObject):
             self._subscribers.pop(key, None)
             watched = bool(self._subscribers)
         if not watched:
+            self._restart.stop()
             self._watcher.unsubscribe(id(self))
         self._wake.set()
 
@@ -112,11 +137,13 @@ class TrafficSampler(QObject):
         self._next_history = 0
         self._wake.set()
 
+    @pyqtSlot()
     def stop(self) -> None:
         self._stopping.set()
         self._wake.set()
         self._restart.stop()
         self._watcher.unsubscribe(id(self))
+        self._finish()
 
     @pyqtSlot()
     def _on_network_changed(self) -> None:
@@ -126,37 +153,74 @@ class TrafficSampler(QObject):
     def _finish(self) -> None:
         self._stopping.set()
         self._wake.set()
-        if self._thread is not None:
-            self._thread.join(2)
+        with self._lock:
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(2)
 
     def _start_worker(self) -> None:
         self._restart.stop()
-        self._thread = threading.Thread(target=self._run, name=f"NetworkTraffic {self.interface}", daemon=True)
-        atexit.register(self._finish)
-        try:
-            self._thread.start()
-        except RuntimeError:
-            atexit.unregister(self._finish)
-            self._thread = None
-            logger.exception("Could not start the network traffic worker")
-            self._worker_failed()
+        failed_gen: int | None = None
+        failed_exc: RuntimeError | None = None
+        with self._lock:
+            if self._stopping.is_set() or (self._thread is not None and self._thread.is_alive()):
+                return
+            self._failed_gen = None
+            self._worker_gen += 1
+            gen = self._worker_gen
+            stopping, wake = self._stopping, self._wake
+            holder: list[threading.Thread] = []
 
-    @pyqtSlot()
-    def _worker_failed(self) -> None:
-        if not self._stopping.is_set():
-            self._publish(None, EMPTY_DATA, "Network statistics are unavailable.")
-            if self._subscribers:
-                self._restart.start()
+            def finish() -> None:
+                stopping.set()
+                wake.set()
+                if holder:
+                    holder[0].join(2)
+
+            thread = threading.Thread(
+                target=self._run,
+                args=(gen, finish),
+                name=f"NetworkTraffic {self.interface}",
+                daemon=True,
+            )
+            holder.append(thread)
+            atexit.register(finish)
+            try:
+                thread.start()
+                self._thread = thread
+            except RuntimeError as error:
+                atexit.unregister(finish)
+                if self._thread is thread:
+                    self._thread = None
+                failed_gen = gen
+                failed_exc = error
+        if failed_gen is not None:
+            logger.error("Could not start the network traffic worker", exc_info=failed_exc)
+            self._worker_failed(failed_gen)
+
+    @pyqtSlot(int)
+    def _worker_failed(self, gen: int) -> None:
+        if self._stopping.is_set() or gen != self._worker_gen:
+            return
+        self._failed_gen = gen
+        self._publish(None, EMPTY_DATA, "Network statistics are unavailable.")
+        if self._subscribers:
+            self._restart.start()
 
     @pyqtSlot()
     def _restart_worker(self) -> None:
-        if not self._stopping.is_set() and self._subscribers:
-            if self._thread is not None and self._thread.is_alive():
+        if self._stopping.is_set() or not self._subscribers:
+            return
+        with self._lock:
+            alive = self._thread is not None and self._thread.is_alive()
+        if alive:
+            # Only retry while the failed worker thread itself is still unwinding; never spin against a live replacement.
+            if self._failed_gen == self._worker_gen:
                 self._restart.start()
-            else:
-                self._start_worker()
+        else:
+            self._start_worker()
 
-    def _run(self) -> None:
+    def _run(self, gen: int = 0, finish: Callable[[], None] | None = None) -> None:
         last_error = ""
         self._network_changed.set()
         try:
@@ -167,10 +231,14 @@ class TrafficSampler(QObject):
                 with self._lock:
                     interval = min(self._subscribers.values(), default=0)
                     reset, self._reset = self._reset, False
-                if not interval:
-                    self._session.previous = None
-                    self._wake.wait()
-                    continue
+                    if not interval:
+                        if reset:
+                            self._session = Session()
+                        else:
+                            self._session.previous = None
+                        if self._thread is threading.current_thread():
+                            self._thread = None
+                        break
                 try:
                     key, data = self._sample(reset)
                     error = last_error = ""
@@ -182,14 +250,24 @@ class TrafficSampler(QObject):
                         logger.exception("Could not read network traffic")
                         last_error = str(problem)
                 if not self._stopping.is_set():
-                    self._ready.emit(key, data, error)
+                    try:
+                        self._ready.emit(key, data, error)
+                    except RuntimeError:
+                        break
                 self._wake.wait(interval / 1000)
         except Exception:
             if not self._stopping.is_set():
                 logger.exception("The network traffic worker stopped unexpectedly")
-                self._failed.emit()
+                try:
+                    self._failed.emit(gen)
+                except RuntimeError:
+                    pass
         finally:
-            atexit.unregister(self._finish)
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
+            if finish is not None:
+                atexit.unregister(finish)
 
     def _sample(self, reset: bool) -> tuple[ProfileKey | None, dict[str, Any]]:
         if self._network_changed.is_set():
@@ -204,6 +282,10 @@ class TrafficSampler(QObject):
             return None, EMPTY_DATA
         key = (connection["adapterId"], connection["name"])
         adapter = read_counters(self._adapter) if self._adapter is not None else None
+        if adapter is None:
+            # Trigger a connection/adapter re-lookup on the next tick instead of freezing at 0 rates.
+            self._adapter = None
+            self._network_changed.set()
         connected = adapter.connected if adapter is not None else connection["connectivity"] != "none"
         data = {
             **EMPTY_DATA,
@@ -255,8 +337,21 @@ class TrafficSampler(QObject):
             self._history_pending = False
             if self._stopping.is_set():
                 return
+            if not self._subscribers:
+                if self.history["loading"]:
+                    self.history = {**self.history, "loading": False}
+                self._next_history = 0
+                return
             if key != self._history_key:
                 self._request_history()
+                if not self._history_pending and self.history["loading"]:
+                    self._set_history({**self.history, "loading": False})
+            elif self._next_history == 0:
+                if isinstance(result, dict) and result:
+                    self._set_history({**EMPTY_HISTORY, **result})
+                self._request_history()
+                if not self._history_pending and self.history["loading"]:
+                    self._set_history({**self.history, "loading": False})
             elif isinstance(result, dict) and result:
                 self._set_history({**EMPTY_HISTORY, **result})
             else:

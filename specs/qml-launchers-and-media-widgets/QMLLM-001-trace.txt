@@ -1,0 +1,201 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 129 and seed 1694194665930960549 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 15972] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-launchers-and-media-widgets\QmlLaunchersMedia.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlLaunchersMedia
+Starting... (2026-12-23 22:01:52)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 22:01:53.
+Error: Invariant InvNoMediaVolumeShownWhileHidden is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ cpActive = FALSE
+/\ medShownWhileHidden = FALSE
+/\ wpMutatedDuringDismiss = FALSE
+/\ cpDestroyed = FALSE
+/\ wpCallLaterPending = FALSE
+/\ medVisible = TRUE
+/\ wpFadeOut = FALSE
+/\ medVolumeShown = FALSE
+/\ cpActiveAfterDestroy = FALSE
+/\ wpSliding = FALSE
+/\ medVolumeTimer = FALSE
+/\ wpVisible = TRUE
+/\ medVolumeHovered = FALSE
+
+State 2: <PickerStart line 85, col 5 to line 90, col 96 of module QmlLaunchersMedia>
+/\ cpActive = TRUE
+/\ medShownWhileHidden = FALSE
+/\ wpMutatedDuringDismiss = FALSE
+/\ cpDestroyed = FALSE
+/\ wpCallLaterPending = FALSE
+/\ medVisible = TRUE
+/\ wpFadeOut = FALSE
+/\ medVolumeShown = FALSE
+/\ cpActiveAfterDestroy = FALSE
+/\ wpSliding = FALSE
+/\ medVolumeTimer = FALSE
+/\ wpVisible = TRUE
+/\ medVolumeHovered = FALSE
+
+State 3: <MediaHoverVolume line 53, col 5 to line 59, col 96 of module QmlLaunchersMedia>
+/\ cpActive = TRUE
+/\ medShownWhileHidden = FALSE
+/\ wpMutatedDuringDismiss = FALSE
+/\ cpDestroyed = FALSE
+/\ wpCallLaterPending = FALSE
+/\ medVisible = TRUE
+/\ wpFadeOut = FALSE
+/\ medVolumeShown = FALSE
+/\ cpActiveAfterDestroy = FALSE
+/\ wpSliding = FALSE
+/\ medVolumeTimer = TRUE
+/\ wpVisible = TRUE
+/\ medVolumeHovered = TRUE
+
+State 4: <MediaHidePopup line 62, col 5 to line 68, col 96 of module QmlLaunchersMedia>
+/\ cpActive = TRUE
+/\ medShownWhileHidden = FALSE
+/\ wpMutatedDuringDismiss = FALSE
+/\ cpDestroyed = FALSE
+/\ wpCallLaterPending = FALSE
+/\ medVisible = FALSE
+/\ wpFadeOut = FALSE
+/\ medVolumeShown = FALSE
+/\ cpActiveAfterDestroy = FALSE
+/\ wpSliding = FALSE
+/\ medVolumeTimer = TRUE
+/\ wpVisible = TRUE
+/\ medVolumeHovered = TRUE
+
+State 5: <MediaVolumeTimerFire line 71, col 5 to line 80, col 96 of module QmlLaunchersMedia>
+/\ cpActive = TRUE
+/\ medShownWhileHidden = TRUE
+/\ wpMutatedDuringDismiss = FALSE
+/\ cpDestroyed = FALSE
+/\ wpCallLaterPending = FALSE
+/\ medVisible = FALSE
+/\ wpFadeOut = FALSE
+/\ medVolumeShown = TRUE
+/\ cpActiveAfterDestroy = FALSE
+/\ wpSliding = FALSE
+/\ medVolumeTimer = FALSE
+/\ wpVisible = TRUE
+/\ medVolumeHovered = TRUE
+
+The coverage statistics at 2026-12-23 22:01:53
+<Init line 35, col 1 to line 35, col 4 of module QmlLaunchersMedia>: 2:2
+  line 36, col 5 to line 48, col 37 of module QmlLaunchersMedia: 2
+<MediaHoverVolume line 52, col 1 to line 52, col 16 of module QmlLaunchersMedia>: 10:23
+  line 53, col 8 to line 53, col 17 of module QmlLaunchersMedia: 23
+  line 54, col 8 to line 54, col 24 of module QmlLaunchersMedia: 87
+  |line 54, col 9 to line 54, col 24 of module QmlLaunchersMedia: 64
+  line 55, col 8 to line 55, col 31 of module QmlLaunchersMedia: 23
+  line 56, col 8 to line 56, col 29 of module QmlLaunchersMedia: 23
+  line 57, col 8 to line 59, col 96 of module QmlLaunchersMedia: 23
+<MediaHidePopup line 61, col 1 to line 61, col 14 of module QmlLaunchersMedia>: 27:63
+  line 62, col 8 to line 62, col 17 of module QmlLaunchersMedia: 63
+  line 63, col 8 to line 63, col 26 of module QmlLaunchersMedia: 63
+  line 64, col 8 to line 64, col 30 of module QmlLaunchersMedia: 63
+  line 65, col 8 to line 65, col 83 of module QmlLaunchersMedia: 63
+  line 66, col 8 to line 68, col 96 of module QmlLaunchersMedia: 63
+<MediaVolumeTimerFire line 70, col 1 to line 70, col 20 of module QmlLaunchersMedia>: 21:38
+  line 71, col 8 to line 71, col 21 of module QmlLaunchersMedia: 22
+  line 72, col 8 to line 72, col 30 of module QmlLaunchersMedia: 22
+  |line 72, col 26 to line 72, col 30 of module QmlLaunchersMedia: 38
+  line 73, col 11 to line 73, col 34 of module QmlLaunchersMedia: 38
+  line 74, col 16 to line 74, col 65 of module QmlLaunchersMedia: 0
+  line 75, col 16 to line 75, col 48 of module QmlLaunchersMedia: 0
+  line 76, col 16 to line 76, col 49 of module QmlLaunchersMedia: 22
+  |line 76, col 34 to line 76, col 49 of module QmlLaunchersMedia: 38
+  line 77, col 16 to line 77, col 96 of module QmlLaunchersMedia: 22
+  |line 77, col 40 to line 77, col 95 of module QmlLaunchersMedia: 38
+  ||line 77, col 40 to line 77, col 58 of module QmlLaunchersMedia: 38
+  ||line 77, col 64 to line 77, col 94 of module QmlLaunchersMedia: 38
+  |||line 77, col 64 to line 77, col 74 of module QmlLaunchersMedia: 38
+  |||line 77, col 79 to line 77, col 94 of module QmlLaunchersMedia: 17
+  line 78, col 8 to line 80, col 96 of module QmlLaunchersMedia: 22
+<PickerStart line 84, col 1 to line 84, col 11 of module QmlLaunchersMedia>: 6:32
+  line 85, col 8 to line 85, col 19 of module QmlLaunchersMedia: 127
+  |line 85, col 9 to line 85, col 19 of module QmlLaunchersMedia: 95
+  line 86, col 8 to line 86, col 16 of module QmlLaunchersMedia: 97
+  |line 86, col 9 to line 86, col 16 of module QmlLaunchersMedia: 65
+  line 87, col 8 to line 87, col 23 of module QmlLaunchersMedia: 32
+  line 88, col 8 to line 90, col 96 of module QmlLaunchersMedia: 32
+<PickerDestroy line 92, col 1 to line 92, col 13 of module QmlLaunchersMedia>: 16:64
+  line 93, col 8 to line 93, col 19 of module QmlLaunchersMedia: 158
+  |line 93, col 9 to line 93, col 19 of module QmlLaunchersMedia: 94
+  line 94, col 8 to line 94, col 26 of module QmlLaunchersMedia: 64
+  line 95, col 11 to line 95, col 32 of module QmlLaunchersMedia: 64
+  line 96, col 16 to line 96, col 32 of module QmlLaunchersMedia: 64
+  line 97, col 16 to line 97, col 49 of module QmlLaunchersMedia: 64
+  line 98, col 16 to line 98, col 73 of module QmlLaunchersMedia: 0
+  line 99, col 16 to line 99, col 37 of module QmlLaunchersMedia: 0
+  line 100, col 8 to line 101, col 96 of module QmlLaunchersMedia: 64
+<GalleryImagesChanged line 105, col 1 to line 105, col 20 of module QmlLaunchersMedia>: 19:46
+  line 106, col 8 to line 106, col 16 of module QmlLaunchersMedia: 46
+  line 107, col 8 to line 107, col 26 of module QmlLaunchersMedia: 121
+  |line 107, col 9 to line 107, col 26 of module QmlLaunchersMedia: 75
+  line 108, col 8 to line 108, col 33 of module QmlLaunchersMedia: 46
+  line 109, col 8 to line 111, col 76 of module QmlLaunchersMedia: 46
+<GalleryDismiss line 113, col 1 to line 113, col 14 of module QmlLaunchersMedia>: 35:46
+  line 114, col 8 to line 114, col 16 of module QmlLaunchersMedia: 46
+  line 115, col 8 to line 115, col 17 of module QmlLaunchersMedia: 121
+  |line 115, col 9 to line 115, col 17 of module QmlLaunchersMedia: 75
+  line 116, col 8 to line 116, col 24 of module QmlLaunchersMedia: 46
+  line 117, col 8 to line 119, col 85 of module QmlLaunchersMedia: 46
+<GalleryRunQueuedShowCurrent line 121, col 1 to line 121, col 27 of module QmlLaunchersMedia>: 12:35
+  line 122, col 8 to line 122, col 25 of module QmlLaunchersMedia: 35
+  line 123, col 8 to line 123, col 34 of module QmlLaunchersMedia: 35
+  line 124, col 11 to line 124, col 35 of module QmlLaunchersMedia: 35
+  line 125, col 16 to line 125, col 38 of module QmlLaunchersMedia: 35
+  |line 125, col 16 to line 125, col 24 of module QmlLaunchersMedia: 35
+  |line 125, col 29 to line 125, col 38 of module QmlLaunchersMedia: 29
+  line 126, col 21 to line 126, col 37 of module QmlLaunchersMedia: 18
+  line 127, col 21 to line 127, col 56 of module QmlLaunchersMedia: 18
+  line 128, col 18 to line 128, col 64 of module QmlLaunchersMedia: 17
+  line 129, col 16 to line 129, col 32 of module QmlLaunchersMedia: 0
+  line 130, col 16 to line 130, col 92 of module QmlLaunchersMedia: 0
+  line 131, col 8 to line 133, col 41 of module QmlLaunchersMedia: 35
+<GalleryFinishFadeOut line 135, col 1 to line 135, col 20 of module QmlLaunchersMedia>: 24:29
+  line 136, col 8 to line 136, col 16 of module QmlLaunchersMedia: 29
+  line 137, col 8 to line 137, col 16 of module QmlLaunchersMedia: 29
+  line 138, col 8 to line 138, col 25 of module QmlLaunchersMedia: 29
+  line 139, col 8 to line 139, col 25 of module QmlLaunchersMedia: 29
+  line 140, col 8 to line 142, col 74 of module QmlLaunchersMedia: 29
+<Quiescent line 144, col 1 to line 144, col 9 of module QmlLaunchersMedia>: 0:1
+  line 145, col 8 to line 145, col 18 of module QmlLaunchersMedia: 95
+  |line 145, col 9 to line 145, col 18 of module QmlLaunchersMedia: 94
+  line 145, col 23 to line 145, col 37 of module QmlLaunchersMedia: 34
+  |line 145, col 24 to line 145, col 37 of module QmlLaunchersMedia: 33
+  line 146, col 8 to line 146, col 18 of module QmlLaunchersMedia: 1
+  line 147, col 8 to line 147, col 17 of module QmlLaunchersMedia: 11
+  |line 147, col 9 to line 147, col 17 of module QmlLaunchersMedia: 10
+  line 147, col 22 to line 147, col 40 of module QmlLaunchersMedia: 3
+  |line 147, col 23 to line 147, col 40 of module QmlLaunchersMedia: 2
+  line 148, col 8 to line 148, col 21 of module QmlLaunchersMedia: 1
+<TypeOK line 164, col 1 to line 164, col 6 of module QmlLaunchersMedia>
+  line 165, col 5 to line 169, col 66 of module QmlLaunchersMedia: 171
+<InvNoMediaVolumeShownWhileHidden line 171, col 1 to line 171, col 32 of module QmlLaunchersMedia>
+  line 171, col 37 to line 171, col 92 of module QmlLaunchersMedia: 171
+  |line 171, col 37 to line 171, col 56 of module QmlLaunchersMedia: 171
+  |line 171, col 62 to line 171, col 91 of module QmlLaunchersMedia: 155
+  ||line 171, col 62 to line 171, col 72 of module QmlLaunchersMedia: 155
+  ||line 171, col 77 to line 171, col 91 of module QmlLaunchersMedia: 71
+<InvNoColorPickerActiveAfterDestroy line 172, col 1 to line 172, col 34 of module QmlLaunchersMedia>
+  line 172, col 39 to line 172, col 89 of module QmlLaunchersMedia: 155
+  |line 172, col 39 to line 172, col 59 of module QmlLaunchersMedia: 155
+  |line 172, col 65 to line 172, col 88 of module QmlLaunchersMedia: 155
+  ||line 172, col 65 to line 172, col 75 of module QmlLaunchersMedia: 155
+  ||line 172, col 80 to line 172, col 88 of module QmlLaunchersMedia: 49
+<InvNoGalleryShowCurrentDuringDismiss line 173, col 1 to line 173, col 36 of module QmlLaunchersMedia>
+  line 173, col 41 to line 173, col 63 of module QmlLaunchersMedia: 155
+End of statistics.
+372 states generated, 171 distinct states found, 45 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 00s at (2026-12-23 22:01:53)
+

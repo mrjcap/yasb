@@ -1,6 +1,6 @@
 from typing import Any
 
-from PyQt6.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QCoreApplication, QMetaObject, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
 from core.services.cpu.cpu_api import CpuData, CpuFreq, CpuWorker
 from core.utils.qml import qml_property
@@ -26,6 +26,12 @@ class CpuMonitor(QObject):
         self._update_interval = MIN_INTERVAL_MS
         self._data = cpu_info(CpuData(CpuFreq(0, 0, 0), 0, [0], 1, 1))
         self._worker: CpuWorker | None = None
+        self._leave: QMetaObject.Connection | None = None
+        self._quitting = False
+
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._on_about_to_quit)
 
         # QML sets updateInterval after creating the object, so the worker is joined once that is done
         self._start_timer = QTimer(self)
@@ -48,19 +54,44 @@ class CpuMonitor(QObject):
         self._update_interval = value
         self.updateIntervalChanged.emit()
         if self._worker is not None:
-            self._worker.set_update_interval(value)
+            if hasattr(self._worker, "subscribe"):
+                self._worker.subscribe(id(self), value)
+            else:
+                self._worker.set_update_interval(value)
 
     updateInterval = pyqtProperty(int, _get_update_interval, _set_update_interval, notify=updateIntervalChanged)
 
+    @pyqtSlot()
+    def _on_about_to_quit(self) -> None:
+        self._quitting = True
+        self._start_timer.stop()
+
     def _start(self) -> None:
-        self._worker = worker = CpuWorker.get_instance(self._update_interval)
-        self.destroyed.connect(lambda: worker.release())
-        self._worker.set_update_interval(self._update_interval)
-        self._worker.data_ready.connect(self._on_data)
-        if (last := self._worker.last) is not None:
+        if self._quitting or CpuWorker.is_quitting():
+            return
+        worker = CpuWorker.get_instance(self._update_interval)
+        if worker is None:
+            return
+        self._worker = worker
+        worker.data_ready.connect(self._on_data)
+        if (last := worker.last) is not None:
             self._on_data(last)
-        if not self._worker.isRunning():
-            self._worker.start()
+        if hasattr(worker, "subscribe"):
+            sub_id = id(self)
+            worker.subscribe(sub_id, self._update_interval)
+            if self._leave is None:
+
+                def _leave() -> None:
+                    worker.unsubscribe(sub_id)
+                    worker.release_user()
+
+                self._leave = self.destroyed.connect(_leave)
+        else:
+            worker.set_update_interval(self._update_interval)
+            if not worker.isRunning():
+                worker.start()
+            if self._leave is None:
+                self._leave = self.destroyed.connect(lambda: worker.release())
 
     @pyqtSlot(object)
     def _on_data(self, data: CpuData) -> None:

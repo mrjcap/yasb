@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> Idle : Media / ColorPicker / Wallpapers Gallery init
+    Idle --> VolumeTimerArmed : Media volumeHovered [volumeTimer.restart()]
+    VolumeTimerArmed --> MediaHidden : popup.hide() [volumeTimer.stop()]
+    MediaHidden --> VolumeShownWhileHiddenHazard:::breaks : volumeTimer sets volumeShown=true while hidden [unfixed]
+    Idle --> PickerActive : ColorPicker.start() [fullscreen Instantiator windows]
+    PickerActive --> PickerDestroyed : QuickLaunch.onDestruction [colorPicker.stop()]
+    PickerDestroyed --> OrphanOverlayHazard:::breaks : picker stays active during teardown [unfixed]
+    Idle --> GalleryOpen : Wallpapers Gallery shown
+    GalleryOpen --> GalleryDismissing : dismiss() [fadeOut.start()]
+    GalleryDismissing --> StaleShowCurrentHazard:::breaks : onImagesChanged/callLater mutates sliding during fadeOut [unfixed]
+    GalleryDismissing --> GalleryClosed : visible=false
+    GalleryClosed --> [*]

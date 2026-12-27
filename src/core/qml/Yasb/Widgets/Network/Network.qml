@@ -403,8 +403,12 @@ Item {
         enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: network.settings.popupOpenDuration; easing.type: Easing.OutCubic }
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: network.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
-            if (!visible)
+            if (!visible) {
                 reveal = 0
+                popup.expanded = undefined
+                fieldMenu.close()
+                networkMenu.close()
+            }
         }
 
         Rectangle {
@@ -657,14 +661,23 @@ Item {
                                 wifi.connectTo(ssid, needsPassword ? passwordField.text : "", autoBox.checked)
                         }
 
-                        width: ListView.view.width
+                        function focusInput() {
+                            if (popup.visible && expanded && (ssidField.visible || passwordField.visible))
+                                (ssidField.visible ? ssidField : passwordField).forceActiveFocus()
+                        }
+
+                        width: ListView.view?.width ?? 0
                         height: rows.implicitHeight
                         Accessible.role: Accessible.ListItem
                         Accessible.name: `${name}, ${statusText}, ${quality}%`
 
                         onExpandedChanged: {
-                            if (expanded && (ssidField.visible || passwordField.visible))
-                                Qt.callLater(() => (ssidField.visible ? ssidField : passwordField).forceActiveFocus())
+                            if (expanded && popup.visible && (ssidField.visible || passwordField.visible)) {
+                                Qt.callLater(wifiNetwork.focusInput)
+                            } else if (!expanded) {
+                                ssidField.clear()
+                                passwordField.clear()
+                            }
                         }
                         // Scroll expanded controls into view after layout.
                         onHeightChanged: {
@@ -950,44 +963,48 @@ Item {
                     text: qsTr("Undo")
                     icon.name: "edit-undo"
                     enabled: fieldMenu.editor?.canUndo ?? false
-                    onTriggered: fieldMenu.editor.undo()
+                    onTriggered: fieldMenu.editor?.undo()
                 }
                 FieldMenuItem {
                     text: qsTr("Redo")
                     icon.name: "edit-redo"
                     enabled: fieldMenu.editor?.canRedo ?? false
-                    onTriggered: fieldMenu.editor.redo()
+                    onTriggered: fieldMenu.editor?.redo()
                 }
                 MenuSeparator {}
                 FieldMenuItem {
                     text: qsTr("Cut")
                     icon.name: "edit-cut"
                     enabled: fieldMenu.editable && fieldMenu.selected
-                    onTriggered: fieldMenu.editor.cut()
+                    onTriggered: fieldMenu.editor?.cut()
                 }
                 FieldMenuItem {
                     text: qsTr("Copy")
                     icon.name: "edit-copy"
                     enabled: fieldMenu.selected
-                    onTriggered: fieldMenu.editor.copy()
+                    onTriggered: fieldMenu.editor?.copy()
                 }
                 FieldMenuItem {
                     text: qsTr("Paste")
                     icon.name: "edit-paste"
                     enabled: fieldMenu.editable && (fieldMenu.editor?.canPaste ?? false)
-                    onTriggered: fieldMenu.editor.paste()
+                    onTriggered: fieldMenu.editor?.paste()
                 }
                 FieldMenuItem {
                     text: qsTr("Delete")
                     icon.name: "edit-delete"
                     enabled: fieldMenu.editable && fieldMenu.selected
-                    onTriggered: fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                    onTriggered: {
+                        if (fieldMenu.editor)
+                            fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                    }
                 }
                 MenuSeparator {}
                 FieldMenuItem {
                     text: qsTr("Select All")
                     icon.name: "edit-select-all"
-                    onTriggered: fieldMenu.editor.selectAll()
+                    enabled: fieldMenu.editor !== null
+                    onTriggered: fieldMenu.editor?.selectAll()
                 }
             }
 

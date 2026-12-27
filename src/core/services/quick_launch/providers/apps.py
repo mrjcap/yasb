@@ -1,9 +1,14 @@
 import json
 import logging
 import os
+import tempfile
+import threading
 import time
+from contextlib import suppress
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
+from PyQt6 import sip
 from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 
@@ -18,6 +23,7 @@ from core.services.quick_launch.providers.resources.icons import ICON_APPS
 from core.utils.shell_utils import shell_open
 from core.utils.system import app_data_path
 from core.utils.win32.app_loader import AppEntry, app_icon_source
+from core.utils.win32.bindings.ole32 import CoInitialize, CoUninitialize
 from core.utils.win32.bindings.shell32 import read_shortcut
 from core.utils.win32.bindings.version import get_version_strings
 
@@ -29,32 +35,38 @@ class LaunchHistory:
     """Manages launch history and frecency scoring for apps."""
 
     def __init__(self):
+        self._lock = threading.Lock()
         self._recent_file = str(app_data_path("services/quick_launch/recent.json"))
         self._history: dict[str, dict[str, Any]] = self._load()
 
     @property
     def data(self) -> dict[str, dict[str, Any]]:
-        return self._history
+        with self._lock:
+            return {k: dict(v) for k, v in self._history.items()}
 
     def record(self, name: str, path: str):
         key = f"{name}::{path}"
         now = time.time()
-        entry = self._history.get(key)
-        if entry:
-            entry["count"] += 1
-            entry["last_used"] = now
-        else:
-            self._history[key] = {
-                "name": name,
-                "path": path,
-                "count": 1,
-                "last_used": now,
-            }
-        self.save()
+        with self._lock:
+            entry = self._history.get(key)
+            if entry:
+                entry["count"] += 1
+                entry["last_used"] = now
+            else:
+                self._history[key] = {
+                    "name": name,
+                    "path": path,
+                    "count": 1,
+                    "last_used": now,
+                }
+            snapshot = {k: dict(v) for k, v in self._history.items()}
+            self._write_atomic(snapshot)
 
     def remove(self, key: str):
-        self._history.pop(key, None)
-        self.save()
+        with self._lock:
+            self._history.pop(key, None)
+            snapshot = {k: dict(v) for k, v in self._history.items()}
+            self._write_atomic(snapshot)
 
     def get_frecency_score(self, app_key: str) -> float:
         """Return a frecency boost in range [0.0, 3.0].
@@ -63,11 +75,13 @@ class LaunchHistory:
         apps outrank apps with a slightly better match quality but no usage
         history.
         """
-        entry = self._history.get(app_key)
-        if not entry:
-            return 0.0
-        count = entry.get("count", 0)
-        hours_ago = (time.time() - entry.get("last_used", 0)) / 3600
+        with self._lock:
+            entry = self._history.get(app_key)
+            if not entry:
+                return 0.0
+            count = entry.get("count", 0)
+            last_used = entry.get("last_used", 0)
+        hours_ago = (time.time() - last_used) / 3600
         if hours_ago < 4:
             recency = 1.0
         elif hours_ago < 24:
@@ -78,13 +92,35 @@ class LaunchHistory:
             recency = 0.4
         return min(count * recency * 1.5, 3.0)
 
-    def save(self):
+    def _write_atomic(self, payload: dict[str, dict[str, Any]]) -> None:
+        tmp_path: str | None = None
         try:
-            os.makedirs(os.path.dirname(self._recent_file), exist_ok=True)
-            with open(self._recent_file, "w", encoding="utf-8") as f:
-                json.dump(self._history, f, indent=2)
+            parent = os.path.dirname(self._recent_file)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=parent or None,
+                prefix=".recent.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = f.name
+                json.dump(payload, f, indent=2)
+            os.replace(tmp_path, self._recent_file)
+            tmp_path = None
         except Exception:
-            pass
+            if tmp_path:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    def save(self):
+        with self._lock:
+            snapshot = {k: dict(v) for k, v in self._history.items()}
+            self._write_atomic(snapshot)
 
     def _load(self) -> dict[str, dict[str, Any]]:
         try:
@@ -189,36 +225,63 @@ class DescriptionResolverWorker(QThread):
         self._apps = apps
 
     def run(self):
-        cache: dict[str, str] = {}
-        # Build UWP package lookup
-        uwp_lookup: dict[str, str] = {}
+        hr = CoInitialize()
         try:
-            from winrt.windows.management.deployment import PackageManager
+            if self.isInterruptionRequested():
+                return
+            cache: dict[str, str] = {}
+            # Build UWP package lookup
+            uwp_lookup: dict[str, str] = {}
+            try:
+                from winrt.windows.management.deployment import PackageManager
 
-            pm = PackageManager()
-            for pkg in pm.find_packages_for_user(""):
-                fn = pkg.id.family_name
-                if fn:
-                    dn = pkg.display_name or ""
-                    pub = pkg.publisher_display_name or ""
-                    if dn and pub:
-                        uwp_lookup[fn] = f"{dn} - {pub}"
-                    elif dn:
-                        uwp_lookup[fn] = dn
-        except Exception:
-            pass
-        for _name, path, extra in self._apps:
-            if path.startswith("CPL::"):
-                cache[path] = extra if extra else "Control Panel"
-            elif path.startswith("UWP::"):
-                aumid = path[5:]
-                family = aumid.split("!")[0] if "!" in aumid else aumid
-                cache[path] = uwp_lookup.get(family, "Windows App")
-            elif path.lower().endswith(".lnk") and os.path.isfile(path):
-                cache[path] = _get_lnk_description(path) or path
-            elif os.path.isfile(path):
-                cache[path] = _get_exe_description(path) or path
-        self.descriptions_ready.emit(cache)
+                pm = PackageManager()
+                for pkg in pm.find_packages_for_user(""):
+                    if self.isInterruptionRequested():
+                        return
+                    fn = pkg.id.family_name
+                    if fn:
+                        dn = pkg.display_name or ""
+                        pub = pkg.publisher_display_name or ""
+                        if dn and pub:
+                            uwp_lookup[fn] = f"{dn} - {pub}"
+                        elif dn:
+                            uwp_lookup[fn] = dn
+            except Exception:
+                pass
+            for _name, path, extra in self._apps:
+                if self.isInterruptionRequested():
+                    return
+                if path.startswith("CPL::"):
+                    cache[path] = extra if extra else "Control Panel"
+                elif path.startswith("UWP::"):
+                    aumid = path[5:]
+                    family = aumid.split("!")[0] if "!" in aumid else aumid
+                    cache[path] = uwp_lookup.get(family, "Windows App")
+                elif path.lower().endswith(".lnk") and os.path.isfile(path):
+                    cache[path] = _get_lnk_description(path) or path
+                elif os.path.isfile(path):
+                    cache[path] = _get_exe_description(path) or path
+            if not self.isInterruptionRequested():
+                self.descriptions_ready.emit(cache)
+        finally:
+            if hr >= 0:
+                CoUninitialize()
+
+
+_active_desc_workers: set[DescriptionResolverWorker] = set()
+
+
+def _is_sip_deleted(obj: object) -> bool:
+    return isinstance(obj, sip.simplewrapper) and sip.isdeleted(obj)
+
+
+def _retire_desc_worker(worker: DescriptionResolverWorker) -> None:
+    if worker not in _active_desc_workers:
+        return
+    _active_desc_workers.discard(worker)
+    if not _is_sip_deleted(worker):
+        worker.deleteLater()
 
 
 def _is_subfolder_app(path: str) -> bool:
@@ -247,6 +310,32 @@ class AppsProvider(BaseProvider):
         self._desc_worker: DescriptionResolverWorker | None = None
         self._desc_apps: list[AppEntry] | None = None
         self._pending_desc_apps: list[AppEntry] | None = None
+        self._shutdown = False
+        self._connect_about_to_quit()
+
+    def shutdown(self) -> None:
+        self._shutdown = True
+        self._pending_desc_apps = None
+        worker, self._desc_worker = self._desc_worker, None
+        if worker is not None:
+            with suppress(TypeError, RuntimeError):
+                worker.descriptions_ready.disconnect(self._on_descriptions_ready)
+            with suppress(TypeError, RuntimeError):
+                worker.finished.disconnect(self._on_description_worker_finished)
+            worker.requestInterruption()
+            if not worker.isRunning() or worker.wait(2000):
+                if worker in _active_desc_workers:
+                    _retire_desc_worker(worker)
+                elif not _is_sip_deleted(worker):
+                    worker.deleteLater()
+            else:
+                if worker not in _active_desc_workers:
+                    _active_desc_workers.add(worker)
+                    worker.finished.connect(partial(_retire_desc_worker, worker))
+                    if not worker.isRunning():
+                        _retire_desc_worker(worker)
+                logging.warning("DescriptionResolverWorker did not stop within 2000ms during shutdown")
+        super().shutdown()
 
     @property
     def service(self) -> QuickLaunchService:
@@ -261,6 +350,8 @@ class AppsProvider(BaseProvider):
 
     def start_description_resolution(self, apps: list[AppEntry]):
         """Start background thread to resolve app descriptions."""
+        if self._shutdown:
+            return
         if apps == self._desc_apps:
             self._pending_desc_apps = None
             return
@@ -268,30 +359,49 @@ class AppsProvider(BaseProvider):
             self._pending_desc_apps = list(apps)
             return
         self._desc_apps = list(apps)
-        self._desc_worker = DescriptionResolverWorker(self._desc_apps)
-        self._desc_worker.descriptions_ready.connect(self._on_descriptions_ready)
-        self._desc_worker.finished.connect(self._on_description_worker_finished)
-        self._desc_worker.start()
+        worker = DescriptionResolverWorker(self._desc_apps)
+        _active_desc_workers.add(worker)
+        worker.descriptions_ready.connect(self._on_descriptions_ready)
+        worker.finished.connect(self._on_description_worker_finished)
+        worker.finished.connect(partial(_retire_desc_worker, worker))
+        self._desc_worker = worker
+        try:
+            worker.start()
+        except BaseException:
+            self._desc_worker = None
+            _retire_desc_worker(worker)
+            raise
 
     def _on_descriptions_ready(self, cache: dict[str, str]):
+        if self._shutdown:
+            return
         self._desc_cache = cache
         if self.request_refresh:
             self.request_refresh()
 
     def _on_description_worker_finished(self):
-        worker = self._desc_worker
-        self._desc_worker = None
+        worker, self._desc_worker = self._desc_worker, None
         if worker is not None:
-            worker.deleteLater()
+            if worker in _active_desc_workers:
+                _retire_desc_worker(worker)
+            elif not _is_sip_deleted(worker):
+                worker.deleteLater()
+        if self._shutdown:
+            self._pending_desc_apps = None
+            return
         pending = self._pending_desc_apps
         self._pending_desc_apps = None
         if pending is not None:
             self.start_description_resolution(pending)
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
         svc = self.service
         show_recent = self.config.get("show_recent", True)
         max_recent = self.config.get("max_recent", 10)
+        history_snapshot = self._history.data if show_recent else {}
 
         query_text = self.get_query_text(text) if self.prefix and text.startswith(self.prefix) else text
         text_stripped = query_text.strip()
@@ -304,8 +414,10 @@ class AppsProvider(BaseProvider):
                 recent: list[tuple[float, str, str]] = []
                 rest: list[tuple[str, str]] = []
                 for name, path, _ in svc.apps:
+                    if cancel_event and cancel_event.is_set():
+                        return []
                     key = f"{name}::{path}"
-                    entry = self._history.data.get(key)
+                    entry = history_snapshot.get(key)
                     if entry:
                         recent.append((entry.get("last_used", 0), name, path))
                     else:
@@ -319,6 +431,8 @@ class AppsProvider(BaseProvider):
             # Search query fuzzy match by name, fallback to app id
             scored_apps: list[tuple[float, str, str]] = []
             for n, p, _ in svc.apps:
+                if cancel_event and cancel_event.is_set():
+                    return []
                 fs = fuzzy_score(text_lower, n)
                 if fs is None and p.startswith("UWP::"):
                     appid = p[5:].split("!")[0].split("_")[0]
@@ -350,11 +464,14 @@ class AppsProvider(BaseProvider):
             apps = [(n, p) for _, n, p in scored_apps]
 
         show_description = self.config.get("show_description", False)
+        desc_cache = self._desc_cache
         results: list[ProviderResult] = []
         for name, path in apps:
+            if cancel_event and cancel_event.is_set():
+                return []
             app_key = f"{name}::{path}"
             if show_description:
-                desc = self._desc_cache.get(path, "")
+                desc = desc_cache.get(path, "")
             else:
                 desc = ""
             results.append(

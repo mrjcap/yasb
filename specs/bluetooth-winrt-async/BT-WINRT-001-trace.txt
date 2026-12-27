@@ -1,0 +1,109 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 60 and seed 6616544152014924995 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 10248] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\bluetooth-winrt-async\BluetoothWinRT.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module AsyncAwait
+Semantic processing of module BluetoothWinRT
+Starting... (2026-12-22 19:34:56)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:34:56.
+Error: Invariant NoWatcherLeakOrPostCloseInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ enumAdapterGen = 0
+/\ actualRadioOn = TRUE
+/\ enumObservedRadio = TRUE
+/\ watcherReady = FALSE
+/\ enumRadioGen = 0
+/\ radioOpTarget = FALSE
+/\ radioOn = TRUE
+/\ devConnected = FALSE
+/\ radioGen = 0
+/\ ksSentAfterCancel = FALSE
+/\ stopping = FALSE
+/\ watcherState = "Absent"
+/\ batPc = "Idle"
+/\ connGen = 0
+/\ connCancel = FALSE
+/\ batGen = 0
+/\ watcherCbAfterClose = FALSE
+/\ watcherLeaked = FALSE
+/\ adapterGen = 0
+/\ devBattery = "None"
+/\ staleRadioOverwrite = FALSE
+/\ radioOpPc = "Idle"
+/\ enumOp = "None"
+/\ refreshPending = FALSE
+/\ watcherClosed = FALSE
+/\ watcherTokens = 0
+/\ connRunning = FALSE
+/\ shutDown = FALSE
+
+State 2: <WatcherOpenStart line 140, col 5 to line 151, col 61 of module BluetoothWinRT>
+/\ enumAdapterGen = 0
+/\ actualRadioOn = TRUE
+/\ enumObservedRadio = TRUE
+/\ watcherReady = FALSE
+/\ enumRadioGen = 0
+/\ radioOpTarget = FALSE
+/\ radioOn = TRUE
+/\ devConnected = FALSE
+/\ radioGen = 0
+/\ ksSentAfterCancel = FALSE
+/\ stopping = FALSE
+/\ watcherState = "Opening"
+/\ batPc = "Idle"
+/\ connGen = 0
+/\ connCancel = FALSE
+/\ batGen = 0
+/\ watcherCbAfterClose = FALSE
+/\ watcherLeaked = FALSE
+/\ adapterGen = 0
+/\ devBattery = "None"
+/\ staleRadioOverwrite = FALSE
+/\ radioOpPc = "Idle"
+/\ enumOp = "None"
+/\ refreshPending = FALSE
+/\ watcherClosed = FALSE
+/\ watcherTokens = 1
+/\ connRunning = FALSE
+/\ shutDown = FALSE
+
+State 3: <WatcherOpenFailPartial line 154, col 5 to line 172, col 61 of module BluetoothWinRT>
+/\ enumAdapterGen = 0
+/\ actualRadioOn = TRUE
+/\ enumObservedRadio = TRUE
+/\ watcherReady = FALSE
+/\ enumRadioGen = 0
+/\ radioOpTarget = FALSE
+/\ radioOn = TRUE
+/\ devConnected = FALSE
+/\ radioGen = 0
+/\ ksSentAfterCancel = FALSE
+/\ stopping = FALSE
+/\ watcherState = "Closed"
+/\ batPc = "Idle"
+/\ connGen = 0
+/\ connCancel = FALSE
+/\ batGen = 0
+/\ watcherCbAfterClose = FALSE
+/\ watcherLeaked = TRUE
+/\ adapterGen = 0
+/\ devBattery = "None"
+/\ staleRadioOverwrite = FALSE
+/\ radioOpPc = "Idle"
+/\ enumOp = "None"
+/\ refreshPending = FALSE
+/\ watcherClosed = FALSE
+/\ watcherTokens = 1
+/\ connRunning = FALSE
+/\ shutDown = FALSE
+
+10 states generated, 10 distinct states found, 7 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 8 (minimum is 8, the maximum 8 and the 95th percentile is 8).
+Finished in 01s at (2026-12-22 19:34:56)
+

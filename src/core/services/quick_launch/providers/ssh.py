@@ -2,6 +2,9 @@ import logging
 import os
 import re
 import shutil
+import tempfile
+import threading
+from threading import Event
 from typing import Any
 
 from core.services.quick_launch.base_provider import (
@@ -103,27 +106,57 @@ def _build_config_block(entry: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _atomic_write_text(config_path: str, text: str) -> bool:
+    """Atomically write SSH config text via temp file + os.replace()."""
+    tmp_path: str | None = None
+    try:
+        abs_path = os.path.abspath(config_path)
+        parent = os.path.dirname(abs_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=parent or None,
+            prefix=".ssh_config.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = fh.name
+            fh.write(text)
+        os.replace(tmp_path, abs_path)
+        tmp_path = None
+        return True
+    except Exception as exc:
+        logging.error("SSH provider: failed to write config: %s", exc)
+        if tmp_path:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        return False
+
+
 def _append_ssh_entry(config_path: str, new_entry: dict[str, Any]) -> bool:
-    """Append a new Host block to the SSH config file, creating it if needed."""
+    """Append a new Host block to the SSH config file atomically, creating it if needed."""
     block = _build_config_block(new_entry)
     try:
         existing = ""
         if os.path.isfile(config_path):
             with open(config_path, encoding="utf-8") as fh:
                 existing = fh.read()
-        with open(config_path, "a", encoding="utf-8") as fh:
-            if existing and not existing.endswith("\n\n"):
-                fh.write("\n" if existing.endswith("\n") else "\n\n")
-            fh.writelines(block)
-            fh.write("\n")
-        return True
+        sep = ""
+        if existing and not existing.endswith("\n\n"):
+            sep = "\n" if existing.endswith("\n") else "\n\n"
+        content = existing + sep + "".join(block) + "\n"
+        return _atomic_write_text(config_path, content)
     except Exception as exc:
         logging.error("SSH provider: failed to append to config: %s", exc)
         return False
 
 
 def _write_ssh_entry(config_path: str, old_host: str, new_entry: dict[str, Any]) -> bool:
-    """Rewrite a Host block in the SSH config file with updated values.
+    """Rewrite a Host block in the SSH config file atomically with updated values.
 
     Other blocks, comments, and blank lines outside the replaced block are
     preserved verbatim.  Returns True on success.
@@ -161,13 +194,7 @@ def _write_ssh_entry(config_path: str, old_host: str, new_entry: dict[str, Any])
         new_lines.extend(_build_config_block(new_entry))
         new_lines.append("\n")
 
-    try:
-        with open(config_path, "w", encoding="utf-8") as fh:
-            fh.writelines(new_lines)
-        return True
-    except Exception as exc:
-        logging.error("SSH provider: failed to write config: %s", exc)
-        return False
+    return _atomic_write_text(config_path, "".join(new_lines))
 
 
 class SshProvider(BaseProvider):
@@ -180,6 +207,8 @@ class SshProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
+        self._generation = 0
         self._hosts: list[dict[str, Any]] = []
         self._loaded = False
         self._editing_host: str | None = None
@@ -203,26 +232,51 @@ class SshProvider(BaseProvider):
             ],
         }
 
-    def _discover(self) -> None:
-        """Load SSH hosts from the config file."""
+    def _discover(self, cancel_event: Event | None = None) -> list[dict[str, Any]] | None:
+        """Load SSH hosts from the config file with generation fencing."""
+        with self._lock:
+            if self._loaded:
+                return [dict(h) for h in self._hosts]
+            gen = self._generation
+
+        if cancel_event and cancel_event.is_set():
+            return None
+
         config_path = self.config.get("ssh_config_path") or os.path.expanduser("~/.ssh/config")
-        self._hosts = _parse_ssh_config(config_path)
-        self._loaded = True
+        hosts = _parse_ssh_config(config_path)
+
+        if cancel_event and cancel_event.is_set():
+            return None
+
+        with self._lock:
+            if gen != self._generation:
+                return None
+            self._hosts = hosts
+            self._loaded = True
+            return [dict(h) for h in self._hosts]
 
     def cancel_edit(self) -> None:
-        self._editing_host = None
+        with self._lock:
+            self._editing_host = None
 
     def on_deactivate(self) -> None:
         """Clear cache so the next popup open re-reads the config."""
-        self._loaded = False
-        self._hosts = []
-        self._editing_host = None
+        with self._lock:
+            self._generation += 1
+            self._loaded = False
+            self._hosts = []
+            self._editing_host = None
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
-        if not self._loaded:
-            self._discover()
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
 
-        if not self._hosts:
+        hosts = self._discover(cancel_event=cancel_event)
+        if hosts is None:
+            return []
+
+        if not hosts:
             return [
                 ProviderResult(
                     title="No SSH hosts found",
@@ -237,13 +291,13 @@ class SshProvider(BaseProvider):
         if query:
             filtered = [
                 h
-                for h in self._hosts
+                for h in hosts
                 if query in h["host"].lower()
                 or query in h.get("hostname", "").lower()
                 or query in h.get("user", "").lower()
             ]
         else:
-            filtered = self._hosts
+            filtered = hosts
 
         if not filtered:
             return [
@@ -254,6 +308,9 @@ class SshProvider(BaseProvider):
                     provider=self.name,
                 )
             ]
+
+        with self._lock:
+            editing_host = self._editing_host
 
         results: list[ProviderResult] = []
         for entry in filtered:
@@ -273,7 +330,7 @@ class SshProvider(BaseProvider):
             description = " · ".join(desc_parts) if desc_parts else ssh_cmd
 
             # If this host is currently being edited, show the edit form
-            editing = self._editing_host == host
+            editing = editing_host == host
             results.append(
                 ProviderResult(
                     title=host,
@@ -355,7 +412,8 @@ class SshProvider(BaseProvider):
             return ProviderMenuActionResult(close_popup=False)
 
         if action_id == "edit":
-            self._editing_host = host
+            with self._lock:
+                self._editing_host = host
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()
@@ -364,7 +422,8 @@ class SshProvider(BaseProvider):
         self, action_id: str, result: ProviderResult, data: dict[str, Any]
     ) -> ProviderMenuActionResult:
         if action_id == "cancel":
-            self._editing_host = None
+            with self._lock:
+                self._editing_host = None
             return ProviderMenuActionResult(refresh_results=True)
 
         if action_id == "save_ssh_connection":
@@ -388,11 +447,12 @@ class SshProvider(BaseProvider):
                 old_host = result.action_data.get("host", "")
                 success = _write_ssh_entry(config_path, old_host, new_entry)
 
-            if success:
-                self._loaded = False
-                self._hosts = []
-
-            self._editing_host = None
+            with self._lock:
+                if success:
+                    self._generation += 1
+                    self._loaded = False
+                    self._hosts = []
+                self._editing_host = None
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()

@@ -1,0 +1,30 @@
+stateDiagram-v2
+    direction LR
+    state "EventService (events/service.py)" as ES {
+        [*] --> Registered
+        Registered --> Emitting : EsStartEmit
+        Emitting --> Registered : EsStepEmit
+        Registered --> BusShutdown : EsShutdown
+    }
+    state "WindowsDesktopService (windows_desktops/service.py)" as WD {
+        [*] --> ShellUp
+        ShellUp --> ShellRestarted : WdExplorerRestart
+        ShellRestarted --> ShellUp : WdCheckShellSucceed
+        ShellRestarted --> Polling : WdCheckShellFallbackPoll
+        Polling --> ShellUp : WdPollRecover
+    }
+    state "TaskbarWindowManager (window_manager.py)" as WM {
+        [*] --> Tracked
+        Tracked --> Removed : WmRemoveWindow
+        Removed --> Tracked : WmOpenRecycledWindow
+    }
+    state "WindowList (window_switcher/windows.py)" as WS {
+        [*] --> SwitchIdle
+        SwitchIdle --> SwitchPending : WsSwitchTo
+        SwitchPending --> SwitchIdle : WsRunSwitch
+    }
+    state "AppChanges (apps/watcher.py - 0647ca81)" as AC {
+        [*] --> AcRunning
+        AcRunning --> AcRunning : AcPackageEvent (_is_framework)
+        AcRunning --> AcStopped : AcStop
+    }

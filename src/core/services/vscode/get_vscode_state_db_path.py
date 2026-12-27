@@ -1,6 +1,12 @@
 import json
 import logging
 import os
+from contextlib import suppress
+
+VSCODE_INSTALL_ROOTS = (
+    r"%LOCALAPPDATA%\Programs\Microsoft VS Code",
+    r"%ProgramFiles%\Microsoft VS Code",
+)
 
 
 def get_state_db_path() -> str:
@@ -23,26 +29,30 @@ def get_state_db_path() -> str:
 
 
 def find_vscode_product_json() -> str | None:
-    base_path = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code")
+    candidates: list[tuple[float, str]] = []
 
-    if not os.path.exists(base_path):
+    for raw_root in VSCODE_INSTALL_ROOTS:
+        base_path = os.path.expandvars(raw_root)
+        if not os.path.isdir(base_path):
+            continue
+
+        try:
+            direct_product = os.path.join(base_path, "resources", "app", "product.json")
+            if os.path.isfile(direct_product):
+                with suppress(OSError):
+                    candidates.append((os.path.getmtime(direct_product), direct_product))
+
+            for name in os.listdir(base_path):
+                full_path = os.path.join(base_path, name)
+                product_path = os.path.join(full_path, "resources", "app", "product.json")
+                if os.path.isfile(product_path):
+                    with suppress(OSError):
+                        candidates.append((os.path.getmtime(product_path), product_path))
+        except OSError as e:
+            logging.error("Failed to locate VSCode product.json in %s: %s", base_path, e)
+
+    if not candidates:
         return None
 
-    try:
-        candidates: list[tuple[float, str]] = []
-        for name in os.listdir(base_path):
-            full_path = os.path.join(base_path, name)
-            product_path = os.path.join(full_path, "resources", "app", "product.json")
-
-            if os.path.isfile(product_path):
-                candidates.append((os.path.getmtime(full_path), product_path))
-
-        if not candidates:
-            return None
-
-        candidates.sort(reverse=True)
-        return candidates[0][1]
-
-    except Exception as e:
-        logging.error("Failed to locate VSCode product.json: %s", e)
-        return None
+    candidates.sort(reverse=True)
+    return candidates[0][1]

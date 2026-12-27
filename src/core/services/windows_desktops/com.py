@@ -15,12 +15,12 @@ require.
 import logging
 import sys
 import threading
-from ctypes import POINTER, COMError
+from ctypes import POINTER, COMError, wstring_at
 from dataclasses import dataclass
 from typing import Any
 
 import comtypes
-from comtypes import GUID, IUnknown
+from comtypes import COINIT_APARTMENTTHREADED, GUID, IUnknown
 
 from core.services.windows_desktops.interfaces import (
     TIER_21313,
@@ -38,9 +38,10 @@ from core.services.windows_desktops.interfaces import (
     get_interfaces,
 )
 from core.utils.win32.bindings.combase import HSTRING
+from core.utils.win32.bindings.ole32 import CoTaskMemFree, ole32
 from core.utils.win32.bindings.shell32 import IServiceProvider
 from core.utils.win32.bindings.user32 import AllowSetForegroundWindow
-from core.utils.win32.constants import ASFW_ANY
+from core.utils.win32.constants import ASFW_ANY, RPC_E_CHANGED_MODE
 
 logger = logging.getLogger("windows_desktop_service")
 
@@ -73,14 +74,21 @@ class _ComObjects(threading.local):
         self.pinned: Any = None
 
 
+_thread_com = threading.local()
+
+
+def set_thread_com_initialized(initialized: bool) -> None:
+    """Record whether the current thread already owns a COM apartment."""
+    _thread_com.initialized = initialized
+
+
 def _init_com() -> None:
-    """Join the thread to a COM apartment if it is not already in one."""
-    try:
-        comtypes.CoInitializeEx()  # pyright: ignore[reportUnknownMemberType]
-    except OSError, COMError:
-        # Usually means the thread is already in a multi-threaded apartment,
-        # which is fine for our purposes.
-        pass
+    """Join the thread to a COM apartment once if it is not already in one."""
+    if getattr(_thread_com, "initialized", False):
+        return
+    hr: int = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+    if hr >= 0 or hr == RPC_E_CHANGED_MODE:
+        _thread_com.initialized = True
 
 
 class VirtualDesktopApi:
@@ -130,6 +138,12 @@ class VirtualDesktopApi:
         return com
 
     def reset(self) -> None:
+        com = self._com
+        com.interfaces = None
+        com.manager = None
+        com.manager2 = None
+        com.views = None
+        com.pinned = None
         self._com = _ComObjects()
 
     @property
@@ -292,7 +306,7 @@ class VirtualDesktopApi:
     def unpin_view(self, view: Any) -> None:
         self.ensure().pinned.UnpinView(view)
 
-    def _app_id(self, view: Any) -> Any:
+    def _app_id(self, view: Any) -> str | None:
         """A view's app id, or None.
 
         Some windows, typically shell surfaces pinned above normal windows, have
@@ -300,9 +314,17 @@ class VirtualDesktopApi:
         for those, so None is reported and callers skip.
         """
         try:
-            return view.GetAppUserModelId()
+            address = view.GetAppUserModelId()
         except COMError:
             return None
+        if not address:
+            return None
+        if isinstance(address, str):
+            return address
+        try:
+            return wstring_at(address)
+        finally:
+            CoTaskMemFree(address)
 
     def is_app_pinned(self, view: Any) -> bool:
         app_id = self._app_id(view)

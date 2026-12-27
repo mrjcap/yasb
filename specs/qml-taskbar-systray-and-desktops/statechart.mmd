@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Hidden : TaskbarPreview & WindowSwitcher init
+    Hidden --> PendingShow : hoverButton(entered) [previewShow.restart()]
+    PendingShow --> Visible : previewShow.onTriggered -> revealCards()
+    Visible --> Peeking : peekOn.onTriggered -> setPeek(hwnd)
+    Peeking --> Hiding : dismiss() [stopPeek(), setCards("")]
+    Hiding --> PeekOffReArmedHazard:::breaks : card.onDestruction calls peekCard(false) [unfixed]
+    Hiding --> Hidden : onFrameSwapped / hideFallback -> finishHiding()
+    Visible --> Destroyed : Component.onDestruction [stop 6 timers, hide, clear peek]
+    Peeking --> Destroyed : Component.onDestruction [stop 6 timers, hide, clear peek]
+    Hiding --> OrphanTimerHazard:::breaks : destroyed while hideFallback/peekRetry active [unfixed]
+    Destroyed --> [*]

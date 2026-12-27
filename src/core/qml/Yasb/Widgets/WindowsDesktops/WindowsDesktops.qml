@@ -129,6 +129,11 @@ Item {
     implicitWidth: row.implicitWidth
     implicitHeight: row.implicitHeight
 
+    Component.onDestruction: {
+        openedMenu?.close()
+        renamePopup.hide()
+    }
+
     function labelFor(desktop: var): string {
         const format = desktop.number === virtualDesktops.current ? settings.activeLabel
             : desktop.populated && settings.populatedLabel !== "" ? settings.populatedLabel : settings.label
@@ -186,10 +191,12 @@ Item {
         const button = desktopButtons.itemAt(index) ?? windowsDesktops
         const start = button.mapToGlobal(0, 0)
         const screen = windowsDesktops.Screen
+        if (!screen)
+            return
         openedMenu = menuWindow.createObject(null, {
             number: number,
             anchor: Qt.rect(start.x, start.y, button.width, button.height),
-            area: Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.desktopAvailableHeight)
+            area: Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height)
         })
     }
 
@@ -216,6 +223,27 @@ Item {
 
     VirtualDesktops {
         id: virtualDesktops
+    }
+
+    Connections {
+        target: windowsDesktops.Window.window
+
+        function onVisibleChanged() {
+            if (!windowsDesktops.Window.window?.visible) {
+                windowsDesktops.openedMenu?.close()
+                renamePopup.hide()
+            }
+        }
+
+        function onXChanged() {
+            if (renamePopup.visible)
+                windowsDesktops.placePopup()
+        }
+
+        function onYChanged() {
+            if (renamePopup.visible)
+                windowsDesktops.placePopup()
+        }
     }
 
     Instantiator {
@@ -333,6 +361,7 @@ Item {
             required property int number
             required property rect anchor
             required property rect area
+            readonly property QtObject ownerBar: windowsDesktops.Window.window ?? null
             // Room beside the menu for the window submenu, which only exists when a window was in front
             readonly property bool withSubmenu: virtualDesktops.hasWindow
             readonly property int gap: 6
@@ -562,7 +591,12 @@ Item {
         backdropItem: surface
         enter: NumberAnimation { target: renamePopup; property: "reveal"; to: 1; duration: windowsDesktops.settings.popupOpenDuration; easing.type: Easing.OutCubic }
         exit: NumberAnimation { target: renamePopup; property: "reveal"; to: 0; duration: windowsDesktops.settings.popupCloseDuration; easing.type: Easing.InCubic }
-        onVisibleChanged: { if (!visible) reveal = 0 }
+        onVisibleChanged: {
+            if (!visible) {
+                reveal = 0
+                fieldMenu.close()
+            }
+        }
 
         Rectangle {
             id: surface
@@ -640,44 +674,48 @@ Item {
                             text: qsTr("Undo")
                             icon.name: "edit-undo"
                             enabled: fieldMenu.editor?.canUndo ?? false
-                            onTriggered: fieldMenu.editor.undo()
+                            onTriggered: fieldMenu.editor?.undo()
                         }
                         FieldMenuItem {
                             text: qsTr("Redo")
                             icon.name: "edit-redo"
                             enabled: fieldMenu.editor?.canRedo ?? false
-                            onTriggered: fieldMenu.editor.redo()
+                            onTriggered: fieldMenu.editor?.redo()
                         }
                         MenuSeparator {}
                         FieldMenuItem {
                             text: qsTr("Cut")
                             icon.name: "edit-cut"
                             enabled: fieldMenu.editable && fieldMenu.selected
-                            onTriggered: fieldMenu.editor.cut()
+                            onTriggered: fieldMenu.editor?.cut()
                         }
                         FieldMenuItem {
                             text: qsTr("Copy")
                             icon.name: "edit-copy"
                             enabled: fieldMenu.selected
-                            onTriggered: fieldMenu.editor.copy()
+                            onTriggered: fieldMenu.editor?.copy()
                         }
                         FieldMenuItem {
                             text: qsTr("Paste")
                             icon.name: "edit-paste"
                             enabled: fieldMenu.editable && (fieldMenu.editor?.canPaste ?? false)
-                            onTriggered: fieldMenu.editor.paste()
+                            onTriggered: fieldMenu.editor?.paste()
                         }
                         FieldMenuItem {
                             text: qsTr("Delete")
                             icon.name: "edit-delete"
                             enabled: fieldMenu.editable && fieldMenu.selected
-                            onTriggered: fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                            onTriggered: {
+                                if (fieldMenu.editor)
+                                    fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                            }
                         }
                         MenuSeparator {}
                         FieldMenuItem {
                             text: qsTr("Select All")
                             icon.name: "edit-select-all"
-                            onTriggered: fieldMenu.editor.selectAll()
+                            enabled: fieldMenu.editor !== null
+                            onTriggered: fieldMenu.editor?.selectAll()
                         }
                     }
 

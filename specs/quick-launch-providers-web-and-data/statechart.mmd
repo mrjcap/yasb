@@ -1,0 +1,40 @@
+stateDiagram-v2
+    [*] --> Idle
+
+    state "Generation-Fenced Fetch (GitHub / HackerNews / Binance / Currency / IpInfo)" as Fetch {
+        Idle --> PendingSpawn : get_results() captures need_fetch_gen
+        PendingSpawn --> DroppedStale : GUARD_GEN_CHECK [target_gen != _fetch_generation or _shutdown]
+        PendingSpawn --> Fetching : acquire _lock [not _shutdown, target_gen == _fetch_generation, not duplicate]
+        Fetching --> Committing : HTTP/RSS fetch finishes
+        Fetching --> ErrorSuppressed : _set_error() after _shutdown [GUARD_SHUTDOWN_ERR]
+        Committing --> DiskWritePending : gen == _generation and not _shutdown (mem cache updated)
+        Committing --> DiscardedFetch : gen != _generation or _shutdown
+        DiskWritePending --> DiskCommitted : _disk_lock [GUARD_DISK_TS: ts >= existing_ts]
+        DiskWritePending --> DiskSkippedStale : _disk_lock [ts < existing_ts]
+        DiskCommitted --> Idle
+        DiskSkippedStale --> Idle
+        DiscardedFetch --> Idle
+        DroppedStale --> Idle
+        ErrorSuppressed --> Idle
+    }
+
+    state "Serialized Snapshot Persistence (Snippets / Emoji / WorldClock)" as Persist {
+        P_Idle --> P_Updated : acquire state _lock, mutate in-memory state (memVer++)
+        P_Updated --> P_Saved : GUARD_SERIAL_SAVE [write_atomic while holding _lock]
+        P_Saved --> P_Idle : release state _lock
+    }
+
+    state "Popup / App Lifecycle" as Life {
+        Active --> Active : refresh / on_deactivate (gen++)
+        Active --> Shutdown : shutdown() (_shutdown = TRUE, gen++, cancel timers/cbs)
+        Shutdown --> [*]
+    }
+
+    note right of PendingSpawn
+        Forbidden transitions:
+        - Spawning fetch with stale target_gen < _fetch_generation
+        - Overwriting _active_fetch_gen with an older generation
+        - Overwriting disk cache entry with older ts < existing_ts
+        - Writing stale persistence snapshot after newer mutation
+        - Mutating _error_msg in _set_error() after _shutdown = TRUE
+    end note

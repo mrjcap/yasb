@@ -3,6 +3,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import ClassVar
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QObject, Qt, QTimer, pyqtBoundSignal, pyqtSignal
 
 from core.events.win32 import WinEvent
@@ -81,6 +82,8 @@ class TaskbarWindowManager(QObject):
         self.keep_cloaked_tasks = False
         # Debounce timers for per-hwnd coalesced updates (e.g., Explorer icon settling)
         self._pending_updates: dict[int, QTimer] = {}
+        # Per-hwnd timers for cloak/uncloak so newer transitions cancel older pending ones
+        self._pending_cloak_events: dict[int, QTimer] = {}
 
         # Windows API setup
         self._user32 = _user32_raw
@@ -88,8 +91,8 @@ class TaskbarWindowManager(QObject):
 
         # COM initialization
         try:
-            self._ole32.CoInitialize(0)
-            self._com_initialized = True
+            hr = self._ole32.CoInitialize(0)
+            self._com_initialized = (hr >= 0) if isinstance(hr, int) else hr is not None
         except Exception as e:
             logger.warning("CoInitialize failed or already initialized: %s", e)
 
@@ -112,22 +115,43 @@ class TaskbarWindowManager(QObject):
             self.stop()
             raise
 
-    def stop(self):
-        """Tear down hooks. Balance COM init if we created it."""
-        if not self._initialized:
-            return
+    def _cancel_pending_for(self, hwnd: int) -> None:
+        """Cancel and discard any pending debounce or cloak/uncloak timer for hwnd."""
+        for pending in (self._pending_updates, self._pending_cloak_events):
+            timer = pending.pop(hwnd, None)
+            if timer is not None:
+                with suppress(Exception):
+                    timer.stop()
+                    timer.deleteLater()
 
-        try:
-            # Cleanup any pending debounce timers
+    def _clear_pending_timers(self) -> None:
+        """Cancel and discard all pending debounce and cloak/uncloak timers."""
+        for pending in (self._pending_updates, self._pending_cloak_events):
             try:
-                for t in list(self._pending_updates.values()):
+                for t in list(pending.values()):
                     try:
                         t.stop()
                         t.deleteLater()
                     except Exception:
                         pass
             finally:
-                self._pending_updates.clear()
+                pending.clear()
+
+    def stop(self):
+        """Tear down hooks. Balance COM init if we created it."""
+        if (
+            not self._initialized
+            and not self._shell_connections
+            and not self._win_signals
+            and not self._pending_updates
+            and not self._pending_cloak_events
+            and not self._com_initialized
+        ):
+            return
+
+        try:
+            # Cleanup any pending debounce and cloak/uncloak timers
+            self._clear_pending_timers()
             self._disconnect_win_events()
             self._disconnect_shell_messages()
 
@@ -180,20 +204,57 @@ class TaskbarWindowManager(QObject):
                 signal.disconnect(self._on_win_event)
         self._win_signals.clear()
 
+    def _schedule_cloak_event(self, hwnd: int, delay: int, callback: Callable[[], None]) -> None:
+        """Schedule a cloak/uncloak callback, cancelling any older pending transition for the same hwnd."""
+        existing = self._pending_cloak_events.pop(hwnd, None)
+        if existing is not None:
+            with suppress(Exception):
+                existing.stop()
+                existing.deleteLater()
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.setTimerType(Qt.TimerType.CoarseTimer)
+
+        def fire() -> None:
+            if sip.isdeleted(self):
+                return
+            if self._pending_cloak_events.get(hwnd) is timer:
+                del self._pending_cloak_events[hwnd]
+            timer.deleteLater()
+            callback()
+
+        timer.timeout.connect(fire)
+        self._pending_cloak_events[hwnd] = timer
+        timer.start(delay)
+
     def _on_win_event(self, hwnd: int, event: WinEvent) -> None:
         """A window was cloaked, shown, hidden or minimized; each is looked at after a short wait."""
         if event == WinEvent.EventObjectUncloaked:
-            QTimer.singleShot(100, Qt.TimerType.CoarseTimer, lambda: self._on_window_uncloaked(hwnd))
+            self._schedule_cloak_event(hwnd, 100, lambda: self._on_window_uncloaked(hwnd))
         elif event == WinEvent.EventObjectCloaked:
-            QTimer.singleShot(50, Qt.TimerType.CoarseTimer, lambda: self._on_window_cloaked(hwnd))
+            self._schedule_cloak_event(hwnd, 50, lambda: self._on_window_cloaked(hwnd))
         elif event == WinEvent.EventObjectShow:
-            QTimer.singleShot(0, lambda: self._on_window_show(hwnd))
+            QTimer.singleShot(
+                0, lambda: self._on_window_show(hwnd) if not sip.isdeleted(self) and self._initialized else None
+            )
         elif event == WinEvent.EventObjectHide:
-            QTimer.singleShot(0, lambda: self._on_window_hide(hwnd))
+            QTimer.singleShot(
+                0, lambda: self._on_window_hide(hwnd) if not sip.isdeleted(self) and self._initialized else None
+            )
         elif event == WinEvent.EventSystemMinimizeStart:
-            QTimer.singleShot(0, lambda: self._on_window_minimized(hwnd, True))
+            QTimer.singleShot(
+                0,
+                lambda: (
+                    self._on_window_minimized(hwnd, True) if not sip.isdeleted(self) and self._initialized else None
+                ),
+            )
         elif event == WinEvent.EventSystemMinimizeEnd:
-            QTimer.singleShot(0, lambda: self._on_window_minimized(hwnd, False))
+            QTimer.singleShot(
+                0,
+                lambda: (
+                    self._on_window_minimized(hwnd, False) if not sip.isdeleted(self) and self._initialized else None
+                ),
+            )
 
     def _on_window_created(self, hwnd: int) -> None:
         """Create or update immediately; rely on HSHELL_MONITORCHANGED for monitor updates."""
@@ -210,11 +271,15 @@ class TaskbarWindowManager(QObject):
         try:
             if hwnd in self._windows:
                 self._remove_window(hwnd)
+            else:
+                self._cancel_pending_for(hwnd)
         except Exception as e:
             logger.error("Error handling window destroyed for %s: %s", hwnd, e)
 
     def _on_window_minimized(self, hwnd: int, minimized: bool) -> None:
         """Report that a tracked window was minimized or restored."""
+        if sip.isdeleted(self) or not self._initialized:
+            return
         if hwnd in self._windows:
             self.window_minimize_changed.emit(hwnd, minimized)
 
@@ -309,6 +374,8 @@ class TaskbarWindowManager(QObject):
         """Remove old window on replacement."""
         if hwnd in self._windows:
             self._remove_window(hwnd)
+        else:
+            self._cancel_pending_for(hwnd)
 
     def _on_window_monitor_changed(self, hwnd: int) -> None:
         """Emit monitor change and update if other properties changed."""
@@ -378,6 +445,8 @@ class TaskbarWindowManager(QObject):
 
     def _on_window_show(self, hwnd: int) -> None:
         """SHOW event add or refresh the window."""
+        if sip.isdeleted(self) or not self._initialized:
+            return
         try:
             if hwnd in self._windows:
                 self._update_window(hwnd)
@@ -388,9 +457,13 @@ class TaskbarWindowManager(QObject):
 
     def _on_window_hide(self, hwnd: int) -> None:
         """HIDE event remove from taskbar tracking."""
+        if sip.isdeleted(self) or not self._initialized:
+            return
         try:
             if hwnd in self._windows:
                 self._remove_window(hwnd)
+            else:
+                self._cancel_pending_for(hwnd)
         except Exception as e:
             logger.error("Error handling window hide for %s: %s", hwnd, e)
 
@@ -410,7 +483,12 @@ class TaskbarWindowManager(QObject):
                 # Schedule a delayed check for UWP apps that might not be ready yet
                 try:
                     if app_window.class_name in ["ApplicationFrameWindow", "Windows.UI.Core.CoreWindow"]:
-                        QTimer.singleShot(500, lambda: self._delayed_uwp_check(hwnd))
+                        QTimer.singleShot(
+                            500,
+                            lambda: (
+                                self._delayed_uwp_check(hwnd) if not sip.isdeleted(self) and self._initialized else None
+                            ),
+                        )
                 except:
                     pass
                 return
@@ -433,6 +511,8 @@ class TaskbarWindowManager(QObject):
 
     def _delayed_uwp_check(self, hwnd: int) -> None:
         """Retry adding UWP windows after a short delay."""
+        if sip.isdeleted(self) or not self._initialized:
+            return
         try:
             if hwnd in self._windows:
                 return
@@ -452,6 +532,8 @@ class TaskbarWindowManager(QObject):
         """Try to add a window after a delay (for monitor changes)."""
 
         def delayed_check():
+            if sip.isdeleted(self) or not self._initialized:
+                return
             try:
                 if hwnd in self._windows:
                     return
@@ -472,6 +554,7 @@ class TaskbarWindowManager(QObject):
     def _remove_window(self, hwnd: int) -> None:
         """Stop tracking a window and emit removal."""
         try:
+            self._cancel_pending_for(hwnd)
             if hwnd in self._windows:
                 app_window = self._windows[hwnd]
                 window_data = app_window.as_dict()
@@ -530,7 +613,9 @@ class TaskbarWindowManager(QObject):
 
     def _schedule_window_update(self, hwnd: int) -> None:
         """Schedule a window update on the Qt event loop."""
-        QTimer.singleShot(0, lambda: self._update_window(hwnd))
+        QTimer.singleShot(
+            0, lambda: self._update_window(hwnd) if not sip.isdeleted(self) and self._initialized else None
+        )
 
     def _debounce_update(self, hwnd: int, delay: int = 60):
         """Coalesce rapid updates for a hwnd within 'delay' ms by resetting a single-shot timer."""
@@ -546,6 +631,8 @@ class TaskbarWindowManager(QObject):
             timer.setSingleShot(True)
 
             def fire():
+                if sip.isdeleted(self):
+                    return
                 try:
                     self._pending_updates.pop(hwnd, None)
                 except Exception:
@@ -586,6 +673,7 @@ class TaskbarWindowManager(QObject):
 
     def rescan_windows(self) -> None:
         """Forget every tracked window and enumerate the open ones again."""
+        self._clear_pending_timers()
         self._windows.clear()
         self._enumerate_existing_windows()
 

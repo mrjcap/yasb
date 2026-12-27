@@ -1,6 +1,6 @@
 """AMD Display Library (atiadlxx.dll), installed with the AMD driver"""
 
-from ctypes import POINTER, WINFUNCTYPE, Structure, WinDLL, c_int, c_void_p
+from ctypes import POINTER, WINFUNCTYPE, Structure, WinDLL, c_char, c_int, c_void_p
 
 from core.utils.win32.typecheck import CArgObject, CFunctionType
 
@@ -30,6 +30,29 @@ class ADLODNFanControl(Structure):
         ("iTargetTemperature", c_int),
         ("iMinPerformanceClock", c_int),
         ("iMinFanLimit", c_int),
+    ]
+
+
+ADL_MAX_PATH = 256
+
+
+class ADLAdapterInfo(Structure):
+    _fields_ = [
+        ("iSize", c_int),
+        ("iAdapterIndex", c_int),
+        ("strUDID", c_char * ADL_MAX_PATH),
+        ("iBusNumber", c_int),
+        ("iDeviceNumber", c_int),
+        ("iFunctionNumber", c_int),
+        ("iVendorID", c_int),
+        ("strAdapterName", c_char * ADL_MAX_PATH),
+        ("strDisplayName", c_char * ADL_MAX_PATH),
+        ("iPresent", c_int),
+        ("iExist", c_int),
+        ("strDriverPath", c_char * ADL_MAX_PATH),
+        ("strDriverPathExt", c_char * ADL_MAX_PATH),
+        ("strPNPString", c_char * ADL_MAX_PATH),
+        ("iOSDisplayIndex", c_int),
     ]
 
 

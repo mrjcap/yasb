@@ -2,9 +2,15 @@ from datetime import timedelta
 from typing import Any
 
 import humanize
-from PyQt6.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QCoreApplication, QMetaObject, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
-from core.services.battery.battery_api import POWER_TIME_UNKNOWN, POWER_TIME_UNLIMITED, BatteryAPI, BatteryData
+from core.services.battery.battery_api import (
+    POWER_TIME_UNKNOWN,
+    POWER_TIME_UNLIMITED,
+    BatteryAPI,
+    BatteryData,
+    BatteryWorker,
+)
 
 MIN_INTERVAL_MS = 1000
 MAX_INTERVAL_MS = 60000
@@ -54,11 +60,15 @@ class BatteryMonitor(QObject):
         self._update_interval = 5000
         self._available = False
         self._data = EMPTY
+        self._worker: BatteryWorker | None = None
+        self._leave: QMetaObject.Connection | None = None
+        self._quitting = False
 
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self.refresh)
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._on_about_to_quit)
 
-        # QML sets updateInterval after creating the object, so the first read waits until that is done
+        # QML sets updateInterval after creating the object, so the worker is joined once that is done
         self._start_timer = QTimer(self)
         self._start_timer.setSingleShot(True)
         self._start_timer.setInterval(0)
@@ -82,18 +92,38 @@ class BatteryMonitor(QObject):
             return
         self._update_interval = value
         self.updateIntervalChanged.emit()
-        if self._timer.isActive():
-            self._timer.start(value)
+        if self._worker is not None:
+            if hasattr(self._worker, "subscribe"):
+                self._worker.subscribe(id(self), value)
+            else:
+                self._worker.set_update_interval(value)
 
     updateInterval = pyqtProperty(int, _get_update_interval, _set_update_interval, notify=updateIntervalChanged)
 
-    def _start(self) -> None:
-        self.refresh()
-        self._timer.start(self._update_interval)
-
     @pyqtSlot()
-    def refresh(self) -> None:
-        status = BatteryAPI.instance().get_status()
+    def _on_about_to_quit(self) -> None:
+        self._quitting = True
+        self._start_timer.stop()
+
+    def _start(self) -> None:
+        if self._quitting or BatteryWorker.is_quitting():
+            return
+        worker = BatteryWorker.get_instance(self._update_interval)
+        if worker is None:
+            return
+        self._worker = worker
+        worker.data_ready.connect(self._on_data)
+        if hasattr(worker, "subscribe"):
+            sub_id = id(self)
+            worker.subscribe(sub_id, self._update_interval)
+            if self._leave is None:
+                self._leave = self.destroyed.connect(lambda: worker.unsubscribe(sub_id))
+        else:
+            worker.set_update_interval(self._update_interval)
+            if not worker.isRunning():
+                worker.start()
+
+    def _apply_status(self, status: BatteryData | None) -> None:
         available = status is not None
         data = battery_info(status) if status is not None else EMPTY
         if available == self._available and data == self._data:
@@ -101,3 +131,11 @@ class BatteryMonitor(QObject):
         self._available = available
         self._data = data
         self.dataChanged.emit()
+
+    @pyqtSlot(object)
+    def _on_data(self, status: BatteryData | None) -> None:
+        self._apply_status(status)
+
+    @pyqtSlot()
+    def refresh(self) -> None:
+        self._apply_status(BatteryAPI.instance().get_status())

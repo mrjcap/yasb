@@ -262,10 +262,15 @@ Item {
             chooseLocation()
     }
 
+    function focusField() {
+        if (popup.visible && popup.choosing)
+            field.forceActiveFocus()
+    }
+
     function chooseLocation() {
         popup.choosing = true
         field.text = ""
-        Qt.callLater(() => field.forceActiveFocus())
+        Qt.callLater(weather.focusField)
     }
 
     function pick(place: var) {
@@ -526,7 +531,7 @@ Item {
         title: qsTr("Weather")
         width: weather.settings.popupWidth
         // Never taller than the screen; the days scroll instead
-        height: Math.min(popupContent.implicitHeight, weather.Screen.desktopAvailableHeight - 40)
+        height: Math.min(popupContent.implicitHeight, Math.min(weather.Screen.height, weather.Screen.desktopAvailableHeight) - 40)
         anchor: weather
         font: weather.settings.popupFont
         theme: weather.theme
@@ -534,8 +539,11 @@ Item {
         enter: NumberAnimation { target: popup; property: "reveal"; to: 1; duration: weather.settings.popupOpenDuration; easing.type: Easing.OutCubic }
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: weather.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
-            if (!visible)
+            if (!visible) {
                 reveal = 0
+                choosing = false
+                fieldMenu.close()
+            }
         }
         onDayChanged: hourlyFlick.contentX = 0
 
@@ -1198,44 +1206,48 @@ Item {
                             text: qsTr("Undo")
                             icon.name: "edit-undo"
                             enabled: fieldMenu.editor?.canUndo ?? false
-                            onTriggered: fieldMenu.editor.undo()
+                            onTriggered: fieldMenu.editor?.undo()
                         }
                         FieldMenuItem {
                             text: qsTr("Redo")
                             icon.name: "edit-redo"
                             enabled: fieldMenu.editor?.canRedo ?? false
-                            onTriggered: fieldMenu.editor.redo()
+                            onTriggered: fieldMenu.editor?.redo()
                         }
                         MenuSeparator {}
                         FieldMenuItem {
                             text: qsTr("Cut")
                             icon.name: "edit-cut"
                             enabled: fieldMenu.editable && fieldMenu.selected
-                            onTriggered: fieldMenu.editor.cut()
+                            onTriggered: fieldMenu.editor?.cut()
                         }
                         FieldMenuItem {
                             text: qsTr("Copy")
                             icon.name: "edit-copy"
                             enabled: fieldMenu.selected
-                            onTriggered: fieldMenu.editor.copy()
+                            onTriggered: fieldMenu.editor?.copy()
                         }
                         FieldMenuItem {
                             text: qsTr("Paste")
                             icon.name: "edit-paste"
                             enabled: fieldMenu.editable && (fieldMenu.editor?.canPaste ?? false)
-                            onTriggered: fieldMenu.editor.paste()
+                            onTriggered: fieldMenu.editor?.paste()
                         }
                         FieldMenuItem {
                             text: qsTr("Delete")
                             icon.name: "edit-delete"
                             enabled: fieldMenu.editable && fieldMenu.selected
-                            onTriggered: fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                            onTriggered: {
+                                if (fieldMenu.editor)
+                                    fieldMenu.editor.remove(fieldMenu.editor.selectionStart, fieldMenu.editor.selectionEnd)
+                            }
                         }
                         MenuSeparator {}
                         FieldMenuItem {
                             text: qsTr("Select All")
                             icon.name: "edit-select-all"
-                            onTriggered: fieldMenu.editor.selectAll()
+                            enabled: fieldMenu.editor !== null
+                            onTriggered: fieldMenu.editor?.selectAll()
                         }
                     }
 

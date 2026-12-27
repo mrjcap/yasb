@@ -1,8 +1,9 @@
 import logging
+from contextlib import suppress
 from typing import Any
 
 from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QGuiApplication, QScreen
 
 from core.services.komorebi.client import KomorebiClient, KomorebiNode, as_list, as_node
 from core.services.komorebi.event_listener import KomorebiEventListener
@@ -15,11 +16,16 @@ from core.utils.worker import run_in_worker
 
 logger = logging.getLogger("komorebi_workspaces")
 
+_MAX_LISTENER_RESTARTS = 5
+_RESTART_BACKOFF_BASE_MS = 1000
+_RESTART_BACKOFF_MAX_MS = 30000
+
 
 class _WorkspaceFeed(QObject):
     """The one komorebi subscription every workspace widget shares, running while at least one exists."""
 
     changed = pyqtSignal()
+    focus_busy_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -29,13 +35,28 @@ class _WorkspaceFeed(QObject):
         self._users = 0
         self._stopping = False
         self._closed = False
+        self._restart_attempts = 0
         self._focus_pending: tuple[int, int] | None = None
         self._focusing = False
+        self._last_focus_busy = False
         # A burst of events is published once
         self._publish = QTimer(self)
         self._publish.setSingleShot(True)
         self._publish.setInterval(0)
         self._publish.timeout.connect(self.changed.emit)
+        self._restart_timer = QTimer(self)
+        self._restart_timer.setSingleShot(True)
+        self._restart_timer.timeout.connect(self._start)
+
+    @property
+    def focus_busy(self) -> bool:
+        return self._focusing or self._focus_pending is not None
+
+    def _update_focus_busy(self) -> None:
+        busy = self.focus_busy
+        if busy != self._last_focus_busy:
+            self._last_focus_busy = busy
+            self.focus_busy_changed.emit()
 
     def acquire(self) -> None:
         self._users += 1
@@ -49,7 +70,13 @@ class _WorkspaceFeed(QObject):
 
     def _start(self) -> None:
         # A listener that is still stopping starts again from _finished
-        if self._listener is not None or not self._users or self._closed:
+        if (
+            self._listener is not None
+            or not self._users
+            or self._closed
+            or self._restart_timer.isActive()
+            or self._restart_attempts > _MAX_LISTENER_RESTARTS
+        ):
             return
         listener = KomorebiEventListener()
         listener.state_changed.connect(self._receive)
@@ -60,7 +87,7 @@ class _WorkspaceFeed(QObject):
 
     @pyqtSlot(object)
     def _receive(self, state: object) -> None:
-        if self._stopping:
+        if self._stopping or self._closed:
             return
         snapshot = as_node(state)
         monitors = as_node(snapshot.get("monitors")) if snapshot is not None else None
@@ -70,6 +97,9 @@ class _WorkspaceFeed(QObject):
         self.state = snapshot
         if snapshot is None:
             self._focus_pending = None
+            self._update_focus_busy()
+        else:
+            self._restart_attempts = 0
         if not self._publish.isActive():
             self._publish.start()
 
@@ -77,37 +107,86 @@ class _WorkspaceFeed(QObject):
         self.state = None
         self._focus_pending = None
         self._publish.stop()
+        self._restart_timer.stop()
+        self._restart_attempts = 0
+        self._update_focus_busy()
         if self._listener is not None and not self._stopping:
             self._stopping = True
             self._listener.stop()
 
     @pyqtSlot()
     def _finished(self) -> None:
+        was_stopping = self._stopping
+        self._stopping = False
         listener, self._listener = self._listener, None
         if listener is not None:
+            with suppress(TypeError, RuntimeError):
+                listener.state_changed.disconnect(self._receive)
+            with suppress(TypeError, RuntimeError):
+                listener.finished.disconnect(self._finished)
             listener.deleteLater()
-        self._start()
+        if not self._users or self._closed:
+            return
+        if was_stopping:
+            self._restart_attempts = 0
+            self._start()
+            return
+        self._restart_attempts += 1
+        if self._restart_attempts > _MAX_LISTENER_RESTARTS:
+            logger.error(
+                "Komorebi event listener exited unexpectedly %s times; stopping automatic restarts",
+                self._restart_attempts,
+            )
+            return
+        delay_ms = min(_RESTART_BACKOFF_BASE_MS * (2 ** (self._restart_attempts - 1)), _RESTART_BACKOFF_MAX_MS)
+        logger.warning(
+            "Komorebi event listener exited unexpectedly (attempt %s/%s); restarting in %sms",
+            self._restart_attempts,
+            _MAX_LISTENER_RESTARTS,
+            delay_ms,
+        )
+        self._restart_timer.start(delay_ms)
 
     @pyqtSlot()
     def close(self) -> None:
         self._closed = True
         self._stop()
-        if self._listener is not None:
+        self.changed.emit()
+        listener = self._listener
+        if listener is not None:
+            with suppress(TypeError, RuntimeError):
+                listener.state_changed.disconnect(self._receive)
+            with suppress(TypeError, RuntimeError):
+                listener.finished.disconnect(self._finished)
             # stop() ends the listener's wait on the pipe, and every komorebic call it makes has a timeout
-            self._listener.wait(2000)
+            if not listener.wait(2000):
+                logger.warning("Komorebi event listener did not stop within 2000ms during shutdown")
+            else:
+                self._listener = None
+                listener.deleteLater()
 
     def focus(self, monitor: int, workspace: int) -> None:
         # One komorebic runs at a time and only the last workspace asked for waits its turn, so fast scrolling
         # doesn't pile up processes
+        if self._closed or self._stopping or self.state is None:
+            self._focus_pending = None
+            self._update_focus_busy()
+            return
         self._focus_pending = (monitor, workspace)
         self._send_focus()
+        self._update_focus_busy()
 
     def _send_focus(self) -> None:
+        if self._closed or self._stopping or self.state is None:
+            self._focus_pending = None
+            self._update_focus_busy()
+            return
         if self._focusing or self._focus_pending is None:
             return
         monitor, workspace = self._focus_pending
         self._focus_pending = None
         self._focusing = True
+        self._update_focus_busy()
         run_in_worker(
             lambda: self.client.activate_workspace(monitor, workspace, wait=True),
             self._focus_finished,
@@ -117,6 +196,7 @@ class _WorkspaceFeed(QObject):
     def _focus_finished(self, _result: object, _error: str) -> None:
         self._focusing = False
         self._send_focus()
+        self._update_focus_busy()
 
 
 _feed: _WorkspaceFeed | None = None
@@ -157,6 +237,7 @@ class KomorebiWorkspacesModel(QObject):
 
     dataChanged = pyqtSignal()
     settingsChanged = pyqtSignal()
+    focusBusyChanged = pyqtSignal()
 
     # The bar's screen, by its name; the primary screen when empty
     screenName = _setting(str, "screenName", settingsChanged)
@@ -172,10 +253,17 @@ class KomorebiWorkspacesModel(QObject):
         self._float_override: bool = False
         self._paused: bool = False
         self._workspaces: list[dict[str, Any]] = []
+        self._watched_screen: QScreen | None = None
         self._feed = workspace_feed()
         self._feed.changed.connect(self._publish)
+        self._feed.focus_busy_changed.connect(self._on_focus_busy_changed)
         self.destroyed.connect(self._feed.release)
         IconService.instance().icons_changed.connect(self._on_icons_changed)
+        if isinstance(app := QGuiApplication.instance(), QGuiApplication):
+            app.primaryScreenChanged.connect(self._on_screens_changed)
+            app.screenAdded.connect(self._on_screens_changed)
+            app.screenRemoved.connect(self._on_screen_removed)
+        self._bind_target_screen()
         self._feed.acquire()
         self._publish()
 
@@ -186,7 +274,53 @@ class KomorebiWorkspacesModel(QObject):
         if self._settings[name] == value:
             return
         self._settings[name] = value
+        if name == "screenName":
+            self._bind_target_screen()
         self.settingsChanged.emit()
+        self._publish()
+
+    # Whether a workspace focus command is currently running or queued
+    @qml_property(bool, notify=focusBusyChanged)
+    def focusBusy(self) -> bool:
+        return self._feed.focus_busy
+
+    @pyqtSlot()
+    def _on_focus_busy_changed(self) -> None:
+        self.focusBusyChanged.emit()
+
+    def _target_screen(self, excluding: QScreen | None = None) -> QScreen | None:
+        name = self.setting("screenName")
+        if name:
+            return next(
+                (screen for screen in QGuiApplication.screens() if screen is not excluding and screen.name() == name),
+                None,
+            )
+        primary = QGuiApplication.primaryScreen()
+        return None if primary is excluding else primary
+
+    def _bind_target_screen(self, excluding: QScreen | None = None) -> None:
+        target = self._target_screen(excluding=excluding)
+        if target is self._watched_screen:
+            return
+        if self._watched_screen is not None:
+            with suppress(TypeError, RuntimeError):
+                self._watched_screen.geometryChanged.disconnect(self._on_screen_geometry_changed)
+        self._watched_screen = target
+        if target is not None:
+            target.geometryChanged.connect(self._on_screen_geometry_changed)
+
+    @pyqtSlot()
+    def _on_screens_changed(self) -> None:
+        self._bind_target_screen()
+        self._publish()
+
+    @pyqtSlot(QScreen)
+    def _on_screen_removed(self, screen: QScreen) -> None:
+        self._bind_target_screen(excluding=screen)
+        self._publish()
+
+    @pyqtSlot()
+    def _on_screen_geometry_changed(self) -> None:
         self._publish()
 
     # Whether komorebi is running and YASB has its state
@@ -222,13 +356,16 @@ class KomorebiWorkspacesModel(QObject):
     @pyqtSlot()
     def _publish(self) -> None:
         state = self._feed.state
-        monitor = self._monitor(state) if state is not None else None
+        monitor: KomorebiNode | None = None
         workspaces: list[dict[str, Any]] = []
-        if state is not None and monitor is not None:
+        if state is not None:
             try:
-                workspaces = self._read_workspaces(state, monitor)
+                monitor = self._monitor(state)
+                if monitor is not None:
+                    workspaces = self._read_workspaces(state, monitor)
             except KeyError, TypeError, AttributeError:
                 logger.warning("Komorebi sent a state YASB could not read", exc_info=True)
+                return
 
         current = (
             state is not None,
@@ -334,7 +471,7 @@ class KomorebiWorkspacesModel(QObject):
 
     @pyqtSlot(int)
     def activateWorkspace(self, index: int) -> None:
-        if self._monitor_index >= 0 and 0 <= index < len(self._workspaces):
+        if self._connected and self._monitor_index >= 0 and 0 <= index < len(self._workspaces):
             self._feed.focus(self._monitor_index, index)
 
     # Scrolling up, a positive delta, goes to the previous workspace, and down to the next; both wrap around

@@ -68,7 +68,9 @@ ItemDelegate {
     }
 
     function reset() {
+        rest.stop()
         motion.stop()
+        waiting = null
         if (card) {
             card.previewed = false
             card.held = false
@@ -76,6 +78,8 @@ ItemDelegate {
         card = null
         progress = 0
     }
+
+    Component.onDestruction: reset()
 
     x: mix(cardArea.x, place(cardArea.x + cardArea.width / 2, fullWidth, parent.width))
     y: mix(cardArea.y, place(cardArea.y + cardArea.height / 2, fullHeight, parent.height))
@@ -93,10 +97,10 @@ ItemDelegate {
     hoverEnabled: true
     focusPolicy: Qt.NoFocus
     onProgressChanged: follow()
-    onPointedChanged: Qt.callLater(leave)
+    onPointedChanged: Qt.callLater(preview.leave)
     onClicked: host.shown = addon
     onVisibleChanged: if (!visible)
-        Qt.callLater(reset)
+        Qt.callLater(preview.reset)
 
     Connections {
         target: preview.host

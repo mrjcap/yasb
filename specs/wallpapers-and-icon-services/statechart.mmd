@@ -1,0 +1,43 @@
+stateDiagram-v2
+    direction TB
+
+    state "WallpaperEngine (engine.py, manager.py)" as WP {
+        [*] --> Idle
+        Idle --> Loading : WpStart
+        Loading --> Loading : WpWindowsDestroy
+        Loading --> Showing : WpOnImagesLoaded [GUARD_ENGINE_WINDOW_DESTROYED_CHECK]
+        Showing --> Showing : WpWindowsDestroy
+        Showing --> Committed : WpFinishTimer
+        Loading --> Closed : WpOnWindowDestroyed
+        Showing --> Closed : WpOnWindowDestroyed
+        Showing --> Closed : WpCloseEarly [GUARD_ENGINE_CLOSE_CANCELS_FINISH]
+        Committed --> Closed : WpClose
+    }
+
+    state "IconService (service.py)" as Icon {
+        [*] --> I_Idle
+        I_Idle --> Queued : IconEnqueue
+        Queued --> Loading : IconStartLoad
+        Queued --> Queued : IconReloadAll [GUARD_ICON_RELOAD_EPOCH]
+        Loading --> Loading : IconReloadAll [GUARD_ICON_RELOAD_EPOCH]
+        Loading --> EmitPending : IconLoadComplete [epoch match]
+        Loading --> I_Idle : IconLoadComplete [stale epoch discarded]
+        EmitPending --> SignalQueued : IconEmitOk
+        EmitPending --> I_Idle : IconEmitRuntimeError [GUARD_ICON_RESET_PENDING_ON_EMIT_ERR]
+        SignalQueued --> I_Idle : IconDeliverOnGui
+        I_Idle --> Stopped : IconThreadExit [iconStopped]
+    }
+
+    state "Thumbnails (thumbnails.py)" as Thumb {
+        [*] --> T_Idle
+        T_Idle --> Rendering : ThumbEnter [miss]
+        T_Idle --> T_Done : ThumbEnter [hit]
+        Rendering --> T_Done : ThumbSave [atomic os.replace]
+    }
+
+    state "Worker (worker.py)" as Worker {
+        [*] --> W_Init
+        W_Init --> W_Running : WorkerSpawn
+        W_Running --> W_Emitted : WorkerEmit
+        W_Emitted --> W_Done : WorkerDeliver
+    }

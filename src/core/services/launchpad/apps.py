@@ -1,5 +1,9 @@
 import json
 import logging
+import os
+import tempfile
+from contextlib import suppress
+from pathlib import Path
 from typing import Any, ClassVar, cast, override
 
 from PyQt6.QtCore import (
@@ -113,6 +117,8 @@ class LaunchpadLayout(QAbstractListModel):
     def sync(self, installed: list[str]) -> None:
         """Keeps the installed apps in their place, adds those not placed yet at the end and drops the rest; a group
         left with one app turns back into it. Hidden apps stay hidden, also while they are not installed."""
+        if not installed and self.items:
+            return
         before = self._installed_hidden()
         self._installed = set(installed)
         if self._installed_hidden() != before:
@@ -122,7 +128,7 @@ class LaunchpadLayout(QAbstractListModel):
         placed: set[str] = set()
         for item in self.items:
             if isinstance(item, dict):
-                apps = [app for app in item["apps"] if app in known and app not in placed]
+                apps = [app for app in dict.fromkeys(item["apps"]) if app in known and app not in placed]
                 placed.update(apps)
                 if len(apps) > 1:
                     items.append({"name": item["name"], "apps": apps})
@@ -131,7 +137,10 @@ class LaunchpadLayout(QAbstractListModel):
             elif item in known and item not in placed:
                 items.append(item)
                 placed.add(item)
-        items.extend(app for app in installed if app in known and app not in placed)
+        for app in dict.fromkeys(installed):
+            if app in known and app not in placed:
+                items.append(app)
+                placed.add(app)
         if self._synced and items == self.items:
             return
         self.beginResetModel()
@@ -144,6 +153,8 @@ class LaunchpadLayout(QAbstractListModel):
     # Moves the row at source before the row now at before, or last for the row count
     @pyqtSlot(int, int)
     def move(self, source: int, before: int) -> None:
+        if not self._synced:
+            return
         if not 0 <= source < len(self.items) or not 0 <= before <= len(self.items) or before in (source, source + 1):
             return
         self.beginMoveRows(QModelIndex(), source, source, QModelIndex(), before)
@@ -154,12 +165,16 @@ class LaunchpadLayout(QAbstractListModel):
     # Saves the order, as move does not: it runs at every step of a drag
     @pyqtSlot()
     def commit(self) -> None:
+        if not self._synced:
+            return
         self._save()
 
     # Drops the app at row source on the row target: on an app the two become a new group in its place, on a group
     # the app joins it. The group's row then, or -1 when nothing changed
     @pyqtSlot(int, int, result="int")
     def group(self, source: int, target: int) -> int:
+        if not self._synced:
+            return -1
         if source == target or not (0 <= source < len(self.items) and 0 <= target < len(self.items)):
             return -1
         app = self.items[source]
@@ -182,6 +197,8 @@ class LaunchpadLayout(QAbstractListModel):
     # turns back into it. The app's row then, or -1 when it was not in the group
     @pyqtSlot(int, str, int, result="int")
     def takeOut(self, row: int, app_id: str, before: int) -> int:
+        if not self._synced:
+            return -1
         group = self.items[row] if 0 <= row < len(self.items) else None
         if not isinstance(group, dict) or app_id not in group["apps"]:
             return -1
@@ -200,6 +217,8 @@ class LaunchpadLayout(QAbstractListModel):
     # Takes these apps out of the grid and their groups
     @pyqtSlot("QStringList")
     def hide(self, app_ids: list[str]) -> None:
+        if not self._synced:
+            return
         hiding = [app for app in dict.fromkeys(app_ids) if app not in self._hidden]
         if not hiding:
             return
@@ -212,6 +231,8 @@ class LaunchpadLayout(QAbstractListModel):
     # Puts hidden apps back, at the end of the grid
     @pyqtSlot("QStringList")
     def unhide(self, app_ids: list[str]) -> None:
+        if not self._synced:
+            return
         showing = [app for app in self._hidden if app in app_ids]
         if not showing:
             return
@@ -229,6 +250,8 @@ class LaunchpadLayout(QAbstractListModel):
     # for fewer than two apps in the grid
     @pyqtSlot("QStringList", result="int")
     def groupApps(self, app_ids: list[str]) -> int:
+        if not self._synced:
+            return -1
         wanted = set(app_ids)
         apps: list[str] = []
         first = -1
@@ -250,6 +273,8 @@ class LaunchpadLayout(QAbstractListModel):
     # Puts the apps of the group at row in its place
     @pyqtSlot(int)
     def ungroup(self, row: int) -> None:
+        if not self._synced:
+            return
         group = self.items[row] if 0 <= row < len(self.items) else None
         if not isinstance(group, dict):
             return
@@ -257,15 +282,18 @@ class LaunchpadLayout(QAbstractListModel):
         self.beginRemoveRows(QModelIndex(), row, row)
         del self.items[row]
         self.endRemoveRows()
-        self.beginInsertRows(QModelIndex(), row, row + len(apps) - 1)
-        self.items[row:row] = apps
-        self.endInsertRows()
+        if apps:
+            self.beginInsertRows(QModelIndex(), row, row + len(apps) - 1)
+            self.items[row:row] = apps
+            self.endInsertRows()
         self.countChanged.emit()
         self._save()
 
     # Moves an app of the group at row before the app now at before in it, or last for the group's size
     @pyqtSlot(int, str, int)
     def moveInGroup(self, row: int, app_id: str, before: int) -> None:
+        if not self._synced:
+            return
         group = self.items[row] if 0 <= row < len(self.items) else None
         if not isinstance(group, dict) or app_id not in group["apps"]:
             return
@@ -280,6 +308,8 @@ class LaunchpadLayout(QAbstractListModel):
 
     @pyqtSlot(int, str)
     def renameGroup(self, row: int, name: str) -> None:
+        if not self._synced:
+            return
         group = self.items[row] if 0 <= row < len(self.items) else None
         if isinstance(group, dict) and (name.strip() or NEW_GROUP) != group["name"]:
             group["name"] = name.strip() or NEW_GROUP
@@ -289,26 +319,36 @@ class LaunchpadLayout(QAbstractListModel):
     # The row of an app not in a group, -1 when there is none
     @pyqtSlot(str, result="int")
     def rowOf(self, app_id: str) -> int:
+        if not self._synced:
+            return -1
         return self.items.index(app_id) if app_id in self.items else -1
 
     # The id of the app at row, empty for a group
     @pyqtSlot(int, result="QString")
     def appAt(self, row: int) -> str:
+        if not self._synced:
+            return ""
         item = self.items[row] if 0 <= row < len(self.items) else None
         return item if isinstance(item, str) else ""
 
     @pyqtSlot(int, result="bool")
     def isGroup(self, row: int) -> bool:
+        if not self._synced:
+            return False
         return 0 <= row < len(self.items) and isinstance(self.items[row], dict)
 
     # The name and the app ids of the group at row
     @pyqtSlot(int, result="QString")
     def nameOf(self, row: int) -> str:
+        if not self._synced:
+            return ""
         group = self.items[row] if 0 <= row < len(self.items) else None
         return group["name"] if isinstance(group, dict) else ""
 
     @pyqtSlot(int, result="QStringList")
     def appsOf(self, row: int) -> list[str]:
+        if not self._synced:
+            return []
         group = self.items[row] if 0 <= row < len(self.items) else None
         return list(group["apps"]) if isinstance(group, dict) else []
 
@@ -365,7 +405,8 @@ class LaunchpadLayout(QAbstractListModel):
                     for app in (cast(list[object], members) if isinstance(members, list) else [])
                     if isinstance(app, str)
                 ]
-                items.append({"name": str(group.get("name") or NEW_GROUP), "apps": apps})
+                if apps:
+                    items.append({"name": str(group.get("name") or NEW_GROUP), "apps": apps})
         return items, [
             app for app in (cast(list[object], hidden) if isinstance(hidden, list) else []) if isinstance(app, str)
         ]
@@ -373,10 +414,27 @@ class LaunchpadLayout(QAbstractListModel):
     def _save(self) -> None:
         path = app_data_path(LAYOUT_FILE)
         saved = {"order": self.items, "hidden": self._hidden}
+        payload = json.dumps(saved, indent=2, ensure_ascii=False)
+        temp: Path | None = None
         try:
-            path.write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp = Path(handle.name)
+                handle.write(payload)
+                handle.flush()
+            os.replace(temp, path)
         except OSError:
             logging.exception("Could not save the launchpad's order to %s", path)
+            if temp is not None:
+                with suppress(OSError):
+                    temp.unlink(missing_ok=True)
 
 
 class LaunchpadApps(QObject):

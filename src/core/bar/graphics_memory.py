@@ -17,6 +17,10 @@ class GraphicsMemory(QObject):
         super().__init__(parent)
         self._window: QQuickWindow | None = None
         self._released = False
+        self._release_timer = QTimer(self)
+        self._release_timer.setSingleShot(True)
+        self._release_timer.setInterval(0)
+        self._release_timer.timeout.connect(self._release)
 
     def _get_window(self) -> QQuickWindow | None:
         return self._window
@@ -24,6 +28,7 @@ class GraphicsMemory(QObject):
     def _set_window(self, window: QQuickWindow | None) -> None:
         if window is self._window:
             return
+        self._release_timer.stop()
         if self._window is not None and not sip.isdeleted(self._window):
             self._window.visibleChanged.disconnect(self._visible_changed)
         self._window = window
@@ -40,14 +45,17 @@ class GraphicsMemory(QObject):
             return
         if not visible:
             # Once the frame or handler that hid the window has returned
-            QTimer.singleShot(0, self._release)
-        elif self._released:
-            self._released = False
-            _redraw_shapes(window.contentItem())
+            if not self._released:
+                self._release_timer.start()
+        else:
+            self._release_timer.stop()
+            if self._released:
+                self._released = False
+                _redraw_shapes(window.contentItem())
 
     def _release(self) -> None:
         window = self._window
-        if window is None or sip.isdeleted(window) or window.isVisible():
+        if self._released or window is None or sip.isdeleted(window) or window.isVisible():
             return
         # Qt gives them back only from a window that doesn't keep them, so only for this call
         window.setPersistentGraphics(False)

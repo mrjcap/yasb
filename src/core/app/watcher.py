@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import logging
 import os
@@ -85,6 +86,11 @@ class FileModifiedEventHandler:
     def _changed(self, path: str) -> None:
         key = path_key(path)
         if key == self._config_key:
+            try:
+                if os.path.getsize(path) == 0:
+                    return
+            except OSError:
+                return
             new_hash = self._file_hash(path)
             if new_hash and new_hash != self._last_config_hash:
                 self._last_config_hash = new_hash
@@ -92,6 +98,8 @@ class FileModifiedEventHandler:
         # A QML file no bar loads, such as a backup, isn't even read
         elif path.lower().endswith(".qml") and self.bar_manager.uses_file(path):
             new_hash = self._file_hash(path)
+            if new_hash is None and os.path.exists(path):
+                return
             if key in self._qml_hashes and self._qml_hashes[key] == new_hash:
                 return
             self._qml_hashes[key] = new_hash
@@ -162,7 +170,7 @@ class FolderWatch:
             # A folder is written to whenever a file in it changes, and that file comes on its own
             if action != FILE_ACTION_MODIFIED or not os.path.isdir(path):
                 self._on_change(path)
-            if not next_entry:
+            if self._closed or not next_entry:
                 break
             offset += next_entry
 
@@ -188,6 +196,7 @@ class ConfigWatcher:
         self._bar_manager = bar_manager
         self._handler = FileModifiedEventHandler(bar_manager)
         self._watches: list[FolderWatch] = []
+        self._stopped = False
         self._config_dir = Path(get_config_dir())
         self._watch(self._config_dir, recursive=True)
         self._outside_folders: list[Path] | None = None
@@ -197,6 +206,8 @@ class ConfigWatcher:
 
     def _watch_outside(self) -> None:
         """Watches the folders of layouts and themes outside the config folder. Checked again on every config change."""
+        if self._stopped:
+            return
         folders = sorted(
             folder
             for folder in self._bar_manager.qml_folders()
@@ -219,6 +230,10 @@ class ConfigWatcher:
             logging.warning("Could not watch %s for changes: %s", folder, e)
 
     def stop(self) -> None:
-        for watch in self._watches:
-            watch.close()
+        self._stopped = True
+        with contextlib.suppress(TypeError, RuntimeError, ValueError, AttributeError):
+            self._bar_manager.config_modified.disconnect(self._watch_outside)
+        watches = list(self._watches)
         self._watches.clear()
+        for watch in watches:
+            watch.close()

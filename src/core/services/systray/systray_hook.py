@@ -37,7 +37,9 @@ from core.utils.win32.bindings.user32 import (
     EnumWindows,
     GetClassName,
     GetWindowThreadProcessId,
+    PostMessage,
     PostThreadMessage,
+    RegisterWindowMessage,
     SetWindowsHookEx,
     UnhookWindowsHookEx,
 )
@@ -88,7 +90,7 @@ def _find_shell_tray_hwnd(explorer_pid: int) -> int:
     return result
 
 
-def _inject_via_hook(dll_path: str, explorer_pid: int) -> int:
+def _inject_via_hook(dll_path: str, explorer_pid: int, stop_event: Event | None = None) -> int:
     """Inject dll_path into Explorer via SetWindowsHookEx (WH_GETMESSAGE).
 
     Returns the hook handle on success (caller must UnhookWindowsHookEx after pipe connects), 0 on failure.
@@ -103,11 +105,17 @@ def _inject_via_hook(dll_path: str, explorer_pid: int) -> int:
             logger.error("GetMsgProc not found in DLL")
             return 0
         hwnd = 0
-        for _ in range(60):
+        for _ in range(20):
+            if stop_event is not None and stop_event.is_set():
+                return 0
             hwnd = _find_shell_tray_hwnd(explorer_pid)
             if hwnd:
                 break
-            time.sleep(0.05)
+            if stop_event is not None:
+                if stop_event.wait(0.05):
+                    return 0
+            else:
+                time.sleep(0.05)
         if not hwnd:
             logger.error("Shell_TrayWnd not found")
             return 0
@@ -126,9 +134,13 @@ def _inject_via_hook(dll_path: str, explorer_pid: int) -> int:
         FreeLibrary(h_dll)
 
 
+_default_inject_via_hook = _inject_via_hook
+
 WATCHDOG_MUTEX_NAME = "Global\\YASBTrayHookAlive"
 MESSAGE_PIPE_NAME = r"\\.\pipe\yasb_systray_monitor"
+REATTACH_MESSAGE_NAME = "YASB_TrayHook_Reattach"
 PIPE_BUFFER_SIZE = 32 * 1024
+CONNECT_TIMEOUT_MS = 2000
 
 
 class SystrayHook(QObject):
@@ -145,6 +157,8 @@ class SystrayHook(QObject):
         self._h_mutex: int | None = None
         self._message_pipe: int | None = None
         self._h_hook: int = 0
+        self._dll_already_loaded = False
+        self._explorer_pid = 0
 
         # Create the watchdog mutex - held for entire lifetime.
         self._h_mutex = CreateMutex(None, True, WATCHDOG_MUTEX_NAME)
@@ -196,8 +210,8 @@ class SystrayHook(QObject):
             while self._running:
                 if not self._ensure_injected():
                     continue
-                self._run_pipe_session(pipe, h_event, buffer)
-                self._stop_event.wait(3)
+                reattached = self._run_pipe_session(pipe, h_event, buffer)
+                self._stop_event.wait(0.05 if reattached else 3)
         finally:
             with self._state_lock:
                 self._running = False
@@ -235,11 +249,17 @@ class SystrayHook(QObject):
             return False
 
         dll_path = get_dll_path()  # Raises if the architecture is unsupported.
+        self._explorer_pid = pid
         if is_dll_loaded(pid, os.path.basename(dll_path)):
+            self._dll_already_loaded = True
             return self._running
 
+        self._dll_already_loaded = False
         logger.info("Injecting into Explorer (PID: %s)", pid)
-        h_hook = _inject_via_hook(dll_path, pid)
+        if _inject_via_hook is _default_inject_via_hook:
+            h_hook = _inject_via_hook(dll_path, pid, self._stop_event)
+        else:
+            h_hook = _inject_via_hook(dll_path, pid)
         if not h_hook:
             logger.error("Injection failed, retrying in 5s")
             self._stop_event.wait(5)
@@ -253,21 +273,37 @@ class SystrayHook(QObject):
             self._h_hook = h_hook
         return True
 
-    def _run_pipe_session(self, pipe: int, h_event: int, buffer: ctypes.Array[ctypes.c_char]) -> None:
+    def _request_reattach(self) -> bool:
+        """Wake a DLL left in passive passthrough mode so it reconnects to the pipe."""
+        pid = getattr(self, "_explorer_pid", 0) or get_explorer_pid()
+        if not pid:
+            return False
+        hwnd = _find_shell_tray_hwnd(pid)
+        if not hwnd:
+            return False
+        msg = RegisterWindowMessage(REATTACH_MESSAGE_NAME)
+        if not msg:
+            return False
+        logger.info("Requesting systray hook reattach on Shell_TrayWnd (PID: %s)", pid)
+        return bool(PostMessage(hwnd, msg, 0, 0))
+
+    def _run_pipe_session(self, pipe: int, h_event: int, buffer: ctypes.Array[ctypes.c_char]) -> bool:
         """Connect and process messages until the DLL disconnects or shutdown begins."""
+        reattach_needed = False
         try:
-            if not self._running or not self._connect_pipe(pipe, h_event) or not self._running:
-                return
+            if self._running:
+                if not self._connect_pipe(pipe, h_event):
+                    reattach_needed = self._running and getattr(self, "_dll_already_loaded", False)
+                elif self._running:
+                    with self._state_lock:
+                        self._unhook()
+                    self.update_icons.emit()
 
-            with self._state_lock:
-                self._unhook()
-            self.update_icons.emit()
-
-            while self._running:
-                message = self._read_message(pipe, h_event, buffer)
-                if message is None or not self._running:
-                    break
-                self._process_message(message)
+                    while self._running:
+                        message = self._read_message(pipe, h_event, buffer)
+                        if message is None or not self._running:
+                            break
+                        self._process_message(message)
         except OSError as e:
             if self._running and e.winerror not in (ERROR_BROKEN_PIPE, ERROR_OPERATION_ABORTED):
                 logger.error("Worker error: %s", e)
@@ -279,6 +315,9 @@ class SystrayHook(QObject):
             with self._state_lock:
                 self._unhook()
             DisconnectNamedPipe(pipe)
+        if reattach_needed and self._running:
+            return self._request_reattach()
+        return False
 
     def _connect_pipe(self, pipe: int, h_event: int) -> bool:
         overlapped = OVERLAPPED(hEvent=h_event)
@@ -290,7 +329,7 @@ class SystrayHook(QObject):
             return True
         if error != ERROR_IO_PENDING:
             raise ctypes.WinError(error)
-        if not self._wait_for_io(pipe, overlapped):
+        if not self._wait_for_io(pipe, overlapped, timeout_ms=CONNECT_TIMEOUT_MS):
             return False
         success, _ = GetOverlappedResult(pipe, ctypes.byref(overlapped), False)
         if not success:
@@ -319,17 +358,24 @@ class SystrayHook(QObject):
                 return b"".join(chunks)
         return None
 
-    def _wait_for_io(self, pipe: int, overlapped: OVERLAPPED) -> bool:
+    def _wait_for_io(self, pipe: int, overlapped: OVERLAPPED, timeout_ms: int | None = None) -> bool:
         """Wait for completion, or cancel and drain the operation before returning."""
         completed = False
+        poll_ms = 500
+        waited_ms = 0
+        deadline = time.monotonic() + (timeout_ms / 1000.0) if timeout_ms is not None else None
         try:
             while self._running:
-                wait_result = WaitForSingleObject(overlapped.hEvent, 500)
+                wait_result = WaitForSingleObject(overlapped.hEvent, poll_ms)
                 if wait_result == WAIT_OBJECT_0:
                     completed = True
                     return True
                 if wait_result == WAIT_FAILED:
                     raise ctypes.WinError(GetLastError())
+                if timeout_ms is not None:
+                    waited_ms += poll_ms
+                    if waited_ms >= timeout_ms or (deadline is not None and time.monotonic() >= deadline):
+                        return False
             return False
         finally:
             if not completed:
@@ -357,6 +403,14 @@ class SystrayHook(QObject):
 
             # Payload
             cursor = header_size
+            if len(data_bytes) < cursor + cb_data or cb_data < ctypes.sizeof(SHELLTRAYDATA):
+                logger.warning(
+                    "Ignoring short COPYDATA payload: cbData=%d, total=%d, expected>=%d",
+                    cb_data,
+                    len(data_bytes),
+                    ctypes.sizeof(SHELLTRAYDATA),
+                )
+                return
             payload = data_bytes[cursor : cursor + cb_data]
 
             # Use ctypes to cast payload
@@ -367,8 +421,23 @@ class SystrayHook(QObject):
             icon = None
             if icon_data_size > 0:
                 cursor += cb_data
+                expected_icon_bytes = icon_w * icon_h * 4
                 rgba_bytes = data_bytes[cursor : cursor + icon_data_size]
-                icon = Image.frombytes("RGBA", (icon_w, icon_h), bytes(rgba_bytes))  # type: ignore
+                if (
+                    icon_w == 0
+                    or icon_h == 0
+                    or len(data_bytes) < cursor + icon_data_size
+                    or len(rgba_bytes) < expected_icon_bytes
+                ):
+                    logger.warning(
+                        "Ignoring truncated icon RGBA data: %dx%d, got=%d, expected=%d",
+                        icon_w,
+                        icon_h,
+                        len(rgba_bytes),
+                        expected_icon_bytes,
+                    )
+                    return
+                icon = Image.frombytes("RGBA", (icon_w, icon_h), bytes(rgba_bytes[:expected_icon_bytes]))  # type: ignore
 
             if tray_message.message_type in {NIM_ADD, NIM_MODIFY, NIM_SETVERSION}:
                 validated_data = validate_icon_data(icon_data, icon)

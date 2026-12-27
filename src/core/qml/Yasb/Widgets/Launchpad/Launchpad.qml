@@ -377,6 +377,10 @@ Item {
             if (info.from === "group")
                 closeGroupNow()
         }
+        cancelDrag()
+    }
+
+    function cancelDrag() {
         dragging = null
         leftGroup = false
         mergeRow = -1
@@ -663,6 +667,7 @@ Item {
         target: launchpad.layout
 
         function onModelReset() {
+            launchpad.cancelDrag()
             launchpad.selection = []
         }
     }
@@ -709,6 +714,7 @@ Item {
         onVisibleChanged: {
             if (!visible) {
                 reveal = 0
+                launchpad.cancelDrag()
                 // The menus live in the popup's window and would show again with it
                 tileMenu.close()
                 gridMenu.close()

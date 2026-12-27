@@ -1,6 +1,7 @@
 """Global hotkey support using RegisterHotKey."""
 
 import logging
+import threading
 from ctypes import byref
 from ctypes.wintypes import MSG
 from dataclasses import dataclass
@@ -170,6 +171,9 @@ class HotkeyListener(QThread):
         self._dispatcher = dispatcher
         self._bar_screens = bar_screens
         self._thread_id: int | None = None
+        self._state_lock = threading.Lock()
+        self._stop_requested = False
+        self._queue_ready = False
 
         # Map hotkey ID -> binding for WM_HOTKEY dispatch
         self._id_to_binding: dict[int, HotkeyBinding] = {}
@@ -220,40 +224,50 @@ class HotkeyListener(QThread):
 
     def run(self) -> None:
         """Register hotkeys and process WM_HOTKEY messages."""
-        self._thread_id = GetCurrentThreadId()
-
         if not self._bindings:
             return
 
-        # Initialize message queue
+        # Initialize message queue before publishing readiness to stop()
         msg = MSG()
         user32.PeekMessageW(byref(msg), None, 0, 0, 0)
 
-        self._register_hotkeys()
-        if not self._id_to_binding:
-            return
+        with self._state_lock:
+            if self._stop_requested:
+                return
+            self._thread_id = GetCurrentThreadId()
+            self._queue_ready = True
 
-        # Message loop - GetMessageW returns WM_HOTKEY for thread-level hotkeys
-        while True:
-            result = user32.GetMessageW(byref(msg), None, 0, 0)
-            if result == -1:
-                logging.error("GetMessageW failed in hotkey listener")
-                break
-            if result == 0:
-                break
+        try:
+            self._register_hotkeys()
+            if not self._id_to_binding:
+                return
 
-            if msg.message == WM_HOTKEY:
-                binding = self._id_to_binding.get(msg.wParam)
-                if binding:
-                    try:
-                        self._emit_binding(binding)
-                    except Exception:
-                        logging.exception("Hotkey dispatch failed")
+            # Message loop - GetMessageW returns WM_HOTKEY for thread-level hotkeys
+            while True:
+                result = user32.GetMessageW(byref(msg), None, 0, 0)
+                if result == -1:
+                    logging.error("GetMessageW failed in hotkey listener")
+                    break
+                if result == 0:
+                    break
 
-        self._unregister_hotkeys()
+                if msg.message == WM_HOTKEY:
+                    binding = self._id_to_binding.get(msg.wParam)
+                    if binding:
+                        try:
+                            self._emit_binding(binding)
+                        except Exception:
+                            logging.exception("Hotkey dispatch failed")
+        finally:
+            # Windows frees the thread ID on exit and may recycle it; clear under lock before unregistering.
+            with self._state_lock:
+                self._queue_ready = False
+                self._thread_id = None
+            self._unregister_hotkeys()
 
     def stop(self) -> None:
         """Stop the hotkey listener."""
-        self._unregister_hotkeys()
-        if self._thread_id is not None:
-            user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+        with self._state_lock:
+            self._stop_requested = True
+            if self._queue_ready and self._thread_id is not None:
+                user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)

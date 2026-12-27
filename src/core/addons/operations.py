@@ -8,23 +8,22 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
-from functools import cache
 from http.client import HTTPException, responses
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from pathlib import Path, PurePosixPath
 from typing import Any, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from core import widget_files
 from core.addons import settings as addon_settings
-from core.addons.settings_copy import has_settings, refresh_copy
+from core.addons.settings_copy import has_settings, is_settings_copy, refresh_copy
 from core.utils.process import is_process_running
 from core.utils.system import app_data_path
 from core.widget_files import MANIFEST, builtin_manifest, builtin_manifests, file_name, folder_manifest
@@ -49,10 +48,63 @@ SUMMARY_EVERY = 12 * 60 * 60
 index_source = ADDONS_RAW
 
 _ADDON_ID = re.compile(r"([a-z0-9-]+)\.([a-z][a-z0-9]*)")
+
+
+def is_valid_addon_id(addon_id: str) -> bool:
+    """Return True when addon_id matches the canonical '<slug>.<kind>' format."""
+    return bool(_ADDON_ID.fullmatch(addon_id))
+
+
 _GITHUB_LINK = re.compile(rf"{GITHUB}([A-Za-z0-9-]+)/[\w.-]+")
+_ARCHIVE_DRIVE = re.compile(r"^[A-Za-z]:")
+_ARCHIVE_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_ARCHIVE_RESERVED_NAMES: frozenset[str] = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{n}" for n in range(1, 10)}
+    | {f"LPT{n}" for n in range(1, 10)}
+)
 FILES_LIST = ".install.json"
+_FILES_LIST_TMP_PREFIX = f"{FILES_LIST}.tmp."
 # The user's keys, their repository and YASB's log
 _KEPT_IN_CONFIG = shutil.ignore_patterns(".env", ".git", f"{DEFAULT_LOG_FILENAME}*")
+
+_index_lock = threading.Lock()
+_index_epoch = 0
+_index_cache: tuple[str, dict[str, dict[str, Any]] | ValueError] | None = None
+
+
+def _validate_archive_member(name: str, *, forbid_executables: bool = True) -> PurePosixPath:
+    """Validate an archive entry path against traversal and Windows filename hazards."""
+    if not name or name in (".", ".."):
+        raise ValueError(f"archive contains an invalid entry name: {name!r}")
+    if _ARCHIVE_CONTROL.search(name):
+        raise ValueError(f"archive entry contains control characters: {name!r}")
+    unified = name.replace("\\", "/")
+    if unified.startswith("/") or unified.startswith("//") or _ARCHIVE_DRIVE.match(unified):
+        raise ValueError(f"archive entry is not a relative path: {name!r}")
+    if ":" in unified:
+        raise ValueError(f"archive entry contains a colon: {name!r}")
+    parts = [part for part in unified.split("/") if part != ""]
+    if not parts:
+        raise ValueError(f"archive entry resolves to nothing: {name!r}")
+    for part in parts:
+        if part in (".", ".."):
+            raise ValueError(f"archive entry traverses outside target: {name!r}")
+        stripped = part.rstrip(". ")
+        if part != stripped:
+            if forbid_executables and stripped.lower().endswith((".exe", ".dll")):
+                raise ValueError(f"addons can't include .exe or .dll files: {name}")
+            raise ValueError(f"archive entry has a trailing dot or space: {name!r}")
+        stem = part.split(".")[0].upper()
+        if stem in _ARCHIVE_RESERVED_NAMES:
+            raise ValueError(f"archive entry uses reserved device name {stem}: {name!r}")
+    if forbid_executables and parts[-1].lower().endswith((".exe", ".dll")):
+        raise ValueError(f"addons can't include .exe or .dll files: {name}")
+    return PurePosixPath(*parts)
+
+
+class AddonChangedError(ValueError):
+    """Raised when local addon files changed and overwrite consent was not granted."""
 
 
 def _widgets(folder: Path) -> list[str]:
@@ -63,8 +115,30 @@ def _widgets(folder: Path) -> list[str]:
     return sorted(names, key=str.lower)
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+            tmp_path = file.name
+            file.write(text)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            with suppress(OSError):
+                os.unlink(tmp_path)
+
+
 def write_manifest(folder: Path, data: dict[str, Any]) -> None:
-    (folder / MANIFEST).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_text(folder / MANIFEST, json.dumps(data, indent=2) + "\n")
 
 
 def read_manifest(folder: Path) -> dict[str, Any] | None:
@@ -79,20 +153,49 @@ def _fingerprints(folder: Path) -> dict[str, str]:
     return {
         file.relative_to(folder).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
         for file in sorted(folder.rglob("*"))
-        if file.is_file() and file.name != FILES_LIST
+        if file.is_file() and file.name != FILES_LIST and not file.name.startswith(_FILES_LIST_TMP_PREFIX)
     }
 
 
 def write_files_list(folder: Path) -> None:
-    (folder / FILES_LIST).write_text(json.dumps(_fingerprints(folder), indent=2) + "\n", encoding="utf-8")
+    target_path = folder / FILES_LIST
+    payload = json.dumps(_fingerprints(folder), indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=_FILES_LIST_TMP_PREFIX, suffix=".partial", dir=folder)
+    staging = Path(tmp_name)
+    try:
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(payload)
+        os.replace(staging, target_path)
+    except BaseException:
+        with suppress(OSError):
+            staging.unlink(missing_ok=True)
+        raise
 
 
 def changed(folder: Path) -> bool:
+    files_list = folder / FILES_LIST
     try:
-        saved = json.loads((folder / FILES_LIST).read_text(encoding="utf-8"))
-    except OSError, ValueError:
+        raw = files_list.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return False
-    return saved != _fingerprints(folder)
+    except OSError:
+        return True
+    try:
+        saved = json.loads(raw)
+    except ValueError:
+        return True
+    if not isinstance(saved, dict):
+        return True
+    try:
+        current = _fingerprints(folder)
+    except OSError:
+        return True
+    return saved != current
 
 
 def addons_folder(kind: str) -> Path:
@@ -162,7 +265,7 @@ def report_install(addon_id: str, version: int, kind: str) -> None:
         except OSError as e:
             logging.info("Could not count the %s of %s: %s", kind, addon_id, e)
 
-    threading.Thread(target=send, name="AddonsInstallCount").start()
+    threading.Thread(target=send, daemon=True, name="AddonsInstallCount").start()
 
 
 def _popular(data: bytes) -> dict[str, dict[str, int]]:
@@ -180,37 +283,57 @@ def popularity() -> dict[str, dict[str, int]]:
     except OSError:
         fresh = False
     if fresh:
-        return _popular(saved.read_bytes())
+        try:
+            return _popular(saved.read_bytes())
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            logging.info("Cached %s is unreadable (%s), refreshing", SUMMARY_FILE, e)
     try:
         data = download(SUMMARY_URL)
         found = _popular(data)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         logging.info("Could not read %s (%s), using the copy kept of it", SUMMARY_URL, e)
         return _popular(saved.read_bytes())
-    # Write then rename, so the file is never half written
-    staging = saved.with_name(f"{saved.name}.partial")
+    # Write to a unique temp file then rename, so concurrent refreshes never race on the same staging path
     with suppress(OSError):
-        staging.write_bytes(data)
-        staging.replace(saved)
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f"{saved.name}.", suffix=".partial", dir=saved.parent)
+        staging = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            staging.replace(saved)
+        except OSError:
+            with suppress(OSError):
+                staging.unlink(missing_ok=True)
     return found
 
 
-@cache
-def _index() -> dict[str, dict[str, Any]] | OSError | ValueError:
-    global index_source
-    try:
-        index_source, data = _addons_file("index.json")
-        index = json.loads(data)
-    except (OSError, ValueError) as e:
-        return e
+def _index() -> dict[str, dict[str, Any]] | ValueError:
+    global index_source, _index_cache
+    with _index_lock:
+        if _index_cache is not None:
+            src, cached = _index_cache
+            index_source = src
+            return cached
+        start_epoch = _index_epoch
+
+    src, data = _addons_file("index.json")
+    index = json.loads(data)
     if reason := index.get("disabled"):
-        return ValueError(f"every addon is {DISABLED} for now: {reason}")
-    return {entry["id"].casefold(): entry for entry in index["addons"]}
+        result: dict[str, dict[str, Any]] | ValueError = ValueError(f"every addon is {DISABLED} for now: {reason}")
+    else:
+        result = {entry["id"].casefold(): entry for entry in index["addons"]}
+
+    with _index_lock:
+        if start_epoch == _index_epoch:
+            _index_cache = (src, result)
+            index_source = src
+    return result
 
 
 def addons_index() -> dict[str, dict[str, Any]]:
     """The addons repository's addons by id in lower case, raises ValueError while its maintainers have disabled every
-    addon. A failed read gives the same error until forget_index, so it isn't tried again for each addon."""
+    addon. Transient network errors are never cached, and forget_index() fences older in-flight fetches."""
     found = _index()
     if isinstance(found, Exception):
         raise found
@@ -218,7 +341,10 @@ def addons_index() -> dict[str, dict[str, Any]]:
 
 
 def forget_index() -> None:
-    _index.cache_clear()
+    global _index_epoch, _index_cache
+    with _index_lock:
+        _index_epoch += 1
+        _index_cache = None
 
 
 def addons_file(path: str) -> bytes:
@@ -270,7 +396,57 @@ def known_problems(data: dict[str, Any]) -> bool:
     return any(version["version"] == data.get("version") and "issue" in version for version in versions)
 
 
-def install_release(entry: dict[str, Any], chosen: dict[str, Any], folder: Path) -> None:
+def _swap_staged(
+    folder: Path,
+    populate: Callable[[Path], None],
+    *,
+    before_swap: Callable[[], None] | None = None,
+) -> None:
+    """Stages an addon beside folder and swaps it in, keeping the backup if swap and rollback both fail."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    staging_root = Path(tempfile.mkdtemp(dir=folder.parent))
+    staged = staging_root / "extracted"
+    backup = staging_root / "old"
+    moved_old = False
+    swapped = False
+    try:
+        staged.mkdir()
+        populate(staged)
+        if before_swap is not None:
+            before_swap()
+        if folder.exists():
+            folder.rename(backup)
+            moved_old = True
+        try:
+            staged.rename(folder)
+            swapped = True
+        except BaseException:
+            if moved_old and backup.exists() and not folder.exists():
+                try:
+                    backup.rename(folder)
+                except OSError as rollback_error:
+                    logging.error("Could not restore %s from %s: %s", folder, backup, rollback_error)
+            raise
+    finally:
+        if swapped or not (moved_old and backup.exists()):
+            shutil.rmtree(staging_root, ignore_errors=True)
+        else:
+            shutil.rmtree(staged, ignore_errors=True)
+            logging.error("Could not restore %s; previous addon preserved in %s", folder, backup)
+
+
+def _ensure_unchanged(folder: Path, label: str) -> None:
+    if changed(folder):
+        raise AddonChangedError(f"you changed files in {label}. Updating replaces your changes.")
+
+
+def install_release(
+    entry: dict[str, Any],
+    chosen: dict[str, Any],
+    folder: Path,
+    *,
+    replace_changed: bool = True,
+) -> None:
     """Downloads the version's ZIP file, checks it against index.json, unpacks it and counts the install."""
     login, _, name = entry["id"].partition(".")
     data = addons_file(f"{entry['type']}s/{login}/{name}/{chosen['version']}/{name}.zip")
@@ -282,11 +458,27 @@ def install_release(entry: dict[str, Any], chosen: dict[str, Any], folder: Path)
         if entry["type"] == "config"
         else (read_manifest(folder) or {}).get("id")
     )
-    shutil.rmtree(folder, ignore_errors=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        archive.extractall(folder)
-    if entry["type"] != "config":
-        write_files_list(folder)
+
+    def populate(staged: Path) -> None:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
+            for info in archive.infolist():
+                if info.is_dir():
+                    _validate_archive_member(info.filename.rstrip("/") or ".", forbid_executables=False)
+                    continue
+                members.append((info, _validate_archive_member(info.filename, forbid_executables=True)))
+            for info, rel in members:
+                info.filename = rel.as_posix()
+                archive.extract(info, staged)
+        if entry["type"] != "config":
+            write_files_list(staged)
+
+    before_swap = (
+        None
+        if entry["type"] == "config" or replace_changed
+        else lambda: _ensure_unchanged(folder, str(entry.get("title") or entry["id"]))
+    )
+    _swap_staged(folder, populate, before_swap=before_swap)
     report_install(
         entry["id"], chosen["version"], "update" if str(was).casefold() == entry["id"].casefold() else "install"
     )
@@ -332,30 +524,48 @@ def check_not_official(manifest: dict[str, Any]) -> None:
         )
 
 
-def install_repository(repository: str, manifest: dict[str, Any], folder: Path) -> None:
+def install_repository(
+    repository: str,
+    manifest: dict[str, Any],
+    folder: Path,
+    *,
+    replace_changed: bool = True,
+) -> None:
     """Downloads the GitHub repository and unpacks it as the folder, with the repository in its manifest."""
     with zipfile.ZipFile(io.BytesIO(download(f"{repository}/archive/HEAD.zip"))) as archive:
-        files: dict[str, zipfile.ZipInfo] = {}
+        files: dict[str, tuple[zipfile.ZipInfo, PurePosixPath]] = {}
         for info in archive.infolist():
             # GitHub puts the repository in a folder of its own
-            path = info.filename.partition("/")[2]
-            if path and not info.is_dir() and not any(part.startswith(".") for part in path.split("/")):
-                files[path] = info
-        if MANIFEST not in files or json.loads(archive.read(files[MANIFEST])) != manifest:
+            raw_path = info.filename.partition("/")[2]
+            if not raw_path or info.is_dir():
+                continue
+            unified_parts = raw_path.replace("\\", "/").split("/")
+            has_traversal = "\\" in raw_path or any(part in (".", "..") for part in unified_parts)
+            if not has_traversal and any(part.startswith(".") for part in unified_parts if part):
+                continue
+            rel = _validate_archive_member(raw_path, forbid_executables=True)
+            files[rel.as_posix()] = (info, rel)
+        if MANIFEST not in files or json.loads(archive.read(files[MANIFEST][0])) != manifest:
             raise ValueError("the repository has just changed, try again in a few minutes")
-        if programs := [path for path in files if path.lower().endswith((".exe", ".dll"))]:
-            raise ValueError(f"addons can't include .exe or .dll files: {', '.join(programs)}")
         is_config = manifest["type"] == "config"
         main_file = DEFAULT_CONFIG_FILENAME if is_config else file_name(manifest["id"])
         if main_file.casefold() not in (path.casefold() for path in files):
             raise ValueError(f"it has no {main_file}")
-        shutil.rmtree(folder, ignore_errors=True)
-        for path, info in files.items():
-            info.filename = path
-            archive.extract(info, folder)
-    write_manifest(folder, {**manifest, "source": repository})
-    if manifest["type"] != "config":
-        write_files_list(folder)
+
+        def populate(staged: Path) -> None:
+            for info, rel in files.values():
+                info.filename = rel.as_posix()
+                archive.extract(info, staged)
+            write_manifest(staged, {**manifest, "source": repository})
+            if not is_config:
+                write_files_list(staged)
+
+        before_swap = (
+            None
+            if is_config or replace_changed
+            else lambda: _ensure_unchanged(folder, str(manifest.get("title") or manifest["id"]))
+        )
+        _swap_staged(folder, populate, before_swap=before_swap)
 
 
 def _config_id(config: Path) -> str | None:
@@ -387,9 +597,17 @@ def _replace_config(config: Path, new_config: Path, old_config: Path) -> Path:
         move_all(config, old_config)
         backup = _backup_config(config, old_config)
         move_all(new_config, config)
-    except OSError as e:
+    except BaseException as e:
+        rollback_error: OSError | None = None
         for source, target in reversed(moved):
-            target.rename(source)
+            try:
+                target.rename(source)
+            except OSError as re_err:
+                logging.error("Could not restore %s from %s: %s", source, target, re_err)
+                if rollback_error is None:
+                    rollback_error = re_err
+        if rollback_error is not None:
+            raise rollback_error from e
         if isinstance(e, PermissionError):
             raise OSError(
                 f"{e.filename} is in use, so nothing was changed.\nClose every program that has a file or folder in "
@@ -400,8 +618,16 @@ def _replace_config(config: Path, new_config: Path, old_config: Path) -> Path:
 
 
 def _stop_yasb_and_wait() -> None:
-    subprocess.run(["yasbc", "stop", "--silent"], creationflags=subprocess.CREATE_NO_WINDOW, check=False)
     deadline = time.monotonic() + 15
+    try:
+        subprocess.run(
+            ["yasbc", "stop", "--silent"],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        logging.warning("Timed out waiting for 'yasbc stop --silent'")
     while is_process_running("yasb.exe"):
         if time.monotonic() > deadline:
             raise OSError("YASB did not stop")
@@ -413,18 +639,28 @@ def install_config(config: Path, unpack: Callable[[Path], None]) -> Path:
     where the old config is saved."""
     config.mkdir(parents=True, exist_ok=True)
     # Beside the config, as only there it can be moved
-    with TemporaryDirectory(dir=config.resolve().parent, ignore_cleanup_errors=True) as folder:
-        new_config, old_config = Path(folder, "new"), Path(folder, "old")
-        old_config.mkdir()
+    folder = Path(tempfile.mkdtemp(dir=config.resolve().parent))
+    new_config, old_config = folder / "new", folder / "old"
+    old_config.mkdir()
+    swapped = False
+    try:
         unpack(new_config)
         was_running = is_process_running("yasb.exe")
         try:
             if was_running:
                 _stop_yasb_and_wait()
-            return _replace_config(config, new_config, old_config)
+            backup = _replace_config(config, new_config, old_config)
+            swapped = True
+            return backup
         finally:
             if was_running:
                 subprocess.Popen(["yasb.exe"])
+    finally:
+        if swapped or not any(old_config.iterdir()):
+            shutil.rmtree(folder, ignore_errors=True)
+        else:
+            shutil.rmtree(new_config, ignore_errors=True)
+            logging.error("Could not fully restore config; remaining files preserved in %s", old_config)
 
 
 def install(addon_id: str, kind: str, unpack: Callable[[Path], None]) -> Path | None:
@@ -436,17 +672,20 @@ def install(addon_id: str, kind: str, unpack: Callable[[Path], None]) -> Path | 
 
 
 def copy_builtin(widget: str, settings: str | None) -> Path:
-    """Copies YASB's own widget to the user's widgets: whole without settings, otherwise as that settings copy; returns
-    its folder."""
+    """Copies YASB's own widget to the user's widgets atomically via staging: whole without settings,
+    otherwise as that settings copy; returns its folder."""
     source = widget_files.BUILTIN_WIDGETS_DIR / widget
     folder = target(widget, "widget")
-    shutil.rmtree(folder, ignore_errors=True)
-    if settings is None:
-        shutil.copytree(source, folder)
-    else:
-        folder.mkdir(parents=True)
-        (folder / f"{widget}.qml").write_text(settings, encoding="utf-8")
-    write_manifest(folder, builtin_manifests()[widget])
+    manifest = builtin_manifests()[widget]
+
+    def populate(staged: Path) -> None:
+        if settings is None:
+            shutil.copytree(source, staged, dirs_exist_ok=True)
+        else:
+            _atomic_write_text(staged / f"{widget}.qml", settings)
+        write_manifest(staged, manifest)
+
+    _swap_staged(folder, populate)
     return folder
 
 
@@ -490,16 +729,18 @@ def newer(folder: Path, data: dict[str, Any]) -> int | str:
     return "up to date" if current == entry["version"] else entry["version"]
 
 
-def update(folder: Path, data: dict[str, Any]) -> str:
+def update(folder: Path, data: dict[str, Any], *, replace_changed: bool = True) -> str:
     """Updates a widget or addon that newer found an update for."""
+    if not replace_changed:
+        _ensure_unchanged(folder, title(folder, data))
     if "source" in data:
         manifest = repository_manifest(str(data["source"]))
-        install_repository(str(data["source"]), manifest, folder)
+        install_repository(str(data["source"]), manifest, folder, replace_changed=replace_changed)
         return f"updated to v{manifest['version']}"
     if "." in str(data.get("id")):
         entry = addons_index()[str(data["id"]).casefold()]
         chosen = release(entry)
-        install_release(entry, chosen, folder)
+        install_release(entry, chosen, folder, replace_changed=replace_changed)
         return f"updated to v{chosen['version']}"
     widget = folder.name
     entry = builtin_manifest(widget)
@@ -509,11 +750,11 @@ def update(folder: Path, data: dict[str, Any]) -> str:
     builtin_file = widget_files.BUILTIN_WIDGETS_DIR / builtin / f"{builtin}.qml"
     path = folder / file_name(widget)
     old, text = path.read_text(encoding="utf-8"), builtin_file.read_text(encoding="utf-8")
-    if not re.search(rf"^{builtin}\s*\{{", old, re.MULTILINE) or not has_settings(text):
+    if not is_settings_copy(builtin, old) or not has_settings(text):
         current = data.get("version")
         return f"full copy of v{current}, YASB has v{version}. Use install {builtin} --full --force to replace it"
     copy, dropped = refresh_copy(builtin, old, text)
-    path.write_text(copy, encoding="utf-8")
+    _atomic_write_text(path, copy)
     write_manifest(path.parent, entry)
     note = f". Removed settings: {', '.join(dropped)}" if dropped else ""
     return f"updated to v{version}{note}"

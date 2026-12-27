@@ -1,10 +1,23 @@
+import functools
 import hashlib
 import os
 import threading
 import time
+from collections.abc import Callable
 from contextlib import suppress
 
-from PyQt6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import (
+    QCoreApplication,
+    QObject,
+    QRunnable,
+    QSize,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    pyqtProperty,
+    pyqtSignal,
+)
 from PyQt6.QtGui import QImage, QImageIOHandler, QImageReader
 
 from core.utils.qml import qml_property
@@ -14,6 +27,10 @@ FOLDER = app_data_path("services/wallpapers/thumbnails")
 MAX_BYTES = 100 * 1024 * 1024
 MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 CACHE_VERSION = 1
+_DRAIN_TIMEOUT_MS = 3000
+
+_inflight_lock = threading.Lock()
+_inflight: dict[str, threading.Event] = {}
 
 
 def key(image_path: str, width: int, height: int) -> str | None:
@@ -48,7 +65,12 @@ def prune() -> None:
     try:
         with os.scandir(FOLDER) as scan:
             for entry in scan:
-                stat = entry.stat()
+                if not entry.name.endswith(".png"):
+                    continue
+                try:
+                    stat = entry.stat()
+                except OSError:
+                    continue
                 entries.append((stat.st_mtime, stat.st_size, entry.path))
     except OSError:
         return
@@ -95,39 +117,130 @@ def cached_file(image_path: str, width: int, height: int) -> str:
 
 def thumbnail_file(image_path: str, width: int, height: int) -> str:
     """The cached thumbnail of *image_path* at *width* x *height*, made now when missing; "" when it can't be read."""
-    if path := cached_file(image_path, width, height):
-        return path
     name = key(image_path, width, height)
-    image = _render(image_path, width, height)
-    if name is None or image.isNull():
+    if name is None:
         return ""
-    save(name, image)
-    return cached_file(image_path, width, height)
+    path = os.path.join(FOLDER, name)
+    if os.path.exists(path):
+        return path
+
+    with _inflight_lock:
+        event = _inflight.get(name)
+        if event is None:
+            event = threading.Event()
+            _inflight[name] = event
+            owner = True
+        else:
+            owner = False
+
+    if not owner:
+        event.wait()
+        return path if os.path.exists(path) else ""
+
+    try:
+        if os.path.exists(path):
+            return path
+        image = _render(image_path, width, height)
+        if image.isNull():
+            return ""
+        save(name, image)
+        return path if os.path.exists(path) else ""
+    finally:
+        with _inflight_lock:
+            _inflight.pop(name, None)
+            event.set()
 
 
 class _Made(QObject):
-    finished = pyqtSignal(str, int, int, str)
+    finished = pyqtSignal(int, str)
 
 
 class _Job(QRunnable):
-    def __init__(self, image_path: str, width: int, height: int):
+    def __init__(
+        self,
+        req_id: int,
+        image_path: str,
+        width: int,
+        height: int,
+        pool: QThreadPool,
+        stop_event: threading.Event | None = None,
+    ):
         super().__init__()
+        self.setAutoDelete(False)
+        self._req_id = req_id
         self._request = (image_path, width, height)
+        self._pool = pool
+        self._cancel_event = threading.Event()
+        self._stop_event = stop_event
         self.signals = _Made()
 
+    def cancel(self) -> None:
+        self._cancel_event.set()
+
+    def _cancelled(self) -> bool:
+        return self._cancel_event.is_set() or (self._stop_event is not None and self._stop_event.is_set())
+
     def run(self) -> None:
-        self.signals.finished.emit(*self._request, thumbnail_file(*self._request))
+        try:
+            if self._cancelled():
+                return
+            file = thumbnail_file(*self._request)
+            if self._cancelled():
+                return
+            self.signals.finished.emit(self._req_id, file)
+        finally:
+            with _jobs_lock:
+                _live_jobs.discard(self)
 
 
 _pool: QThreadPool | None = None
+_pool_stop: threading.Event | None = None
+_jobs_lock = threading.Lock()
+_live_jobs: set[_Job] = set()
 
 
-def _jobs() -> QThreadPool:
-    global _pool
-    if _pool is None:
+def _drain_jobs() -> None:
+    global _pool, _pool_stop
+    pool, _pool = _pool, None
+    stop, _pool_stop = _pool_stop, None
+    if app := QCoreApplication.instance():
+        with suppress(TypeError, RuntimeError):
+            app.aboutToQuit.disconnect(_drain_jobs)
+    if stop is not None:
+        stop.set()
+    if pool is not None:
+        pool.clear()
+        if pool.waitForDone(_DRAIN_TIMEOUT_MS):
+            with _jobs_lock:
+                _live_jobs.clear()
+
+
+def _jobs() -> tuple[QThreadPool, threading.Event]:
+    global _pool, _pool_stop
+    if _pool is None or _pool_stop is None:
         _pool = QThreadPool()
         _pool.setMaxThreadCount(2)
-    return _pool
+        _pool_stop = threading.Event()
+        if app := QCoreApplication.instance():
+            app.aboutToQuit.connect(_drain_jobs)
+    return _pool, _pool_stop
+
+
+def _cancel_job(job: _Job, slot: Callable[[int, str], None] | None = None) -> None:
+    job.cancel()
+    if slot is not None:
+        with suppress(TypeError, RuntimeError):
+            job.signals.finished.disconnect(slot)
+    if job._pool.tryTake(job):  # pyright: ignore[reportPrivateUsage]
+        with _jobs_lock:
+            _live_jobs.discard(job)
+
+
+def _cancel_job_ref(job_ref: list[_Job | None]) -> None:
+    job = job_ref[0]
+    if job is not None:
+        job_ref[0] = None
+        _cancel_job(job)
 
 
 class WallpaperThumbnail(QObject):
@@ -142,7 +255,9 @@ class WallpaperThumbnail(QObject):
         self._path = ""
         self._size = QSize()
         self._source = QUrl()
-        self._job: _Job | None = None
+        self._req_id = 0
+        self._job_ref: list[_Job | None] = [None]
+        self.destroyed.connect(functools.partial(_cancel_job_ref, self._job_ref))
         # QML sets path and size one after the other, so the thumbnail is looked up once both are in
         self._update_timer = QTimer(self)
         self._update_timer.setSingleShot(True)
@@ -181,21 +296,31 @@ class WallpaperThumbnail(QObject):
             self._source = source
             self.sourceChanged.emit()
 
+    def _cancel_current_job(self) -> None:
+        job = self._job_ref[0]
+        if job is not None:
+            self._job_ref[0] = None
+            _cancel_job(job, self._on_made)
+
     def _update(self) -> None:
-        self._job = None
+        self._req_id += 1
+        req_id = self._req_id
+        self._cancel_current_job()
         width, height = self._size.width(), self._size.height()
         if not self._path or width <= 0 or height <= 0:
             self._show("")
             return
-        if file := cached_file(self._path, width, height):
-            self._show(file)
-            return
         self._show("")
-        self._job = _Job(self._path, width, height)
-        self._job.signals.finished.connect(self._on_made)
-        _jobs().start(self._job)
+        pool, stop_event = _jobs()
+        job = _Job(req_id, self._path, width, height, pool, stop_event)
+        job.signals.finished.connect(self._on_made)
+        self._job_ref[0] = job
+        with _jobs_lock:
+            _live_jobs.add(job)
+        pool.start(job)
 
-    def _on_made(self, image_path: str, width: int, height: int, file: str) -> None:
-        if (image_path, width, height) == (self._path, self._size.width(), self._size.height()):
-            self._job = None
-            self._show(file)
+    def _on_made(self, req_id: int, file: str) -> None:
+        if req_id != self._req_id:
+            return
+        self._job_ref[0] = None
+        self._show(file)

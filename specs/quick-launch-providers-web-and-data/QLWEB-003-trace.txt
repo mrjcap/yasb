@@ -1,0 +1,131 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 80 and seed 4407434110760990880 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 3960] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\quick-launch-providers-web-and-data\QuickLaunchWebProviders.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module QuickLaunchWebProviders
+Starting... (2026-12-22 19:48:16)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:48:17.
+Error: Invariant PersistedMatchesLatestMemInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ memVer = 0
+/\ shutdown = FALSE
+/\ lockOwner = [state |-> "none"]
+/\ clobberedActiveGen = FALSE
+/\ mSnapVer = [m1 |-> 0, m2 |-> 0]
+/\ persistedVer = 0
+/\ staleSpawned = FALSE
+/\ activeGen = 2
+/\ stalePersistWrite = FALSE
+/\ nextTs = 1
+/\ wPhase = [w1 |-> "Idle", w2 |-> "Idle"]
+/\ memTs = 0
+/\ diskTs = 0
+/\ staleDiskWrite = FALSE
+/\ mutDoneCount = 0
+/\ wTs = [w1 |-> 0, w2 |-> 0]
+/\ errAfterShutdown = FALSE
+/\ wGen = [w1 |-> 0, w2 |-> 0]
+/\ mPhase = [m1 |-> "Idle", m2 |-> "Idle"]
+/\ gen = 0
+
+State 2: <MutatorUpdateMem line 213, col 5 to line 226, col 88 of module QuickLaunchWebProviders>
+/\ memVer = 1
+/\ shutdown = FALSE
+/\ lockOwner = [state |-> "none"]
+/\ clobberedActiveGen = FALSE
+/\ mSnapVer = [m1 |-> 1, m2 |-> 0]
+/\ persistedVer = 0
+/\ staleSpawned = FALSE
+/\ activeGen = 2
+/\ stalePersistWrite = FALSE
+/\ nextTs = 1
+/\ wPhase = [w1 |-> "Idle", w2 |-> "Idle"]
+/\ memTs = 0
+/\ diskTs = 0
+/\ staleDiskWrite = FALSE
+/\ mutDoneCount = 0
+/\ wTs = [w1 |-> 0, w2 |-> 0]
+/\ errAfterShutdown = FALSE
+/\ wGen = [w1 |-> 0, w2 |-> 0]
+/\ mPhase = [m1 |-> "Snap", m2 |-> "Idle"]
+/\ gen = 0
+
+State 3: <MutatorUpdateMem line 213, col 5 to line 226, col 88 of module QuickLaunchWebProviders>
+/\ memVer = 2
+/\ shutdown = FALSE
+/\ lockOwner = [state |-> "none"]
+/\ clobberedActiveGen = FALSE
+/\ mSnapVer = [m1 |-> 1, m2 |-> 2]
+/\ persistedVer = 0
+/\ staleSpawned = FALSE
+/\ activeGen = 2
+/\ stalePersistWrite = FALSE
+/\ nextTs = 1
+/\ wPhase = [w1 |-> "Idle", w2 |-> "Idle"]
+/\ memTs = 0
+/\ diskTs = 0
+/\ staleDiskWrite = FALSE
+/\ mutDoneCount = 0
+/\ wTs = [w1 |-> 0, w2 |-> 0]
+/\ errAfterShutdown = FALSE
+/\ wGen = [w1 |-> 0, w2 |-> 0]
+/\ mPhase = [m1 |-> "Snap", m2 |-> "Snap"]
+/\ gen = 0
+
+State 4: <MutatorFlushDisk line 230, col 5 to line 242, col 69 of module QuickLaunchWebProviders>
+/\ memVer = 2
+/\ shutdown = FALSE
+/\ lockOwner = [state |-> "none"]
+/\ clobberedActiveGen = FALSE
+/\ mSnapVer = [m1 |-> 1, m2 |-> 2]
+/\ persistedVer = 2
+/\ staleSpawned = FALSE
+/\ activeGen = 2
+/\ stalePersistWrite = FALSE
+/\ nextTs = 1
+/\ wPhase = [w1 |-> "Idle", w2 |-> "Idle"]
+/\ memTs = 0
+/\ diskTs = 0
+/\ staleDiskWrite = FALSE
+/\ mutDoneCount = 1
+/\ wTs = [w1 |-> 0, w2 |-> 0]
+/\ errAfterShutdown = FALSE
+/\ wGen = [w1 |-> 0, w2 |-> 0]
+/\ mPhase = [m1 |-> "Snap", m2 |-> "Done"]
+/\ gen = 0
+
+State 5: <MutatorFlushDisk line 230, col 5 to line 242, col 69 of module QuickLaunchWebProviders>
+/\ memVer = 2
+/\ shutdown = FALSE
+/\ lockOwner = [state |-> "none"]
+/\ clobberedActiveGen = FALSE
+/\ mSnapVer = [m1 |-> 1, m2 |-> 2]
+/\ persistedVer = 1
+/\ staleSpawned = FALSE
+/\ activeGen = 2
+/\ stalePersistWrite = TRUE
+/\ nextTs = 1
+/\ wPhase = [w1 |-> "Idle", w2 |-> "Idle"]
+/\ memTs = 0
+/\ diskTs = 0
+/\ staleDiskWrite = FALSE
+/\ mutDoneCount = 2
+/\ wTs = [w1 |-> 0, w2 |-> 0]
+/\ errAfterShutdown = FALSE
+/\ wGen = [w1 |-> 0, w2 |-> 0]
+/\ mPhase = [m1 |-> "Done", m2 |-> "Done"]
+/\ gen = 0
+
+456 states generated, 267 distinct states found, 175 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 7 and the 95th percentile is 6).
+Finished in 00s at (2026-12-22 19:48:17)
+

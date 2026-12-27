@@ -6,6 +6,9 @@ import Yasb
 Window {
     id: popup
 
+    // Logical bar window owner for autohide tracking while transientParent stays null
+    property QtObject ownerBar: null
+    property QtObject _placedOwnerBar: null
     // How far place() moves the window from where it puts it next to the bar
     property real horizontalOffset: 0
     property real verticalOffset: 0
@@ -14,6 +17,7 @@ Window {
     // "left" or "right" on a horizontal bar, "top" or "bottom" on a vertical one, centred for anything else. Then it
     // adds the offsets and keeps the window 8 px inside the screen.
     function place(item: Item, edge: string, gap: real, alignment: string) {
+        _placedOwnerBar = item?.Window.window ?? null
         const start = item.mapToGlobal(0, 0)
         let px
         let py
@@ -52,10 +56,12 @@ Window {
         }
 
         const screen = item.Screen
+        if (!screen)
+            return
         x = Math.round(Math.max(screen.virtualX + 8,
             Math.min(px + horizontalOffset, screen.virtualX + screen.width - width - 8)))
         y = Math.round(Math.max(screen.virtualY + 8,
-            Math.min(py + verticalOffset, screen.virtualY + screen.desktopAvailableHeight - height - 8)))
+            Math.min(py + verticalOffset, screen.virtualY + screen.height - height - 8)))
     }
 
     // A window owned by the bar would be destroyed by Windows together with it, before QML cleans up

@@ -62,8 +62,10 @@ Window {
     height: 620
 
     Component.onCompleted: {
-        x = screen.virtualX + (screen.width - width) / 2
-        y = screen.virtualY + (screen.height - height) / 2
+        if (screen) {
+            x = screen.virtualX + (screen.width - width) / 2
+            y = screen.virtualY + (screen.height - height) / 2
+        }
     }
 
     SwipeView {

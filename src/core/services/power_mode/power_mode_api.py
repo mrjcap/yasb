@@ -1,4 +1,5 @@
 import ctypes
+import logging
 from collections.abc import Callable
 from ctypes import byref, wintypes
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from core.utils.win32.constants import ERROR_SUCCESS, GUID_POWERSCHEME_PERSONALI
 from core.utils.win32.structs import GUID
 from core.utils.win32.undocumented import POWER_MODE_BALANCED, POWER_MODE_BEST_EFFICIENCY, POWER_MODE_BEST_PERFORMANCE
 from core.utils.worker import run_in_worker
+
+logger = logging.getLogger(__name__)
 
 _NO_SUBGROUP = GUID.from_string("fea3413e-7e05-4911-9a71-700331f1c294")
 _BALANCED_PERSONALITY = 2
@@ -98,6 +101,9 @@ class PowerModes(QObject):
         self._state = _Modes()
         self._loading = False
         self._error = ""
+        self._active_source = ""
+        self._refresh_pending = False
+        self._pending_modes: dict[str, str] = {}
         self.refresh()
 
     @qml_property("QVariantList", constant=True)
@@ -127,24 +133,52 @@ class PowerModes(QObject):
     @pyqtSlot()
     def refresh(self) -> None:
         if self._loading:
+            self._refresh_pending = True
             return
-        self._start()
-        run_in_worker(_read_modes, self._receive, "Could not read Windows power modes.")
+        self._launch(_read_modes, self._receive, "Could not read Windows power modes.")
 
     @pyqtSlot(str, str)
     def setMode(self, mode_id: str, source: str) -> None:
-        if self._loading or not self._state.supported:
+        if not self._loading and not self._state.supported:
             return
         if mode_id not in _MODES or source not in ("ac", "dc"):
-            self._error = "Invalid power mode or power source."
-            self.changed.emit()
+            if not self._loading:
+                self._error = "Invalid power mode or power source."
+                self.changed.emit()
             return
-        self._start()
-        run_in_worker(
+        if self._loading:
+            self._pending_modes[source] = mode_id
+            return
+        self._launch(
             lambda: _set_mode(mode_id, source),
             lambda result, error: self._receive(result, error, mode_id, source),
             "Could not change the power mode.",
+            active_source=source,
         )
+
+    def _launch(
+        self,
+        work: Callable[[], object],
+        done: Callable[[object, str], None],
+        failure: str,
+        *,
+        active_source: str = "",
+    ) -> None:
+        self._active_source = active_source
+        self._start()
+        if sip.isdeleted(self):
+            return
+        try:
+            run_in_worker(work, done, failure)
+        except RuntimeError:
+            logger.warning("Could not start worker thread: %s", failure, exc_info=True)
+            self._loading = False
+            self._active_source = ""
+            self._refresh_pending = False
+            self._pending_modes.clear()
+            self._error = failure
+            if not sip.isdeleted(self):
+                self.changed.emit()
 
     def _start(self) -> None:
         self._loading = True
@@ -161,4 +195,22 @@ class PowerModes(QObject):
                 error = "Windows did not apply the requested power mode."
         self._error = error
         self._loading = False
+        self._active_source = ""
+        pending_refresh, self._refresh_pending = self._refresh_pending, False
+        pending_modes, self._pending_modes = self._pending_modes, {}
         self.changed.emit()
+        if sip.isdeleted(self):
+            return
+        if self._loading:
+            for pending_source, pending_mode in pending_modes.items():
+                if pending_source not in self._pending_modes and pending_source != self._active_source:
+                    self._pending_modes[pending_source] = pending_mode
+            return
+        if pending_modes and self._state.supported:
+            next_source, next_mode = next(iter(pending_modes.items()))
+            del pending_modes[next_source]
+            self._pending_modes.update(pending_modes)
+            self.setMode(next_mode, next_source)
+            return
+        if pending_refresh:
+            self.refresh()

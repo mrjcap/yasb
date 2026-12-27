@@ -471,7 +471,7 @@ Label {
             color: clock.settings.popupDividerColor
 
             Rectangle {
-                width: parent.width * timerCard.secondsLeft / timerCard.model.duration
+                width: timerCard.model?.duration > 0 ? parent.width * timerCard.secondsLeft / timerCard.model.duration : 0
                 height: 2
                 radius: 1
                 color: timerCard.paused ? clock.settings.popupOffTextColor : clock.settings.accentColor
@@ -643,8 +643,8 @@ Label {
     property int minute: 0
 
     // {id, time, text, on}
-    readonly property var alarmCards: date && alarms.alarms.map(alarm => ({ id: alarm.id,
-        time: timeText(new Date(2000, 0, 1, alarm.hour, alarm.minute)), text: alarmText(alarm), on: alarm.on }))
+    readonly property var alarmCards: date ? alarms.alarms.map(alarm => ({ id: alarm.id,
+        time: timeText(new Date(2000, 0, 1, alarm.hour, alarm.minute)), text: alarmText(alarm), on: alarm.on })) : []
 
     // {name, zone, saved}, saved for those added in the popup
     readonly property var cities: {
@@ -739,10 +739,14 @@ Label {
     }
 
     function ringTitle(ring: var): string {
+        if (!ring)
+            return ""
         return ring.name || (ring.kind === "timer" ? "Time's up" : timeText(ring.at))
     }
 
     function ringText(ring: var): string {
+        if (!ring)
+            return ""
         if (ring.kind === "alarm")
             return ring.name ? timeText(ring.at) : ""
         return durationText(ring.duration)
@@ -785,6 +789,8 @@ Label {
 
     function editAlarm(id: int) {
         const alarm = alarms.alarms.find(item => item.id === id)
+        if (!alarm)
+            return
         openEditor(id, alarm.hour, alarm.minute, alarm.days, alarm.name)
     }
 
@@ -878,6 +884,8 @@ Label {
             ringWindow.appear()
     }
     Component.onDestruction: {
+        tick.stop()
+        ringFade.stop()
         calendar.hide()
         ringWindow.hide()
     }
@@ -906,8 +914,18 @@ Label {
             if (!clock.Window.window?.visible)
                 calendar.hide()
         }
-        function onXChanged() { if (calendar.visible) clock.placePopup() }
-        function onYChanged() { if (calendar.visible) clock.placePopup() }
+        function onXChanged() {
+            if (calendar.visible)
+                clock.placePopup()
+            if (ringWindow.visible)
+                ringWindow.placeRing()
+        }
+        function onYChanged() {
+            if (calendar.visible)
+                clock.placePopup()
+            if (ringWindow.visible)
+                ringWindow.placeRing()
+        }
     }
 
     Grid {
@@ -974,7 +992,10 @@ Label {
         property var ring: ({ kind: "alarm", name: "", at: 0 })
 
         function appear() {
-            ring = alarms.ringing
+            const current = alarms.ringing
+            if (!current)
+                return
+            ring = current
             placeRing()
             ringFade.to = 1
             ringFade.restart()
@@ -991,7 +1012,7 @@ Label {
         }
 
         objectName: "ringing"
-        title: ring.kind === "timer" ? "Timer" : "Alarm"
+        title: ring?.kind === "timer" ? "Timer" : "Alarm"
         width: clock.settings.popupWidth
         height: ringContent.implicitHeight + 32
         // Never takes focus while you type
@@ -1015,8 +1036,9 @@ Label {
         Connections {
             target: alarms
             function onRingingChanged() {
-                if (clock.rings)
-                    ringWindow.ring = alarms.ringing
+                const current = alarms.ringing
+                if (current)
+                    ringWindow.ring = current
             }
         }
 
@@ -1055,7 +1077,7 @@ Label {
 
                         Glyph {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: ringWindow.ring.kind === "timer" ? clock.settings.icons.timer : clock.settings.icons.alarm
+                            text: ringWindow.ring?.kind === "timer" ? clock.settings.icons.timer : clock.settings.icons.alarm
                             font.pixelSize: 14
                         }
 
@@ -1382,7 +1404,7 @@ Label {
                             required property string modelData
                             required property int index
 
-                            width: ListView.view.width
+                            width: ListView.view?.width ?? 0
                             text: modelData
                             chosen: ListView.isCurrentItem
                             onClicked: halfList.currentIndex = index

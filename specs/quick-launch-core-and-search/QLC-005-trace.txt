@@ -1,0 +1,233 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 112 and seed 8929167322389106906 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 13760] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\quick-launch-core-and-search\QuickLaunchCore.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module QuickLaunchCore
+Starting... (2026-12-23 20:28:58)
+Implied-temporal checking--satisfiability problem has 5 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 20:28:58.
+Error: Invariant NoDestroyRunningWorkerInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ wRetiringPinned = FALSE
+/\ nextQid = 1
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ providersStopped = FALSE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ workerDestroyedRunningFault = FALSE
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 0, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = FALSE
+/\ wShutdown = FALSE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+State 2: <ServiceStop line 330, col 5 to line 356, col 9 of module QuickLaunchCore>
+/\ wActive = [qid |-> 0, gen |-> 1, cancelled |-> FALSE, idx |-> 0, phase |-> "Idle"]
+/\ wRetiringPinned = FALSE
+/\ nextQid = 1
+/\ emitAfterStopFault = FALSE
+/\ staleOverwriteFault = FALSE
+/\ crossCancelFault = FALSE
+/\ retiredCallFault = FALSE
+/\ providersStopped = TRUE
+/\ retiredResultFault = FALSE
+/\ tornIterFault = FALSE
+/\ wExited = FALSE
+/\ activeQid = 0
+/\ workerDestroyedRunningFault = TRUE
+/\ retiredGens = {}
+/\ finishedQueue = {}
+/\ svcGen = 1
+/\ searches = [s1 |-> [pending |-> 0, lastQid |-> 0], s2 |-> [pending |-> 0, lastQid |-> 0]]
+/\ svcStopped = TRUE
+/\ wShutdown = TRUE
+/\ wPending = [qid |-> 0, gen |-> 1, cancelled |-> FALSE]
+
+The coverage statistics at 2026-12-23 20:28:58
+<Init line 125, col 1 to line 125, col 4 of module QuickLaunchCore>: 1:1
+  line 126, col 5 to line 145, col 42 of module QuickLaunchCore: 1
+<SearchSubmit line 148, col 1 to line 148, col 15 of module QuickLaunchCore>: 10:20
+  line 149, col 8 to line 149, col 18 of module QuickLaunchCore: 56
+  |line 149, col 9 to line 149, col 18 of module QuickLaunchCore: 36
+  line 150, col 8 to line 150, col 28 of module QuickLaunchCore: 20
+  |line 150, col 8 to line 150, col 14 of module QuickLaunchCore: 36
+  |line 150, col 19 to line 150, col 28 of module QuickLaunchCore: 36
+  line 154, col 12 to line 154, col 33 of module QuickLaunchCore: 20
+  line 155, col 12 to line 155, col 27 of module QuickLaunchCore: 20
+  line 156, col 12 to line 159, col 53 of module QuickLaunchCore: 20
+  line 160, col 15 to line 160, col 23 of module QuickLaunchCore: 20
+  line 161, col 17 to line 161, col 47 of module QuickLaunchCore: 0
+  line 163, col 16 to line 165, col 38 of module QuickLaunchCore: 20
+  |line 163, col 27 to line 165, col 38 of module QuickLaunchCore: 20
+  ||line 163, col 30 to line 163, col 45 of module QuickLaunchCore: 20
+  ||line 164, col 32 to line 164, col 66 of module QuickLaunchCore: 2
+  ||line 165, col 32 to line 165, col 38 of module QuickLaunchCore: 18
+  line 166, col 16 to line 166, col 77 of module QuickLaunchCore: 20
+  line 167, col 12 to line 171, col 13 of module QuickLaunchCore: 20
+<SearchDeactivate line 174, col 1 to line 174, col 19 of module QuickLaunchCore>: 4:33
+  line 175, col 8 to line 175, col 18 of module QuickLaunchCore: 58
+  |line 175, col 9 to line 175, col 18 of module QuickLaunchCore: 36
+  line 176, col 9 to line 176, col 32 of module QuickLaunchCore: 47
+  |line 176, col 9 to line 176, col 27 of module QuickLaunchCore: 36
+  line 176, col 37 to line 176, col 50 of module QuickLaunchCore: 58
+  |line 176, col 37 to line 176, col 45 of module QuickLaunchCore: 36
+  line 183, col 12 to line 183, col 64 of module QuickLaunchCore: 33
+  line 184, col 15 to line 184, col 27 of module QuickLaunchCore: 33
+  |line 178, col 29 to line 180, col 37 of module QuickLaunchCore: 33
+  ||line 178, col 32 to line 178, col 48 of module QuickLaunchCore: 33
+  ||line 179, col 34 to line 179, col 72 of module QuickLaunchCore: 33
+  |||line 179, col 34 to line 179, col 47 of module QuickLaunchCore: 33
+  |||line 179, col 52 to line 179, col 72 of module QuickLaunchCore: 22
+  line 188, col 17 to line 192, col 59 of module QuickLaunchCore: 22
+  line 193, col 16 to line 195, col 38 of module QuickLaunchCore: 22
+  |line 193, col 27 to line 195, col 38 of module QuickLaunchCore: 22
+  ||line 193, col 30 to line 193, col 45 of module QuickLaunchCore: 22
+  ||line 194, col 32 to line 194, col 66 of module QuickLaunchCore: 6
+  ||line 195, col 32 to line 195, col 38 of module QuickLaunchCore: 16
+  line 196, col 16 to line 196, col 38 of module QuickLaunchCore: 22
+  line 198, col 16 to line 198, col 61 of module QuickLaunchCore: 11
+  line 199, col 16 to line 199, col 57 of module QuickLaunchCore: 11
+  line 200, col 12 to line 204, col 13 of module QuickLaunchCore: 33
+<Reconfigure line 207, col 1 to line 207, col 11 of module QuickLaunchCore>: 5:11
+  line 208, col 8 to line 208, col 18 of module QuickLaunchCore: 29
+  |line 208, col 9 to line 208, col 18 of module QuickLaunchCore: 18
+  line 209, col 8 to line 209, col 30 of module QuickLaunchCore: 11
+  |line 209, col 8 to line 209, col 13 of module QuickLaunchCore: 18
+  |line 209, col 17 to line 209, col 30 of module QuickLaunchCore: 18
+  line 210, col 8 to line 210, col 47 of module QuickLaunchCore: 11
+  line 211, col 8 to line 211, col 27 of module QuickLaunchCore: 11
+  line 212, col 8 to line 213, col 97 of module QuickLaunchCore: 11
+  line 214, col 11 to line 214, col 34 of module QuickLaunchCore: 11
+  line 218, col 13 to line 222, col 29 of module QuickLaunchCore: 11
+  line 223, col 12 to line 225, col 34 of module QuickLaunchCore: 11
+  |line 223, col 23 to line 225, col 34 of module QuickLaunchCore: 11
+  ||line 223, col 26 to line 223, col 41 of module QuickLaunchCore: 11
+  ||line 224, col 28 to line 224, col 62 of module QuickLaunchCore: 3
+  ||line 225, col 28 to line 225, col 34 of module QuickLaunchCore: 8
+  line 226, col 12 to line 226, col 34 of module QuickLaunchCore: 11
+  line 228, col 12 to line 228, col 63 of module QuickLaunchCore: 0
+  line 229, col 8 to line 233, col 9 of module QuickLaunchCore: 11
+<WorkerDequeue line 236, col 1 to line 236, col 13 of module QuickLaunchCore>: 8:8
+  line 237, col 8 to line 237, col 15 of module QuickLaunchCore: 26
+  |line 237, col 9 to line 237, col 15 of module QuickLaunchCore: 18
+  line 238, col 8 to line 238, col 22 of module QuickLaunchCore: 26
+  |line 238, col 8 to line 238, col 18 of module QuickLaunchCore: 18
+  line 239, col 22 to line 239, col 38 of module QuickLaunchCore: 23
+  |line 239, col 22 to line 239, col 33 of module QuickLaunchCore: 15
+  line 240, col 11 to line 240, col 19 of module QuickLaunchCore: 8
+  line 242, col 12 to line 242, col 26 of module QuickLaunchCore: 0
+  line 243, col 12 to line 243, col 34 of module QuickLaunchCore: 0
+  line 244, col 12 to line 244, col 28 of module QuickLaunchCore: 0
+  line 246, col 12 to line 252, col 12 of module QuickLaunchCore: 8
+  line 253, col 12 to line 253, col 34 of module QuickLaunchCore: 8
+  line 254, col 12 to line 254, col 28 of module QuickLaunchCore: 8
+  line 255, col 8 to line 260, col 9 of module QuickLaunchCore: 8
+<WorkerStepProvider line 263, col 1 to line 263, col 18 of module QuickLaunchCore>: 3:3
+  line 264, col 8 to line 264, col 15 of module QuickLaunchCore: 21
+  |line 264, col 9 to line 264, col 15 of module QuickLaunchCore: 18
+  line 265, col 8 to line 265, col 23 of module QuickLaunchCore: 21
+  |line 265, col 8 to line 265, col 18 of module QuickLaunchCore: 18
+  line 266, col 8 to line 266, col 32 of module QuickLaunchCore: 6
+  |line 266, col 8 to line 266, col 20 of module QuickLaunchCore: 3
+  line 267, col 11 to line 267, col 27 of module QuickLaunchCore: 3
+  line 269, col 12 to line 269, col 32 of module QuickLaunchCore: 0
+  line 270, col 12 to line 270, col 37 of module QuickLaunchCore: 0
+  line 272, col 12 to line 272, col 82 of module QuickLaunchCore: 3
+  line 273, col 15 to line 273, col 29 of module QuickLaunchCore: 3
+  line 274, col 17 to line 274, col 53 of module QuickLaunchCore: 3
+  line 275, col 17 to line 275, col 73 of module QuickLaunchCore: 0
+  line 276, col 8 to line 281, col 9 of module QuickLaunchCore: 3
+<WorkerEmit line 284, col 1 to line 284, col 10 of module QuickLaunchCore>: 0:0
+  line 285, col 8 to line 285, col 15 of module QuickLaunchCore: 18
+  line 286, col 8 to line 286, col 23 of module QuickLaunchCore: 18
+  line 287, col 8 to line 287, col 42 of module QuickLaunchCore: 3
+  line 288, col 8 to line 288, col 87 of module QuickLaunchCore: 0
+  line 289, col 8 to line 289, col 28 of module QuickLaunchCore: 0
+  line 290, col 8 to line 295, col 9 of module QuickLaunchCore: 0
+<ServiceStop line 329, col 1 to line 329, col 11 of module QuickLaunchCore>: 8:18
+  line 330, col 8 to line 330, col 18 of module QuickLaunchCore: 28
+  |line 330, col 9 to line 330, col 18 of module QuickLaunchCore: 18
+  line 331, col 8 to line 331, col 25 of module QuickLaunchCore: 10
+  |line 331, col 22 to line 331, col 25 of module QuickLaunchCore: 18
+  line 332, col 8 to line 332, col 51 of module QuickLaunchCore: 10
+  |line 332, col 28 to line 332, col 51 of module QuickLaunchCore: 18
+  line 333, col 8 to line 333, col 24 of module QuickLaunchCore: 10
+  |line 333, col 21 to line 333, col 24 of module QuickLaunchCore: 18
+  line 334, col 8 to line 336, col 30 of module QuickLaunchCore: 10
+  |line 334, col 19 to line 336, col 30 of module QuickLaunchCore: 18
+  ||line 334, col 22 to line 334, col 37 of module QuickLaunchCore: 18
+  ||line 335, col 24 to line 335, col 58 of module QuickLaunchCore: 3
+  ||line 336, col 24 to line 336, col 30 of module QuickLaunchCore: 15
+  line 337, col 8 to line 337, col 30 of module QuickLaunchCore: 10
+  |line 337, col 20 to line 337, col 30 of module QuickLaunchCore: 18
+  line 338, col 11 to line 338, col 18 of module QuickLaunchCore: 18
+  line 339, col 16 to line 339, col 42 of module QuickLaunchCore: 18
+  line 340, col 21 to line 340, col 43 of module QuickLaunchCore: 0
+  line 341, col 21 to line 341, col 78 of module QuickLaunchCore: 0
+  line 342, col 21 to line 342, col 44 of module QuickLaunchCore: 10
+  |line 342, col 40 to line 342, col 44 of module QuickLaunchCore: 18
+  line 343, col 21 to line 343, col 55 of module QuickLaunchCore: 10
+  |line 343, col 52 to line 343, col 55 of module QuickLaunchCore: 18
+  line 344, col 16 to line 344, col 39 of module QuickLaunchCore: 0
+  line 345, col 16 to line 345, col 73 of module QuickLaunchCore: 0
+  line 346, col 11 to line 346, col 27 of module QuickLaunchCore: 18
+  line 348, col 12 to line 348, col 25 of module QuickLaunchCore: 10
+  line 349, col 12 to line 349, col 64 of module QuickLaunchCore: 10
+  |line 349, col 24 to line 349, col 64 of module QuickLaunchCore: 18
+  line 351, col 12 to line 351, col 44 of module QuickLaunchCore: 0
+  line 352, col 8 to line 356, col 9 of module QuickLaunchCore: 10
+<RetireQueryWorker line 359, col 1 to line 359, col 17 of module QuickLaunchCore>: 0:0
+  line 362, col 8 to line 362, col 31 of module QuickLaunchCore: 0
+  line 363, col 8 to line 369, col 9 of module QuickLaunchCore: 0
+<DoneStutter line 372, col 1 to line 372, col 11 of module QuickLaunchCore>: 0:0
+  line 377, col 8 to line 377, col 21 of module QuickLaunchCore: 0
+<Next line 379, col 1 to line 379, col 4 of module QuickLaunchCore (386 8 386 50)>: 0:0
+  line 300, col 8 to line 300, col 45 of module QuickLaunchCore: 0
+  line 303, col 12 to line 303, col 82 of module QuickLaunchCore: 0
+  line 304, col 12 to line 306, col 13 of module QuickLaunchCore: 0
+  line 308, col 12 to line 308, col 51 of module QuickLaunchCore: 0
+  line 309, col 12 to line 309, col 68 of module QuickLaunchCore: 0
+  line 316, col 16 to line 316, col 71 of module QuickLaunchCore: 0
+  line 317, col 16 to line 317, col 71 of module QuickLaunchCore: 0
+  line 318, col 16 to line 322, col 33 of module QuickLaunchCore: 0
+  line 323, col 8 to line 326, col 9 of module QuickLaunchCore: 0
+  line 386, col 17 to line 386, col 29 of module QuickLaunchCore: 18
+<TypeOK line 102, col 1 to line 102, col 6 of module QuickLaunchCore>
+  line 103, col 5 to line 123, col 46 of module QuickLaunchCore: 39
+<NoRetiredProviderCallInv line 401, col 1 to line 401, col 24 of module QuickLaunchCore>
+  line 401, col 29 to line 401, col 45 of module QuickLaunchCore: 39
+<NoRetiredResultAcceptedInv line 402, col 1 to line 402, col 26 of module QuickLaunchCore>
+  line 402, col 31 to line 402, col 49 of module QuickLaunchCore: 39
+<NoStaleOverwriteInv line 403, col 1 to line 403, col 19 of module QuickLaunchCore>
+  line 403, col 24 to line 403, col 43 of module QuickLaunchCore: 39
+<NoEmitAfterStopInv line 404, col 1 to line 404, col 18 of module QuickLaunchCore>
+  line 404, col 23 to line 404, col 41 of module QuickLaunchCore: 39
+<NoCrossInstanceCancelInv line 405, col 1 to line 405, col 24 of module QuickLaunchCore>
+  line 405, col 29 to line 405, col 45 of module QuickLaunchCore: 39
+<NoTornIterationInv line 406, col 1 to line 406, col 18 of module QuickLaunchCore>
+  line 406, col 23 to line 406, col 36 of module QuickLaunchCore: 39
+<NoDestroyRunningWorkerInv line 407, col 1 to line 407, col 25 of module QuickLaunchCore>
+  line 407, col 30 to line 407, col 57 of module QuickLaunchCore: 39
+<ProvidersShutdownOnStopInv line 408, col 1 to line 408, col 26 of module QuickLaunchCore>
+  line 408, col 31 to line 408, col 60 of module QuickLaunchCore: 31
+End of statistics.
+90 states generated, 39 distinct states found, 14 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-12-23 20:28:58)
+

@@ -20,11 +20,19 @@ Window {
     minimumHeight: 640
 
     Component.onCompleted: {
-        x = screen.virtualX + (screen.width - width) / 2
-        y = screen.virtualY + (screen.height - height) / 2
+        if (screen) {
+            x = screen.virtualX + (screen.width - width) / 2
+            y = screen.virtualY + (screen.height - height) / 2
+        }
         updater.loadChangelog()
     }
-    onClosing: updater.cancel()
+    onClosing: event => {
+        if (window.updater.state === "installing") {
+            event.accepted = false
+            return
+        }
+        updater.cancel()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -103,6 +111,7 @@ Window {
 
     Shortcut {
         sequence: "Escape"
+        enabled: window.updater.state !== "installing"
         onActivated: window.close()
     }
 }

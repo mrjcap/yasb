@@ -3,8 +3,13 @@ folder."""
 
 import json
 import logging
+import math
+import os
+import tempfile
 import time
-from typing import Any, cast
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, TypeIs, cast
 
 from core.utils.system import app_data_path
 
@@ -33,10 +38,27 @@ def _read() -> dict[str, Any]:
 
 def _write(data: dict[str, Any]) -> None:
     path = app_data_path(LOCATION_FILE)
+    tmp_path: Path | None = None
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    except OSError as e:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, raw_tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False, allow_nan=False)
+            f.flush()
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, path)
+                tmp_path = None
+                break
+            except PermissionError:
+                if path.is_dir() or attempt == 4:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    except (OSError, ValueError) as e:
+        if tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
         logging.error("Could not write %s: %s", path, e)
 
 
@@ -44,8 +66,37 @@ def _entry(location_id: str) -> dict[str, Any]:
     return _object(_read().get(location_id))
 
 
+def _is_finite_number(value: Any) -> TypeIs[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def has_coordinates(place: dict[str, Any]) -> bool:
-    return all(isinstance(place.get(field), int | float) for field in COORDINATES)
+    lat = place.get("latitude")
+    lon = place.get("longitude")
+    return (
+        _is_finite_number(lat)
+        and _is_finite_number(lon)
+        and -90.0 <= float(lat) <= 90.0
+        and -180.0 <= float(lon) <= 180.0
+    )
+
+
+def _cached_days(forecast: Any) -> int:
+    if not isinstance(forecast, dict):
+        return 0
+    daily = cast(dict[str, Any], forecast).get("daily")
+    times = cast(dict[str, Any], daily).get("time") if isinstance(daily, dict) else None
+    return len(cast(list[Any], times)) if isinstance(times, list) else 0
+
+
+def _parse_timestamp_ms(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        parsed = int(value)
+    except TypeError, ValueError, OverflowError:
+        return 0
+    return parsed if parsed > 0 else 0
 
 
 def place_fields(source: dict[str, Any]) -> dict[str, Any]:
@@ -82,7 +133,9 @@ def save_location(location_id: str, place: dict[str, Any]) -> None:
     entry["name"] = entry["name"] or "Unknown"
     # The forecast stays when only the name changes
     if all(previous.get(field) == entry[field] for field in COORDINATES):
-        entry.update({key: previous[key] for key in ("cached_data", "last_updated_ms", "units") if key in previous})
+        entry.update(
+            {key: previous[key] for key in ("cached_data", "last_updated_ms", "units", "caches") if key in previous}
+        )
     data[location_id] = entry
     _write(data)
 
@@ -93,13 +146,44 @@ def delete_location(location_id: str) -> None:
         _write(data)
 
 
-def load_weather_cache(location_id: str) -> tuple[dict[str, Any] | None, int, str]:
+def load_weather_cache(
+    location_id: str, units: str | None = None, min_days: int = 0
+) -> tuple[dict[str, Any] | None, int, str]:
     """The last forecast, when it was fetched in ms since the epoch, and its units."""
     entry = _entry(location_id)
-    forecast = _object(entry.get("cached_data"))
-    if not forecast:
-        return None, 0, ""
-    return forecast, int(entry.get("last_updated_ms") or 0), str(entry.get("units") or "")
+    primary_forecast = _object(entry.get("cached_data"))
+    primary_ts = _parse_timestamp_ms(entry.get("last_updated_ms"))
+    primary_units = str(entry.get("units") or "")
+
+    if units is None:
+        if not primary_forecast:
+            return None, 0, ""
+        return primary_forecast, primary_ts, primary_units
+
+    candidates: list[tuple[dict[str, Any], int, str]] = []
+    if primary_forecast:
+        candidates.append((primary_forecast, primary_ts, primary_units))
+    raw_caches = entry.get("caches")
+    if isinstance(raw_caches, dict):
+        for slot in cast(dict[str, Any], raw_caches).values():
+            slot_obj = _object(slot)
+            slot_forecast = _object(slot_obj.get("cached_data"))
+            if slot_forecast:
+                candidates.append(
+                    (
+                        slot_forecast,
+                        _parse_timestamp_ms(slot_obj.get("last_updated_ms")),
+                        str(slot_obj.get("units") or ""),
+                    )
+                )
+
+    best: tuple[dict[str, Any], int, str] | None = None
+    for cand_forecast, cand_ts, cand_units in candidates:
+        if cand_units != units or _cached_days(cand_forecast) < min_days:
+            continue
+        if best is None or cand_ts > best[1]:
+            best = (cand_forecast, cand_ts, cand_units)
+    return best if best is not None else (None, 0, "")
 
 
 def save_weather_cache(location_id: str, forecast: dict[str, Any], units: str) -> None:
@@ -107,5 +191,23 @@ def save_weather_cache(location_id: str, forecast: dict[str, Any], units: str) -
     entry = _object(data.get(location_id))
     if not entry:
         return
-    entry.update({"cached_data": forecast, "last_updated_ms": int(time.time() * 1000), "units": units})
+    now = int(time.time() * 1000)
+    new_days = _cached_days(forecast)
+    existing_forecast = _object(entry.get("cached_data"))
+    existing_units = str(entry.get("units") or "")
+    existing_days = _cached_days(existing_forecast)
+
+    if not existing_forecast or (existing_units == units and new_days >= existing_days):
+        entry.update({"cached_data": forecast, "last_updated_ms": now, "units": units})
+        raw_caches = entry.get("caches")
+        if isinstance(raw_caches, dict):
+            caches = cast(dict[str, Any], raw_caches)
+            caches.pop(f"{units}:{new_days}", None)
+            if not caches:
+                entry.pop("caches", None)
+    else:
+        raw_caches = entry.get("caches")
+        caches = cast(dict[str, Any], raw_caches) if isinstance(raw_caches, dict) else {}
+        caches[f"{units}:{new_days}"] = {"cached_data": forecast, "last_updated_ms": now, "units": units}
+        entry["caches"] = caches
     _write(data)

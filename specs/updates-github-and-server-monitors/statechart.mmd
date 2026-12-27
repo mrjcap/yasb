@@ -1,0 +1,56 @@
+stateDiagram-v2
+    [*] --> Active
+
+    state Active {
+        [*] --> UpdatesIdle
+
+        state "SourceFeed & Subprocess" as Updates {
+            UpdatesIdle --> UpdatesChecking: fetch() [not installing, activeGen == 0]
+            UpdatesIdle --> UpdatesChecking: fetch() [not installing, activeGen > 0, coalesce]
+            UpdatesIdle --> UpdatesPendingFetch: fetch() [installing]
+            UpdatesChecking --> UpdatesIdle: _finish_source_check() [gen == activeGen]
+            UpdatesChecking --> UpdatesEvictedCheckInFlight: _user_destroyed() [last waiter]
+            UpdatesEvictedCheckInFlight --> UpdatesChecking: fetch() [KeepCheckGenOnEvict=TRUE, coalesce]
+            UpdatesEvictedCheckInFlight --> UpdatesIdle: _finish_source_check() [clear activeGen]
+            UpdatesEvictedCheckInFlight --> UpdatesOverlapViolation: fetch() [FORBIDDEN: KeepCheckGenOnEvict=FALSE]
+            UpdatesIdle --> UpdatesInstalling: install(ids) [not installing]
+            UpdatesChecking --> UpdatesInstalling: install(ids) [invalidate activeGen]
+            UpdatesInstalling --> UpdatesIdle: terminal closed / OSError / worker fail [discard lock]
+            UpdatesPendingFetch --> UpdatesChecking: terminal closed [re-fetch live feeds]
+            UpdatesChecking --> UpdatesResourceLeaked: Popen/Wait/start error [FORBIDDEN: CleanupResourcesOnError=FALSE]
+        }
+
+        --
+
+        state "GitHubDataManager & OAuth" as GitHub {
+            GHIdle --> GHFetching: fetch_notifications() [token matches]
+            GHFetching --> GHIdle: _fetch complete [request == _request, preserve pending reads]
+            GHFetching --> GHIdle: _fetch stale [request != _request, dropped]
+            GHFetching --> GHWedged: Thread.start() error [FORBIDDEN: RollbackOnThreadStartError=FALSE]
+            GHIdle --> GHSyncingRead: mark_as_read() / mark_all_as_read()
+            GHSyncingRead --> GHIdle: _sync finally [session == _token_session]
+            GHSyncingRead --> GHWedged: Thread.start() error [FORBIDDEN: RollbackOnThreadStartError=FALSE]
+            GHIdle --> GHIdle: set_token(new) [bump _request & _token_session, reset state]
+
+            OAuthIdle --> OAuthPolling: signIn() [bump _auth_session]
+            OAuthPolling --> OAuthIdle: cancelSignIn() / destroy [bump _auth_session]
+            OAuthPolling --> OAuthReceiving: _receive_auth(session, success) [session == _auth_session]
+            OAuthReceiving --> OAuthIdle: _set_auth(False) -> save_token() [ReCheckAuthSessionAfterEmit=TRUE]
+            OAuthReceiving --> OAuthStaleSave: authChanged cancels/changes token [FORBIDDEN: ReCheckAuthSessionAfterEmit=FALSE]
+        }
+
+        --
+
+        state "ServerCheckFeed" as ServerMon {
+            SMIdle --> SMChecking: fetch() [not loading, not stopped]
+            SMChecking --> SMIdle: _receive() [not stopped]
+            SMChecking --> SMStopped: _user_destroyed() [last user, set _stopped]
+            SMIdle --> SMStopped: _user_destroyed() [last user, set _stopped]
+            SMChecking --> SMIdle: _receive() [stopped -> drop result & toast]
+            SMChecking --> SMPostStopSpawn: changed.emit() stops feed [FORBIDDEN: ServerCheckStopAndRollback=FALSE]
+            SMChecking --> SMWedged: run_in_worker error [FORBIDDEN: ServerCheckStopAndRollback=FALSE]
+        }
+    }
+
+    Active --> ShutDown: All feeds evicted / system closed
+    ShutDown --> [*]

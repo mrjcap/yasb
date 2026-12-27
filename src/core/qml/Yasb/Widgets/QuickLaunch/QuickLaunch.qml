@@ -362,6 +362,7 @@ Item {
             return
         list.currentIndex = row
         resultMenu.row = row
+        resultMenu.currentIndex = -1
         resultMenu.actions = actions
         resultMenu.popup(item)
     }
@@ -466,7 +467,10 @@ Item {
         onPicked: color => quickLaunch.showQuery(prefix + color)
     }
 
-    Component.onDestruction: popup.hide()
+    Component.onDestruction: {
+        colorPicker.stop()
+        popup.hide()
+    }
 
     BackdropPopup {
         id: popup
@@ -486,6 +490,8 @@ Item {
         onVisibleChanged: {
             if (!visible) {
                 reveal = 0
+                resultMenu.close()
+                fieldMenu.close()
                 search.deactivate()
             }
         }
@@ -642,6 +648,7 @@ Item {
                             target: search.results
 
                             function onModelReset() {
+                                resultMenu.close()
                                 list.currentIndex = -1
                                 Qt.callLater(quickLaunch.select, 1)
                             }
@@ -658,7 +665,7 @@ Item {
                             required property bool separator
                             required property string path
 
-                            width: ListView.view.width
+                            width: ListView.view?.width ?? 0
                             height: separator ? 28 : Math.max(quickLaunch.settings.showIcons ? quickLaunch.settings.resultIconSize : 0, texts.implicitHeight) + 16
 
                             Rectangle {

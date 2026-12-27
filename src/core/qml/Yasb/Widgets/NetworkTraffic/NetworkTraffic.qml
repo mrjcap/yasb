@@ -333,6 +333,7 @@ Item {
             if (!visible) {
                 reveal = 0
                 pinned = false
+                panel.hoveredIndex = -1
             }
         }
 
@@ -386,6 +387,7 @@ Item {
             }
 
             onPeriodChanged: hoveredIndex = -1
+            onPointsChanged: hoveredIndex = -1
 
             component IconButton: ToolButton {
                 id: action
@@ -810,6 +812,8 @@ Item {
                                         color: networkTraffic.settings.popupSecondaryTextColor
                                         font: networkTraffic.settings.popupSmallFont
                                     }
+                                    Component.onDestruction: if (panel.hoveredIndex === bar.index) panel.hoveredIndex = -1
+
                                     HoverHandler {
                                         onHoveredChanged: {
                                             if (hovered)

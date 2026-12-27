@@ -1,0 +1,168 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 90 and seed 3146919098138069338 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 28500] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-addons-cloud-and-setup\QmlAddonsCloudSetup.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlAddonsCloudSetup
+Starting... (2026-12-23 21:59:37)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 21:59:37.
+Error: Invariant InvNoStaleCopiedOnOtherAddon is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ prevGrowAfterDestroy = FALSE
+/\ cloudSearchBadFire = FALSE
+/\ cloudSignedIn = TRUE
+/\ detCopiedAddon = 0
+/\ detStaleCopiedShown = FALSE
+/\ detCopiedTimer = FALSE
+/\ prevRestTimer = FALSE
+/\ detAddon = 1
+/\ cloudSearchTimer = FALSE
+/\ cloudShutdown = FALSE
+/\ prevDestroyed = FALSE
+
+State 2: <PreviewArmRest line 90, col 5 to line 95, col 82 of module QmlAddonsCloudSetup>
+/\ prevGrowAfterDestroy = FALSE
+/\ cloudSearchBadFire = FALSE
+/\ cloudSignedIn = TRUE
+/\ detCopiedAddon = 0
+/\ detStaleCopiedShown = FALSE
+/\ detCopiedTimer = FALSE
+/\ prevRestTimer = TRUE
+/\ detAddon = 1
+/\ cloudSearchTimer = FALSE
+/\ cloudShutdown = FALSE
+/\ prevDestroyed = FALSE
+
+State 3: <DetailCopyId line 116, col 5 to line 121, col 50 of module QmlAddonsCloudSetup>
+/\ prevGrowAfterDestroy = FALSE
+/\ cloudSearchBadFire = FALSE
+/\ cloudSignedIn = TRUE
+/\ detCopiedAddon = 1
+/\ detStaleCopiedShown = FALSE
+/\ detCopiedTimer = TRUE
+/\ prevRestTimer = TRUE
+/\ detAddon = 1
+/\ cloudSearchTimer = FALSE
+/\ cloudShutdown = FALSE
+/\ prevDestroyed = FALSE
+
+State 4: <DetailSwitchAddon line 124, col 5 to line 133, col 71 of module QmlAddonsCloudSetup>
+/\ prevGrowAfterDestroy = FALSE
+/\ cloudSearchBadFire = FALSE
+/\ cloudSignedIn = TRUE
+/\ detCopiedAddon = 1
+/\ detStaleCopiedShown = TRUE
+/\ detCopiedTimer = TRUE
+/\ prevRestTimer = TRUE
+/\ detAddon = 2
+/\ cloudSearchTimer = FALSE
+/\ cloudShutdown = FALSE
+/\ prevDestroyed = FALSE
+
+The coverage statistics at 2026-12-23 21:59:37
+<Init line 33, col 1 to line 33, col 4 of module QmlAddonsCloudSetup>: 2:2
+  line 34, col 5 to line 44, col 34 of module QmlAddonsCloudSetup: 2
+<CloudTypeSearch line 48, col 1 to line 48, col 15 of module QmlAddonsCloudSetup>: 5:15
+  line 49, col 8 to line 49, col 21 of module QmlAddonsCloudSetup: 78
+  |line 49, col 9 to line 49, col 21 of module QmlAddonsCloudSetup: 63
+  line 50, col 8 to line 50, col 20 of module QmlAddonsCloudSetup: 15
+  line 51, col 8 to line 51, col 24 of module QmlAddonsCloudSetup: 42
+  |line 51, col 9 to line 51, col 24 of module QmlAddonsCloudSetup: 27
+  line 52, col 8 to line 52, col 31 of module QmlAddonsCloudSetup: 15
+  line 53, col 8 to line 55, col 82 of module QmlAddonsCloudSetup: 15
+<CloudSignOut line 57, col 1 to line 57, col 12 of module QmlAddonsCloudSetup>: 5:27
+  line 58, col 8 to line 58, col 21 of module QmlAddonsCloudSetup: 90
+  |line 58, col 9 to line 58, col 21 of module QmlAddonsCloudSetup: 63
+  line 59, col 8 to line 59, col 20 of module QmlAddonsCloudSetup: 27
+  line 60, col 8 to line 60, col 29 of module QmlAddonsCloudSetup: 27
+  line 62, col 8 to line 62, col 75 of module QmlAddonsCloudSetup: 27
+  line 63, col 8 to line 65, col 82 of module QmlAddonsCloudSetup: 27
+<CloudClose line 67, col 1 to line 67, col 10 of module QmlAddonsCloudSetup>: 8:39
+  line 68, col 8 to line 68, col 21 of module QmlAddonsCloudSetup: 102
+  |line 68, col 9 to line 68, col 21 of module QmlAddonsCloudSetup: 63
+  line 69, col 8 to line 69, col 28 of module QmlAddonsCloudSetup: 39
+  line 70, col 8 to line 70, col 87 of module QmlAddonsCloudSetup: 39
+  line 71, col 8 to line 73, col 82 of module QmlAddonsCloudSetup: 39
+<CloudSearchTimerFire line 75, col 1 to line 75, col 20 of module QmlAddonsCloudSetup>: 0:12
+  line 76, col 8 to line 76, col 23 of module QmlAddonsCloudSetup: 12
+  line 77, col 8 to line 77, col 32 of module QmlAddonsCloudSetup: 12
+  line 78, col 11 to line 78, col 41 of module QmlAddonsCloudSetup: 12
+  line 80, col 18 to line 80, col 49 of module QmlAddonsCloudSetup: 0
+  line 81, col 18 to line 81, col 43 of module QmlAddonsCloudSetup: 0
+  line 82, col 13 to line 82, col 44 of module QmlAddonsCloudSetup: 12
+  line 83, col 8 to line 85, col 82 of module QmlAddonsCloudSetup: 12
+<PreviewArmRest line 89, col 1 to line 89, col 14 of module QmlAddonsCloudSetup>: 1:21
+  line 90, col 8 to line 90, col 21 of module QmlAddonsCloudSetup: 84
+  |line 90, col 9 to line 90, col 21 of module QmlAddonsCloudSetup: 63
+  line 91, col 8 to line 91, col 21 of module QmlAddonsCloudSetup: 64
+  |line 91, col 9 to line 91, col 21 of module QmlAddonsCloudSetup: 43
+  line 92, col 8 to line 92, col 28 of module QmlAddonsCloudSetup: 21
+  line 93, col 8 to line 95, col 82 of module QmlAddonsCloudSetup: 21
+<PreviewDestroy line 97, col 1 to line 97, col 14 of module QmlAddonsCloudSetup>: 2:42
+  line 98, col 8 to line 98, col 21 of module QmlAddonsCloudSetup: 104
+  |line 98, col 9 to line 98, col 21 of module QmlAddonsCloudSetup: 62
+  line 99, col 8 to line 99, col 28 of module QmlAddonsCloudSetup: 42
+  line 100, col 8 to line 100, col 80 of module QmlAddonsCloudSetup: 42
+  line 101, col 8 to line 103, col 82 of module QmlAddonsCloudSetup: 42
+<PreviewRestFire line 105, col 1 to line 105, col 15 of module QmlAddonsCloudSetup>: 0:22
+  line 106, col 8 to line 106, col 20 of module QmlAddonsCloudSetup: 22
+  line 107, col 8 to line 107, col 29 of module QmlAddonsCloudSetup: 22
+  line 108, col 8 to line 108, col 70 of module QmlAddonsCloudSetup: 22
+  line 109, col 8 to line 111, col 82 of module QmlAddonsCloudSetup: 22
+<DetailCopyId line 115, col 1 to line 115, col 12 of module QmlAddonsCloudSetup>: 24:31
+  line 116, col 8 to line 116, col 22 of module QmlAddonsCloudSetup: 93
+  |line 116, col 9 to line 116, col 22 of module QmlAddonsCloudSetup: 62
+  line 117, col 8 to line 117, col 29 of module QmlAddonsCloudSetup: 31
+  line 118, col 8 to line 118, col 33 of module QmlAddonsCloudSetup: 31
+  line 119, col 8 to line 121, col 50 of module QmlAddonsCloudSetup: 31
+<DetailSwitchAddon line 123, col 1 to line 123, col 17 of module QmlAddonsCloudSetup>: 29:31
+  line 124, col 8 to line 124, col 19 of module QmlAddonsCloudSetup: 77
+  |line 124, col 8 to line 124, col 15 of module QmlAddonsCloudSetup: 61
+  line 125, col 8 to line 125, col 20 of module QmlAddonsCloudSetup: 16
+  line 126, col 11 to line 126, col 35 of module QmlAddonsCloudSetup: 31
+  line 127, col 16 to line 127, col 38 of module QmlAddonsCloudSetup: 0
+  line 128, col 16 to line 128, col 34 of module QmlAddonsCloudSetup: 0
+  line 129, col 16 to line 129, col 48 of module QmlAddonsCloudSetup: 0
+  line 130, col 16 to line 130, col 77 of module QmlAddonsCloudSetup: 16
+  |line 130, col 40 to line 130, col 76 of module QmlAddonsCloudSetup: 31
+  line 131, col 16 to line 131, col 59 of module QmlAddonsCloudSetup: 16
+  line 132, col 8 to line 133, col 71 of module QmlAddonsCloudSetup: 16
+<DetailCopiedExpire line 135, col 1 to line 135, col 18 of module QmlAddonsCloudSetup>: 0:15
+  line 136, col 8 to line 136, col 21 of module QmlAddonsCloudSetup: 15
+  line 137, col 8 to line 137, col 30 of module QmlAddonsCloudSetup: 15
+  line 138, col 8 to line 138, col 26 of module QmlAddonsCloudSetup: 15
+  line 139, col 8 to line 141, col 50 of module QmlAddonsCloudSetup: 15
+<Quiescent line 143, col 1 to line 143, col 9 of module QmlAddonsCloudSetup>: 0:2
+  line 144, col 8 to line 144, col 20 of module QmlAddonsCloudSetup: 2
+  line 144, col 25 to line 144, col 41 of module QmlAddonsCloudSetup: 20
+  |line 144, col 26 to line 144, col 41 of module QmlAddonsCloudSetup: 18
+  line 145, col 8 to line 145, col 20 of module QmlAddonsCloudSetup: 2
+  line 145, col 25 to line 145, col 38 of module QmlAddonsCloudSetup: 8
+  |line 145, col 26 to line 145, col 38 of module QmlAddonsCloudSetup: 6
+  line 146, col 8 to line 146, col 19 of module QmlAddonsCloudSetup: 8
+  |line 146, col 8 to line 146, col 15 of module QmlAddonsCloudSetup: 6
+  line 146, col 24 to line 146, col 38 of module QmlAddonsCloudSetup: 6
+  |line 146, col 25 to line 146, col 38 of module QmlAddonsCloudSetup: 4
+  line 147, col 8 to line 147, col 21 of module QmlAddonsCloudSetup: 2
+<TypeOK line 164, col 1 to line 164, col 6 of module QmlAddonsCloudSetup>
+  line 165, col 5 to line 169, col 70 of module QmlAddonsCloudSetup: 75
+<InvNoCloudSearchWhenInvalid line 171, col 1 to line 171, col 27 of module QmlAddonsCloudSetup>
+  line 171, col 32 to line 171, col 50 of module QmlAddonsCloudSetup: 75
+<InvNoPreviewGrowAfterDestroy line 172, col 1 to line 172, col 28 of module QmlAddonsCloudSetup>
+  line 172, col 33 to line 172, col 53 of module QmlAddonsCloudSetup: 75
+<InvNoStaleCopiedOnOtherAddon line 173, col 1 to line 173, col 28 of module QmlAddonsCloudSetup>
+  line 173, col 33 to line 173, col 101 of module QmlAddonsCloudSetup: 75
+  |line 173, col 33 to line 173, col 52 of module QmlAddonsCloudSetup: 75
+  |line 173, col 58 to line 173, col 100 of module QmlAddonsCloudSetup: 60
+  ||line 173, col 58 to line 173, col 71 of module QmlAddonsCloudSetup: 60
+  ||line 173, col 76 to line 173, col 100 of module QmlAddonsCloudSetup: 30
+End of statistics.
+242 states generated, 75 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 7.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 00s at (2026-12-23 21:59:37)
+

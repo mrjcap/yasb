@@ -3,15 +3,30 @@
 import re
 
 _PROPERTY = re.compile(r"(?:readonly )?property \S+ (\w+)(?:: (.*))?")
+_TRAILING = r"(?:[^\S\r\n]*(?://[^\r\n]*|/\*.*?\*/))*[^\S\r\n]*$"
+_SETTINGS_OPEN = re.compile(rf"^settings[^\S\r\n]*\{{{_TRAILING}")
 
 
-def _statements(lines: list[str], start: int) -> list[list[str]]:
+def _closing_brace(lines: list[str], start: int, outer: str) -> int | None:
+    pattern = re.compile(rf"^{re.escape(outer)}\}}{_TRAILING}")
+    return next((index for index in range(start + 1, len(lines)) if pattern.match(lines[index])), None)
+
+
+def _header_line(widget: str, lines: list[str]) -> int | None:
+    pattern = re.compile(rf"^{re.escape(widget)}[^\S\r\n]*\{{{_TRAILING}")
+    return next((index for index, line in enumerate(lines) if pattern.match(line)), None)
+
+
+def _statements(lines: list[str], start: int) -> list[list[str]] | None:
     """What the object opened on line start holds, each line one step in with the lines under it: those further
     in, and those that close its brackets."""
     outer = lines[start][: len(lines[start]) - len(lines[start].lstrip())]
+    end = _closing_brace(lines, start, outer)
+    if end is None:
+        return None
     indent = f"{outer}    "
     statements: list[list[str]] = []
-    for line in lines[start + 1 : lines.index(f"{outer}}}", start)]:
+    for line in lines[start + 1 : end]:
         if not line.strip():
             continue
         if statements and not (line.startswith(indent) and line[len(indent)] not in " }])"):
@@ -31,6 +46,13 @@ def _options(text: str) -> list[list[str]] | None:
 def has_settings(text: str) -> bool:
     """Whether the widget's file has a component Settings, which a settings copy needs."""
     return _options(text) is not None
+
+
+def is_settings_copy(widget: str, text: str) -> bool:
+    """Whether text has a refreshable settings-copy block for widget."""
+    lines = text.splitlines()
+    start = _header_line(widget, lines)
+    return start is not None and _closing_brace(lines, start, "") is not None
 
 
 def _setting(first: str, rest: list[str], names: set[str]) -> list[str]:
@@ -98,15 +120,25 @@ def refresh_copy(widget: str, old: str, text: str) -> tuple[str, list[str]]:
     put back where it still exists, and old's other lines kept; returns the copy and the options that no longer
     exist."""
     lines = old.splitlines()
-    start = next(index for index, line in enumerate(lines) if re.match(rf"{widget}\s*\{{$", line))
+    start = _header_line(widget, lines)
+    if start is None:
+        return old, []
+    body = _statements(lines, start)
+    if body is None:
+        return old, []
     kept: dict[str, list[str]] = {}
     others: list[list[str]] = []
-    for statement in _statements(lines, start):
-        if re.fullmatch(r"settings\s*\{", statement[0]):
-            kept |= {name: inner for inner in _statements(statement, 0) if (name := _setting_name(inner[0]))}
+    for statement in body:
+        if re.match(r"settings[^\S\r\n]*\{", statement[0]):
+            inner_statements = _statements(statement, 0) if _SETTINGS_OPEN.match(statement[0]) else None
+            if inner_statements is None:
+                return old, []
+            kept |= {name: inner for inner in inner_statements if (name := _setting_name(inner[0]))}
         else:
             others.append(statement)
-    statements = _copy_statements(text) or []
+    statements = _copy_statements(text)
+    if statements is None:
+        return old, []
     for index, statement in enumerate(statements):
         statements[index] = kept.pop(_setting_name(statement[0]) or "", statement)
     return _copy_text(widget, statements, others), list(kept)

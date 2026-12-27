@@ -1,0 +1,349 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 34 and seed 2625039017337151776 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 836] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\wallpapers-and-icon-services\WallpapersIcons.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module AsyncAwait
+Semantic processing of module WallpapersIcons
+Starting... (2026-12-23 18:00:32)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:33.
+Error: Invariant NoWedgedChangePendingInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wpHwnd = "Alive"
+/\ iconCacheTheme = "None"
+/\ wpState = "Idle"
+/\ wpCommittedCount = 0
+/\ iconEpoch = 0
+/\ wpFinishAfterClose = FALSE
+/\ iconStopped = FALSE
+/\ wpWindowDestroyed = FALSE
+/\ iconChangePending = FALSE
+/\ iconReqEpoch = 0
+/\ iconState = "Idle"
+/\ thumbSaved = FALSE
+/\ wpShowOnDestroyed = FALSE
+/\ workerInRunning = FALSE
+/\ workerState = "Init"
+/\ wpEngineClosed = FALSE
+/\ iconEmitFaultUsed = FALSE
+/\ thumbPC = [T1 |-> "Idle", T2 |-> "Idle"]
+/\ iconReloadBlocked = FALSE
+/\ iconSignalQueued = FALSE
+/\ iconWaiting = FALSE
+/\ iconStaleCached = FALSE
+
+State 2: <IconEnqueue line 226, col 5 to line 234, col 70 of module WallpapersIcons>
+/\ wpHwnd = "Alive"
+/\ iconCacheTheme = "None"
+/\ wpState = "Idle"
+/\ wpCommittedCount = 0
+/\ iconEpoch = 0
+/\ wpFinishAfterClose = FALSE
+/\ iconStopped = FALSE
+/\ wpWindowDestroyed = FALSE
+/\ iconChangePending = FALSE
+/\ iconReqEpoch = 0
+/\ iconState = "Queued"
+/\ thumbSaved = FALSE
+/\ wpShowOnDestroyed = FALSE
+/\ workerInRunning = FALSE
+/\ workerState = "Init"
+/\ wpEngineClosed = FALSE
+/\ iconEmitFaultUsed = FALSE
+/\ thumbPC = [T1 |-> "Idle", T2 |-> "Idle"]
+/\ iconReloadBlocked = FALSE
+/\ iconSignalQueued = FALSE
+/\ iconWaiting = TRUE
+/\ iconStaleCached = FALSE
+
+State 3: <IconStartLoad line 237, col 5 to line 249, col 70 of module WallpapersIcons>
+/\ wpHwnd = "Alive"
+/\ iconCacheTheme = "None"
+/\ wpState = "Idle"
+/\ wpCommittedCount = 0
+/\ iconEpoch = 0
+/\ wpFinishAfterClose = FALSE
+/\ iconStopped = FALSE
+/\ wpWindowDestroyed = FALSE
+/\ iconChangePending = FALSE
+/\ iconReqEpoch = 0
+/\ iconState = "Loading"
+/\ thumbSaved = FALSE
+/\ wpShowOnDestroyed = FALSE
+/\ workerInRunning = FALSE
+/\ workerState = "Init"
+/\ wpEngineClosed = FALSE
+/\ iconEmitFaultUsed = FALSE
+/\ thumbPC = [T1 |-> "Idle", T2 |-> "Idle"]
+/\ iconReloadBlocked = FALSE
+/\ iconSignalQueued = FALSE
+/\ iconWaiting = TRUE
+/\ iconStaleCached = FALSE
+
+State 4: <IconLoadComplete line 272, col 5 to line 290, col 70 of module WallpapersIcons>
+/\ wpHwnd = "Alive"
+/\ iconCacheTheme = "Light"
+/\ wpState = "Idle"
+/\ wpCommittedCount = 0
+/\ iconEpoch = 0
+/\ wpFinishAfterClose = FALSE
+/\ iconStopped = FALSE
+/\ wpWindowDestroyed = FALSE
+/\ iconChangePending = TRUE
+/\ iconReqEpoch = 0
+/\ iconState = "EmitPending"
+/\ thumbSaved = FALSE
+/\ wpShowOnDestroyed = FALSE
+/\ workerInRunning = FALSE
+/\ workerState = "Init"
+/\ wpEngineClosed = FALSE
+/\ iconEmitFaultUsed = FALSE
+/\ thumbPC = [T1 |-> "Idle", T2 |-> "Idle"]
+/\ iconReloadBlocked = FALSE
+/\ iconSignalQueued = FALSE
+/\ iconWaiting = FALSE
+/\ iconStaleCached = FALSE
+
+State 5: <IconEmitRuntimeError line 304, col 5 to line 313, col 70 of module WallpapersIcons>
+/\ wpHwnd = "Alive"
+/\ iconCacheTheme = "Light"
+/\ wpState = "Idle"
+/\ wpCommittedCount = 0
+/\ iconEpoch = 0
+/\ wpFinishAfterClose = FALSE
+/\ iconStopped = FALSE
+/\ wpWindowDestroyed = FALSE
+/\ iconChangePending = TRUE
+/\ iconReqEpoch = 0
+/\ iconState = "Idle"
+/\ thumbSaved = FALSE
+/\ wpShowOnDestroyed = FALSE
+/\ workerInRunning = FALSE
+/\ workerState = "Init"
+/\ wpEngineClosed = FALSE
+/\ iconEmitFaultUsed = TRUE
+/\ thumbPC = [T1 |-> "Idle", T2 |-> "Idle"]
+/\ iconReloadBlocked = FALSE
+/\ iconSignalQueued = FALSE
+/\ iconWaiting = FALSE
+/\ iconStaleCached = FALSE
+
+The coverage statistics at 2026-12-23 18:00:33
+<Init line 72, col 1 to line 72, col 4 of module WallpapersIcons>: 2:2
+  line 73, col 5 to line 94, col 30 of module WallpapersIcons: 2
+<WpStart line 124, col 1 to line 124, col 7 of module WallpapersIcons>: 1:28
+  line 125, col 8 to line 125, col 23 of module WallpapersIcons: 94
+  |line 125, col 8 to line 125, col 14 of module WallpapersIcons: 66
+  line 126, col 8 to line 126, col 23 of module WallpapersIcons: 56
+  |line 126, col 8 to line 126, col 13 of module WallpapersIcons: 28
+  line 127, col 8 to line 127, col 27 of module WallpapersIcons: 28
+  line 128, col 8 to line 132, col 70 of module WallpapersIcons: 28
+<WpWindowsDestroy line 135, col 1 to line 135, col 16 of module WallpapersIcons>: 2:28
+  line 136, col 8 to line 136, col 41 of module WallpapersIcons: 94
+  |line 136, col 8 to line 136, col 14 of module WallpapersIcons: 66
+  |line 136, col 20 to line 136, col 41 of module WallpapersIcons: 66
+  line 137, col 8 to line 137, col 25 of module WallpapersIcons: 63
+  |line 137, col 9 to line 137, col 25 of module WallpapersIcons: 35
+  line 138, col 8 to line 138, col 28 of module WallpapersIcons: 28
+  line 139, col 8 to line 139, col 32 of module WallpapersIcons: 28
+  line 140, col 8 to line 144, col 70 of module WallpapersIcons: 28
+<WpOnImagesLoaded line 147, col 1 to line 147, col 16 of module WallpapersIcons>: 1:28
+  line 148, col 8 to line 148, col 26 of module WallpapersIcons: 94
+  |line 148, col 8 to line 148, col 14 of module WallpapersIcons: 66
+  line 149, col 11 to line 149, col 66 of module WallpapersIcons: 28
+  line 150, col 13 to line 150, col 52 of module WallpapersIcons: 6
+  line 151, col 13 to line 152, col 58 of module WallpapersIcons: 22
+  line 153, col 8 to line 157, col 70 of module WallpapersIcons: 28
+<WpFinishTimer line 160, col 1 to line 160, col 13 of module WallpapersIcons>: 1:6
+  line 161, col 8 to line 161, col 26 of module WallpapersIcons: 72
+  |line 161, col 8 to line 161, col 14 of module WallpapersIcons: 66
+  line 162, col 8 to line 162, col 25 of module WallpapersIcons: 13
+  |line 162, col 9 to line 162, col 25 of module WallpapersIcons: 7
+  line 163, col 8 to line 163, col 22 of module WallpapersIcons: 12
+  |line 163, col 9 to line 163, col 22 of module WallpapersIcons: 6
+  line 164, col 8 to line 164, col 29 of module WallpapersIcons: 6
+  line 165, col 8 to line 165, col 47 of module WallpapersIcons: 6
+  line 166, col 8 to line 170, col 70 of module WallpapersIcons: 6
+<WpOnWindowDestroyed line 173, col 1 to line 173, col 19 of module WallpapersIcons>: 1:7
+  line 174, col 8 to line 174, col 41 of module WallpapersIcons: 73
+  |line 174, col 8 to line 174, col 14 of module WallpapersIcons: 66
+  |line 174, col 20 to line 174, col 41 of module WallpapersIcons: 66
+  line 175, col 8 to line 175, col 24 of module WallpapersIcons: 7
+  line 176, col 8 to line 176, col 26 of module WallpapersIcons: 7
+  line 177, col 8 to line 177, col 47 of module WallpapersIcons: 7
+  line 178, col 8 to line 178, col 29 of module WallpapersIcons: 7
+  line 179, col 8 to line 182, col 70 of module WallpapersIcons: 7
+<WpCloseEarly line 185, col 1 to line 185, col 12 of module WallpapersIcons>: 2:7
+  line 186, col 8 to line 186, col 26 of module WallpapersIcons: 73
+  |line 186, col 8 to line 186, col 14 of module WallpapersIcons: 66
+  line 187, col 8 to line 187, col 22 of module WallpapersIcons: 14
+  |line 187, col 9 to line 187, col 22 of module WallpapersIcons: 7
+  line 188, col 8 to line 188, col 29 of module WallpapersIcons: 7
+  line 189, col 8 to line 189, col 28 of module WallpapersIcons: 7
+  line 190, col 8 to line 190, col 26 of module WallpapersIcons: 7
+  line 191, col 8 to line 194, col 70 of module WallpapersIcons: 7
+<WpLateFinishAfterClose line 197, col 1 to line 197, col 22 of module WallpapersIcons>: 0:1
+  line 198, col 8 to line 198, col 25 of module WallpapersIcons: 67
+  |line 198, col 8 to line 198, col 14 of module WallpapersIcons: 66
+  line 199, col 8 to line 199, col 21 of module WallpapersIcons: 1
+  line 200, col 8 to line 200, col 27 of module WallpapersIcons: 3
+  |line 200, col 8 to line 200, col 23 of module WallpapersIcons: 2
+  line 201, col 8 to line 201, col 26 of module WallpapersIcons: 2
+  |line 201, col 9 to line 201, col 26 of module WallpapersIcons: 1
+  line 202, col 11 to line 202, col 43 of module WallpapersIcons: 1
+  line 203, col 13 to line 203, col 40 of module WallpapersIcons: 1
+  line 204, col 13 to line 204, col 38 of module WallpapersIcons: 0
+  line 205, col 8 to line 208, col 70 of module WallpapersIcons: 1
+<WpClose line 211, col 1 to line 211, col 7 of module WallpapersIcons>: 1:1
+  line 212, col 8 to line 212, col 28 of module WallpapersIcons: 67
+  |line 212, col 8 to line 212, col 14 of module WallpapersIcons: 66
+  line 213, col 8 to line 213, col 26 of module WallpapersIcons: 1
+  line 214, col 8 to line 214, col 28 of module WallpapersIcons: 1
+  line 215, col 8 to line 215, col 29 of module WallpapersIcons: 1
+  line 216, col 8 to line 219, col 70 of module WallpapersIcons: 1
+<IconEnqueue line 225, col 1 to line 225, col 11 of module WallpapersIcons>: 8:33
+  line 226, col 8 to line 226, col 25 of module WallpapersIcons: 99
+  |line 226, col 8 to line 226, col 16 of module WallpapersIcons: 66
+  line 227, col 8 to line 227, col 19 of module WallpapersIcons: 76
+  |line 227, col 9 to line 227, col 19 of module WallpapersIcons: 43
+  line 228, col 8 to line 228, col 28 of module WallpapersIcons: 33
+  line 229, col 8 to line 229, col 26 of module WallpapersIcons: 33
+  line 230, col 8 to line 234, col 70 of module WallpapersIcons: 33
+<IconStartLoad line 236, col 1 to line 236, col 13 of module WallpapersIcons>: 6:15
+  line 237, col 8 to line 237, col 27 of module WallpapersIcons: 80
+  |line 237, col 8 to line 237, col 16 of module WallpapersIcons: 65
+  line 238, col 11 to line 238, col 21 of module WallpapersIcons: 15
+  line 239, col 16 to line 239, col 34 of module WallpapersIcons: 2
+  line 240, col 16 to line 240, col 35 of module WallpapersIcons: 2
+  line 241, col 16 to line 241, col 37 of module WallpapersIcons: 2
+  line 242, col 16 to line 242, col 37 of module WallpapersIcons: 13
+  line 243, col 16 to line 243, col 40 of module WallpapersIcons: 13
+  line 244, col 16 to line 244, col 36 of module WallpapersIcons: 13
+  line 245, col 8 to line 249, col 70 of module WallpapersIcons: 15
+<IconReloadAll line 253, col 1 to line 253, col 13 of module WallpapersIcons>: 6:13
+  line 254, col 8 to line 254, col 19 of module WallpapersIcons: 77
+  |line 254, col 9 to line 254, col 19 of module WallpapersIcons: 64
+  line 255, col 8 to line 255, col 20 of module WallpapersIcons: 63
+  |line 255, col 8 to line 255, col 16 of module WallpapersIcons: 50
+  line 256, col 8 to line 256, col 42 of module WallpapersIcons: 60
+  |line 256, col 8 to line 256, col 16 of module WallpapersIcons: 47
+  |line 256, col 22 to line 256, col 42 of module WallpapersIcons: 47
+  line 257, col 8 to line 257, col 21 of module WallpapersIcons: 13
+  line 258, col 8 to line 258, col 31 of module WallpapersIcons: 13
+  line 259, col 11 to line 259, col 33 of module WallpapersIcons: 13
+  line 260, col 16 to line 260, col 35 of module WallpapersIcons: 13
+  line 261, col 16 to line 261, col 42 of module WallpapersIcons: 13
+  line 262, col 16 to line 262, col 70 of module WallpapersIcons: 0
+  line 263, col 16 to line 263, col 36 of module WallpapersIcons: 0
+  line 264, col 8 to line 268, col 70 of module WallpapersIcons: 13
+<IconLoadComplete line 271, col 1 to line 271, col 16 of module WallpapersIcons>: 3:4
+  line 272, col 8 to line 272, col 28 of module WallpapersIcons: 68
+  |line 272, col 8 to line 272, col 16 of module WallpapersIcons: 64
+  line 273, col 11 to line 273, col 21 of module WallpapersIcons: 4
+  line 274, col 16 to line 274, col 34 of module WallpapersIcons: 0
+  line 275, col 16 to line 275, col 35 of module WallpapersIcons: 0
+  line 276, col 16 to line 276, col 79 of module WallpapersIcons: 0
+  line 277, col 16 to line 277, col 67 of module WallpapersIcons: 4
+  line 279, col 21 to line 279, col 39 of module WallpapersIcons: 1
+  line 280, col 21 to line 280, col 97 of module WallpapersIcons: 1
+  line 281, col 18 to line 285, col 95 of module WallpapersIcons: 3
+  line 286, col 8 to line 290, col 70 of module WallpapersIcons: 4
+<IconEmitOk line 292, col 1 to line 292, col 10 of module WallpapersIcons>: 1:2
+  line 293, col 8 to line 293, col 32 of module WallpapersIcons: 65
+  |line 293, col 8 to line 293, col 16 of module WallpapersIcons: 63
+  line 294, col 8 to line 294, col 34 of module WallpapersIcons: 2
+  line 295, col 8 to line 295, col 31 of module WallpapersIcons: 2
+  line 296, col 8 to line 300, col 70 of module WallpapersIcons: 2
+<IconEmitRuntimeError line 303, col 1 to line 303, col 20 of module WallpapersIcons>: 1:2
+  line 304, col 8 to line 304, col 32 of module WallpapersIcons: 64
+  |line 304, col 8 to line 304, col 16 of module WallpapersIcons: 63
+  line 305, col 8 to line 305, col 25 of module WallpapersIcons: 3
+  |line 305, col 9 to line 305, col 25 of module WallpapersIcons: 2
+  line 306, col 8 to line 306, col 32 of module WallpapersIcons: 1
+  |line 306, col 29 to line 306, col 32 of module WallpapersIcons: 2
+  line 307, col 8 to line 307, col 26 of module WallpapersIcons: 1
+  line 308, col 8 to line 308, col 101 of module WallpapersIcons: 1
+  |line 308, col 29 to line 308, col 101 of module WallpapersIcons: 2
+  line 309, col 8 to line 313, col 70 of module WallpapersIcons: 1
+<IconDeliverOnGui line 315, col 1 to line 315, col 16 of module WallpapersIcons>: 0:0
+  line 316, col 8 to line 316, col 33 of module WallpapersIcons: 61
+  line 318, col 8 to line 318, col 26 of module WallpapersIcons: 0
+  line 319, col 8 to line 319, col 33 of module WallpapersIcons: 0
+  line 320, col 8 to line 320, col 32 of module WallpapersIcons: 0
+  line 321, col 8 to line 325, col 70 of module WallpapersIcons: 0
+<IconStop line 327, col 1 to line 327, col 8 of module WallpapersIcons>: 17:47
+  line 328, col 8 to line 328, col 19 of module WallpapersIcons: 108
+  |line 328, col 9 to line 328, col 19 of module WallpapersIcons: 61
+  line 329, col 8 to line 329, col 29 of module WallpapersIcons: 94
+  |line 329, col 8 to line 329, col 16 of module WallpapersIcons: 47
+  line 330, col 8 to line 330, col 26 of module WallpapersIcons: 47
+  line 331, col 8 to line 335, col 70 of module WallpapersIcons: 47
+<IconThreadExit line 337, col 1 to line 337, col 14 of module WallpapersIcons>: 4:10
+  line 338, col 8 to line 338, col 18 of module WallpapersIcons: 10
+  line 339, col 8 to line 339, col 25 of module WallpapersIcons: 24
+  |line 339, col 8 to line 339, col 16 of module WallpapersIcons: 14
+  line 340, col 8 to line 340, col 24 of module WallpapersIcons: 20
+  |line 340, col 9 to line 340, col 24 of module WallpapersIcons: 10
+  line 341, col 8 to line 341, col 29 of module WallpapersIcons: 10
+  line 342, col 8 to line 346, col 70 of module WallpapersIcons: 10
+<ThumbEnter line 352, col 1 to line 352, col 13 of module WallpapersIcons>: 60:94
+  line 353, col 8 to line 353, col 26 of module WallpapersIcons: 216
+  |line 353, col 8 to line 353, col 17 of module WallpapersIcons: 122
+  line 354, col 8 to line 354, col 84 of module WallpapersIcons: 94
+  line 355, col 8 to line 359, col 61 of module WallpapersIcons: 94
+<ThumbSave line 361, col 1 to line 361, col 12 of module WallpapersIcons>: 20:24
+  line 362, col 8 to line 362, col 31 of module WallpapersIcons: 146
+  |line 362, col 8 to line 362, col 17 of module WallpapersIcons: 122
+  line 363, col 8 to line 363, col 25 of module WallpapersIcons: 24
+  line 364, col 8 to line 364, col 48 of module WallpapersIcons: 24
+  line 365, col 8 to line 369, col 49 of module WallpapersIcons: 24
+<WorkerSpawn line 375, col 1 to line 375, col 11 of module WallpapersIcons>: 47:47
+  line 376, col 8 to line 376, col 27 of module WallpapersIcons: 108
+  |line 376, col 8 to line 376, col 18 of module WallpapersIcons: 61
+  line 377, col 8 to line 377, col 31 of module WallpapersIcons: 47
+  line 378, col 8 to line 378, col 30 of module WallpapersIcons: 47
+  line 379, col 8 to line 383, col 40 of module WallpapersIcons: 47
+<WorkerEmit line 385, col 1 to line 385, col 10 of module WallpapersIcons>: 12:12
+  line 386, col 8 to line 386, col 30 of module WallpapersIcons: 73
+  |line 386, col 8 to line 386, col 18 of module WallpapersIcons: 61
+  line 387, col 8 to line 387, col 31 of module WallpapersIcons: 12
+  line 388, col 8 to line 392, col 57 of module WallpapersIcons: 12
+<WorkerDeliver line 394, col 1 to line 394, col 13 of module WallpapersIcons>: 2:2
+  line 395, col 8 to line 395, col 30 of module WallpapersIcons: 63
+  |line 395, col 8 to line 395, col 18 of module WallpapersIcons: 61
+  line 396, col 8 to line 396, col 28 of module WallpapersIcons: 2
+  line 397, col 8 to line 397, col 31 of module WallpapersIcons: 2
+  line 398, col 8 to line 402, col 40 of module WallpapersIcons: 2
+<DoneStutter line 410, col 1 to line 410, col 11 of module WallpapersIcons>: 0:0
+  line 405, col 8 to line 405, col 25 of module WallpapersIcons: 61
+  line 406, col 8 to line 406, col 28 of module WallpapersIcons: 2
+  line 412, col 8 to line 412, col 21 of module WallpapersIcons: 0
+<TypeOK line 96, col 1 to line 96, col 6 of module WallpapersIcons>
+  line 97, col 5 to line 118, col 34 of module WallpapersIcons: 197
+<NoDCompShowOnDestroyedHwndInv line 460, col 1 to line 460, col 29 of module WallpapersIcons>
+  line 460, col 34 to line 460, col 51 of module WallpapersIcons: 197
+<WallpaperSingleCommitInv line 461, col 1 to line 461, col 24 of module WallpapersIcons>
+  line 461, col 34 to line 461, col 54 of module WallpapersIcons: 197
+<NoFinishAfterEngineCloseInv line 462, col 1 to line 462, col 27 of module WallpapersIcons>
+  line 462, col 34 to line 462, col 52 of module WallpapersIcons: 197
+<NoWedgedChangePendingInv line 463, col 1 to line 463, col 24 of module WallpapersIcons>
+  line 463, col 34 to line 463, col 101 of module WallpapersIcons: 197
+  |line 463, col 34 to line 463, col 50 of module WallpapersIcons: 197
+  |line 463, col 56 to line 463, col 100 of module WallpapersIcons: 4
+  ||line 463, col 56 to line 463, col 80 of module WallpapersIcons: 4
+  ||line 463, col 85 to line 463, col 100 of module WallpapersIcons: 2
+<NoStaleIconAfterThemeReloadInv line 464, col 1 to line 464, col 30 of module WallpapersIcons>
+  line 464, col 35 to line 464, col 72 of module WallpapersIcons: 196
+<WorkerNoLeakOnDoneInv line 465, col 1 to line 465, col 21 of module WallpapersIcons>
+  line 465, col 34 to line 465, col 75 of module WallpapersIcons: 196
+  |line 465, col 35 to line 465, col 54 of module WallpapersIcons: 196
+  |line 465, col 60 to line 465, col 75 of module WallpapersIcons: 2
+End of statistics.
+402 states generated, 197 distinct states found, 134 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 8 and the 95th percentile is 6).
+Finished in 01s at (2026-12-23 18:00:33)

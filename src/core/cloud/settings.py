@@ -86,15 +86,17 @@ def save(settings: Settings) -> bool:
     slot, where an escaping exception aborts the process, so even the cleanup has to be
     allowed to fail.
     """
-    target = settings_path()
-    staging = staging_path(target)
+    staging: Path | None = None
     try:
+        target = settings_path()
+        staging = staging_path(target)
         staging.write_text(json.dumps(settings.to_json(), indent=2), encoding="utf-8")
         staging.replace(target)
         return True
     except OSError:
-        try:
-            staging.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if staging is not None:
+            try:
+                staging.unlink(missing_ok=True)
+            except OSError:
+                pass
         return False

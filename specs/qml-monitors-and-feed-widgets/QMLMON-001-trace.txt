@@ -1,0 +1,133 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 20 and seed -6196977120812362036 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 19224] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\qml-monitors-and-feed-widgets\QmlMonitorsFeeds.tla
+Parsing file ~\AppData\Local\Temp\Integers.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module QmlMonitorsFeeds
+Starting... (2026-12-23 22:05:58)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 22:05:58.
+Error: Invariant InvNoWeatherFocusWhileHidden is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ ghVisible = TRUE
+/\ wBadHiddenFocus = FALSE
+/\ smConfigurePending = FALSE
+/\ ghTimerRunning = TRUE
+/\ wVisible = TRUE
+/\ smDestroyed = FALSE
+/\ wFocusPending = FALSE
+/\ ghTimerAfterHide = FALSE
+/\ wChoosing = FALSE
+/\ smConfiguredAfterDestroy = FALSE
+
+State 2: <WeatherChooseLocation line 47, col 5 to line 53, col 64 of module QmlMonitorsFeeds>
+/\ ghVisible = TRUE
+/\ wBadHiddenFocus = FALSE
+/\ smConfigurePending = FALSE
+/\ ghTimerRunning = TRUE
+/\ wVisible = TRUE
+/\ smDestroyed = FALSE
+/\ wFocusPending = TRUE
+/\ ghTimerAfterHide = FALSE
+/\ wChoosing = TRUE
+/\ smConfiguredAfterDestroy = FALSE
+
+State 3: <WeatherHidePopup line 56, col 5 to line 61, col 64 of module QmlMonitorsFeeds>
+/\ ghVisible = TRUE
+/\ wBadHiddenFocus = FALSE
+/\ smConfigurePending = FALSE
+/\ ghTimerRunning = TRUE
+/\ wVisible = FALSE
+/\ smDestroyed = FALSE
+/\ wFocusPending = TRUE
+/\ ghTimerAfterHide = FALSE
+/\ wChoosing = TRUE
+/\ smConfiguredAfterDestroy = FALSE
+
+The coverage statistics at 2026-12-23 22:05:58
+<Init line 32, col 1 to line 32, col 4 of module QmlMonitorsFeeds>: 2:2
+  line 33, col 5 to line 42, col 31 of module QmlMonitorsFeeds: 2
+<WeatherChooseLocation line 46, col 1 to line 46, col 21 of module QmlMonitorsFeeds>: 12:13
+  line 47, col 8 to line 47, col 15 of module QmlMonitorsFeeds: 13
+  line 48, col 8 to line 48, col 17 of module QmlMonitorsFeeds: 39
+  |line 48, col 9 to line 48, col 17 of module QmlMonitorsFeeds: 26
+  line 49, col 8 to line 49, col 24 of module QmlMonitorsFeeds: 13
+  line 50, col 8 to line 50, col 28 of module QmlMonitorsFeeds: 13
+  line 51, col 8 to line 53, col 64 of module QmlMonitorsFeeds: 13
+<WeatherHidePopup line 55, col 1 to line 55, col 16 of module QmlMonitorsFeeds>: 14:25
+  line 56, col 8 to line 56, col 15 of module QmlMonitorsFeeds: 13
+  line 57, col 8 to line 57, col 24 of module QmlMonitorsFeeds: 13
+  |line 57, col 20 to line 57, col 24 of module QmlMonitorsFeeds: 25
+  line 58, col 8 to line 58, col 69 of module QmlMonitorsFeeds: 13
+  |line 58, col 21 to line 58, col 69 of module QmlMonitorsFeeds: 25
+  line 59, col 8 to line 61, col 64 of module QmlMonitorsFeeds: 13
+<WeatherRunQueuedFocus line 63, col 1 to line 63, col 21 of module QmlMonitorsFeeds>: 0:0
+  line 65, col 8 to line 65, col 29 of module QmlMonitorsFeeds: 0
+  line 67, col 13 to line 67, col 41 of module QmlMonitorsFeeds: 0
+  line 68, col 13 to line 68, col 61 of module QmlMonitorsFeeds: 0
+  line 69, col 8 to line 71, col 64 of module QmlMonitorsFeeds: 0
+<ServerMonitorQueueConfigure line 75, col 1 to line 75, col 27 of module QmlMonitorsFeeds>: 2:6
+  line 76, col 8 to line 76, col 19 of module QmlMonitorsFeeds: 30
+  |line 76, col 9 to line 76, col 19 of module QmlMonitorsFeeds: 24
+  line 77, col 8 to line 77, col 26 of module QmlMonitorsFeeds: 18
+  |line 77, col 9 to line 77, col 26 of module QmlMonitorsFeeds: 12
+  line 78, col 8 to line 78, col 33 of module QmlMonitorsFeeds: 6
+  line 79, col 8 to line 81, col 64 of module QmlMonitorsFeeds: 6
+<ServerMonitorDestroy line 83, col 1 to line 83, col 20 of module QmlMonitorsFeeds>: 4:12
+  line 84, col 8 to line 84, col 19 of module QmlMonitorsFeeds: 36
+  |line 84, col 9 to line 84, col 19 of module QmlMonitorsFeeds: 24
+  line 85, col 8 to line 85, col 26 of module QmlMonitorsFeeds: 12
+  line 86, col 8 to line 88, col 64 of module QmlMonitorsFeeds: 12
+<ServerMonitorRunConfigure line 90, col 1 to line 90, col 25 of module QmlMonitorsFeeds>: 0:12
+  line 91, col 8 to line 91, col 25 of module QmlMonitorsFeeds: 12
+  line 92, col 8 to line 92, col 34 of module QmlMonitorsFeeds: 12
+  line 93, col 11 to line 93, col 21 of module QmlMonitorsFeeds: 12
+  line 94, col 16 to line 94, col 43 of module QmlMonitorsFeeds: 6
+  line 95, col 18 to line 95, col 55 of module QmlMonitorsFeeds: 6
+  line 96, col 18 to line 96, col 49 of module QmlMonitorsFeeds: 0
+  line 97, col 13 to line 97, col 50 of module QmlMonitorsFeeds: 6
+  line 98, col 8 to line 100, col 64 of module QmlMonitorsFeeds: 12
+<GithubHidePopup line 104, col 1 to line 104, col 15 of module QmlMonitorsFeeds>: 8:16
+  line 105, col 8 to line 105, col 16 of module QmlMonitorsFeeds: 16
+  line 106, col 8 to line 106, col 25 of module QmlMonitorsFeeds: 16
+  line 107, col 8 to line 107, col 84 of module QmlMonitorsFeeds: 16
+  line 108, col 8 to line 110, col 37 of module QmlMonitorsFeeds: 16
+<GithubTimerFire line 112, col 1 to line 112, col 15 of module QmlMonitorsFeeds>: 7:8
+  line 113, col 8 to line 113, col 21 of module QmlMonitorsFeeds: 8
+  line 114, col 8 to line 114, col 30 of module QmlMonitorsFeeds: 8
+  line 115, col 8 to line 115, col 59 of module QmlMonitorsFeeds: 8
+  line 116, col 8 to line 118, col 30 of module QmlMonitorsFeeds: 8
+<Quiescent line 120, col 1 to line 120, col 9 of module QmlMonitorsFeeds>: 0:1
+  line 121, col 8 to line 121, col 16 of module QmlMonitorsFeeds: 25
+  |line 121, col 9 to line 121, col 16 of module QmlMonitorsFeeds: 24
+  line 121, col 21 to line 121, col 34 of module QmlMonitorsFeeds: 13
+  |line 121, col 22 to line 121, col 34 of module QmlMonitorsFeeds: 12
+  line 122, col 8 to line 122, col 18 of module QmlMonitorsFeeds: 1
+  line 122, col 23 to line 122, col 41 of module QmlMonitorsFeeds: 7
+  |line 122, col 24 to line 122, col 41 of module QmlMonitorsFeeds: 6
+  line 123, col 8 to line 123, col 17 of module QmlMonitorsFeeds: 4
+  |line 123, col 9 to line 123, col 17 of module QmlMonitorsFeeds: 3
+  line 123, col 22 to line 123, col 36 of module QmlMonitorsFeeds: 2
+  |line 123, col 23 to line 123, col 36 of module QmlMonitorsFeeds: 1
+  line 124, col 8 to line 124, col 21 of module QmlMonitorsFeeds: 1
+<TypeOK line 139, col 1 to line 139, col 6 of module QmlMonitorsFeeds>
+  line 140, col 5 to line 142, col 90 of module QmlMonitorsFeeds: 48
+<InvNoWeatherFocusWhileHidden line 144, col 1 to line 144, col 28 of module QmlMonitorsFeeds>
+  line 144, col 33 to line 144, col 77 of module QmlMonitorsFeeds: 48
+  |line 144, col 33 to line 144, col 48 of module QmlMonitorsFeeds: 48
+  |line 144, col 54 to line 144, col 76 of module QmlMonitorsFeeds: 48
+  ||line 144, col 54 to line 144, col 62 of module QmlMonitorsFeeds: 48
+  ||line 144, col 67 to line 144, col 76 of module QmlMonitorsFeeds: 24
+<InvNoServerMonitorConfigureAfterDestroy line 145, col 1 to line 145, col 39 of module QmlMonitorsFeeds>
+  line 145, col 44 to line 145, col 68 of module QmlMonitorsFeeds: 36
+<InvNoGithubTimerAfterHide line 146, col 1 to line 146, col 25 of module QmlMonitorsFeeds>
+  line 146, col 30 to line 146, col 46 of module QmlMonitorsFeeds: 36
+End of statistics.
+92 states generated, 48 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 00s at (2026-12-23 22:05:58)
+

@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from collections import OrderedDict
 from typing import Any
 
 from PyQt6.QtCore import QElapsedTimer, QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
@@ -10,13 +11,15 @@ from core.utils.icons.image_provider import window_icon_url
 from core.utils.icons.service import IconService
 from core.utils.qml import qml_property
 from core.utils.win32.aumid import get_aumid_for_window
-from core.utils.win32.bindings.user32 import GetForegroundWindow, GetParent
+from core.utils.win32.bindings.user32 import GetForegroundWindow, GetWindowLong
 from core.utils.win32.constants import (
+    GWL_STYLE,
     HSHELL_MONITORCHANGED,
     HSHELL_REDRAW,
     HSHELL_RUDEAPPACTIVATED,
     HSHELL_WINDOWACTIVATED,
     HSHELL_WINDOWDESTROYED,
+    WS_CHILD,
 )
 from core.utils.win32.event_listener import win_event
 from core.utils.win32.shell_hook import shell_event
@@ -42,6 +45,7 @@ IGNORED_PROCESSES = ["SearchHost.exe", "komorebi.exe", "yasb.exe", "Flow.Launche
 # Windows whose title changes many times a second, like the Explorer copy dialog
 THROTTLED_CLASSES = ["OperationStatusWindow"]
 THROTTLE_MS = 250
+_APP_NAME_CACHE_MAX = 128
 CASES = {"lower": str.lower, "upper": str.upper, "title": str.title, "capitalize": str.capitalize}
 DISPLAY_SETTINGS = {"label", "alternateLabel", "noWindowLabel", "showAlternate"}
 
@@ -94,8 +98,8 @@ class ActiveWindowTracker(QObject):
         }
         self._win_info: WindowInfo | None = None
         self._text = ""
-        # By process id, or by AUMID for UWP apps, whose frames all belong to ApplicationFrameHost.exe
-        self._app_names: dict[int | str, str] = {}
+        # By (pid, exe_identity), or by AUMID for UWP apps, whose frames all belong to ApplicationFrameHost.exe
+        self._app_names: OrderedDict[str | tuple[int, str], str] = OrderedDict()
 
         self._throttled_hwnd = 0
         self._last_update = QElapsedTimer()
@@ -201,10 +205,17 @@ class ActiveWindowTracker(QObject):
                 self._text = template
         self.windowChanged.emit()
 
+    def _clear_throttle(self) -> None:
+        self._throttled_hwnd = 0
+        if self._throttle_timer.isActive():
+            self._throttle_timer.stop()
+
     @pyqtSlot(int)
     @pyqtSlot(int, object)
     def _on_focus_change(self, hwnd: int, _event: WinEvent | None = None) -> None:
-        win_info = get_hwnd_info(hwnd) if hwnd else None
+        if not hwnd or hwnd != GetForegroundWindow():
+            return
+        win_info = get_hwnd_info(hwnd)
         if (
             not win_info
             or not win_info["title"]
@@ -212,29 +223,39 @@ class ActiveWindowTracker(QObject):
             or win_info["process"]["pid"] == CURRENT_PROCESS_ID
         ):
             return
+        self._clear_throttle()
+        raw_title = win_info["title"]
+        if raw_title in IGNORED_TITLES or raw_title.strip() in IGNORED_TITLES:
+            self._show(None)
+            return
         screen_name = self.setting("screenName")
         if self.setting("monitorExclusive") and screen_name and win_info["monitor_hwnd"] != screen_monitor(screen_name):
             self._show(None)
-        else:
-            self._update_window(hwnd, win_info)
-        if win_info["title"] in IGNORED_TITLES:
-            self._show(None)
+            return
+        self._update_window(hwnd, win_info)
 
     def _app_name(self, hwnd: int, win_info: WindowInfo) -> str:
         """Name of the app owning the window. A UWP app's frame belongs to ApplicationFrameHost.exe, but carries the
         app's AUMID from the moment the shell reports it, before the app's own window is attached inside it."""
         process = win_info["process"]
         aumid = get_aumid_for_window(hwnd) if win_info["class_name"] == "ApplicationFrameWindow" else None
-        key = aumid or process["pid"]
-        name = self._app_names.get(key)
-        if name is None:
-            name = (
-                (get_app_name_from_aumid(aumid) if aumid else None)
-                or get_app_name_from_pid(process["pid"])
-                or process["name"]
-                or win_info["title"]
-            )
+        pid = process["pid"]
+        process_id = (process["path"] or process["name"] or "").lower()
+        key: str | tuple[int, str] | None = aumid or ((pid, process_id) if pid and process_id else None)
+        if key is not None and (cached := self._app_names.get(key)) is not None:
+            self._app_names.move_to_end(key)
+            return cached
+        name = (
+            (get_app_name_from_aumid(aumid) if aumid else None)
+            or (get_app_name_from_pid(pid) if pid else None)
+            or process["name"]
+            or win_info["title"]
+        )
+        if key is not None:
             self._app_names[key] = name
+            self._app_names.move_to_end(key)
+            while len(self._app_names) > _APP_NAME_CACHE_MAX:
+                self._app_names.popitem(last=False)
         return name
 
     def _update_window(self, hwnd: int, win_info: WindowInfo) -> None:
@@ -284,17 +305,22 @@ class ActiveWindowTracker(QObject):
     @pyqtSlot(int)
     @pyqtSlot(int, object)
     def _on_window_gone(self, hwnd: int, _event: WinEvent | None = None) -> None:
-        if self._win_info is None or hwnd != self._win_info["hwnd"]:
+        if hwnd and hwnd == self._throttled_hwnd:
+            self._clear_throttle()
+        tracked = self._win_info
+        if tracked is None or hwnd != tracked["hwnd"]:
             return
+        self._clear_throttle()
         try:
-            if GetParent(hwnd):
+            if GetWindowLong(hwnd, GWL_STYLE) & WS_CHILD:
                 return
             foreground = GetForegroundWindow()
             if foreground and foreground != hwnd:
                 info = get_hwnd_info(foreground)
                 if info and info["title"] and info["process"]["pid"] != CURRENT_PROCESS_ID:
                     self._on_focus_change(foreground)
-                    return
+                    if self._win_info is None or self._win_info["hwnd"] != hwnd:
+                        return
         except Exception:
             logging.exception("Failed handling the window %s going away", hwnd)
         self._show(None)

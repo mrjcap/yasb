@@ -291,15 +291,21 @@ class CLIAddonsHandler:
                 return 1
         found: list[tuple[str, str, Path, dict[str, Any], int]] = []
         failed = disabled = False
+        index_error: Exception | None = None
         for addon_id, kind, folder in installed:
             data = operations.read_manifest(folder)
             if data is None:
                 if name is not None:
                     print(f"{addon_id}: no {MANIFEST}, skipped")
                 continue
+            needs_index = "source" not in data and "." in str(data.get("id"))
             try:
+                if needs_index and index_error is not None:
+                    raise index_error
                 newer = operations.newer(folder, data)
             except (OSError, ValueError) as e:
+                if needs_index and index_error is None:
+                    index_error = e
                 print(f"{addon_id}: could not check for an update: {e}")
                 failed = True
                 continue
@@ -338,12 +344,17 @@ class CLIAddonsHandler:
                         f"{addon_id}: v{version} replaces your whole config. Run 'yasbc addons update {addon_id}' for it."
                     )
                     continue
+                replace_changed = False
                 if operations.changed(folder):
                     print(f"You changed files in {addon_id}. Updating replaces your changes.")
                     if input("Do you want to update it? [y/N] ") != "y":
                         continue
+                    replace_changed = True
                 try:
-                    print(f"{addon_id}: {operations.update(folder, data)}")
+                    print(f"{addon_id}: {operations.update(folder, data, replace_changed=replace_changed)}")
+                except operations.AddonChangedError as e:
+                    print(f"{addon_id}: {e}")
+                    failed = True
                 except (OSError, ValueError, zipfile.BadZipFile) as e:
                     print(f"{addon_id}: could not update: {e}")
                     failed = True

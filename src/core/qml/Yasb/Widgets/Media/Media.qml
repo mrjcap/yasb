@@ -163,7 +163,10 @@ Item {
     Keys.onReturnPressed: togglePopup()
     Keys.onSpacePressed: togglePopup()
 
-    Component.onDestruction: popup.hide()
+    Component.onDestruction: {
+        volumeTimer.stop()
+        popup.hide()
+    }
 
     NowPlaying {
         id: player
@@ -320,11 +323,17 @@ Item {
         exit: NumberAnimation { target: popup; property: "reveal"; to: 0; duration: media.settings.popupCloseDuration; easing.type: Easing.InCubic }
         onVisibleChanged: {
             if (!visible) {
+                volumeTimer.stop()
                 reveal = 0
                 volumeShown = false
             }
         }
-        onVolumeHoveredChanged: volumeTimer.restart()
+        onVolumeHoveredChanged: {
+            if (visible)
+                volumeTimer.restart()
+            else
+                volumeTimer.stop()
+        }
 
         Rectangle {
             id: surface
@@ -352,7 +361,7 @@ Item {
             Timer {
                 id: volumeTimer
                 interval: popup.volumeHovered ? 150 : 350
-                onTriggered: popup.volumeShown = popup.volumeHovered && media.app !== null
+                onTriggered: popup.volumeShown = popup.visible && popup.volumeHovered && media.app !== null
             }
 
             Item {
@@ -448,7 +457,7 @@ Item {
                         width: 32
                         height: 144
                         radius: 10
-                        visible: popup.volumeShown
+                        visible: popup.volumeShown && media.app !== null
                         color: media.settings.menuColor
                         border.width: 1
                         border.color: media.settings.menuBorderColor
@@ -469,7 +478,7 @@ Item {
                             to: 100
                             wheelEnabled: true
                             value: media.app?.volume ?? 0
-                            onMoved: audio.setAppVolume(media.app.key, Math.round(value))
+                            onMoved: if (media.app) audio.setAppVolume(media.app.key, Math.round(value))
                             Accessible.name: `${player.appName} volume`
                             background: Rectangle {
                                 x: volumeSlider.leftPadding + (volumeSlider.availableWidth - width) / 2

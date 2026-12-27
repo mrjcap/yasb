@@ -1,0 +1,56 @@
+stateDiagram-v2
+    [*] --> Running
+
+    state "Application & Tray Lifecycle" as App {
+        Running --> MenuOpen: RightClickTray
+        MenuOpen --> Running: MenuCloseOrDismiss [SendMessage WM_CANCELMODE]
+        Running --> ReloadSpawning: RequestReload [!_shutting_down && _reload_lock]
+        MenuOpen --> ReloadSpawning: CliReloadRequest [!_shutting_down && _reload_lock]
+        ReloadSpawning --> ReloadWaiting: SpawnReplacement [--restart-wait]
+        ReloadWaiting --> ReloadAborted: TimeoutSeen [timeoutEvt set && exitingEvt set]
+        ReloadAborted --> Running: ReleaseLockAndOnAbort
+        ReloadWaiting --> Closing: ExitingWin [exitingEvt set && !timeoutEvt]
+        Running --> Closing: ExitApp [exit_application]
+        MenuOpen --> Closing: ExitApp [dismiss_menu WM_CANCELMODE]
+        Closing --> Destroyed: CleanupAndDeleteEngine [watcher.stop, tray.close, bars.shutdown, addon delete]
+        Destroyed --> [*]
+    }
+
+    state "ConfigWatcher & FolderWatch Batch" as Watcher {
+        WatchActive --> WatchBatch: ReadDirectoryChanges [entries > 0]
+        WatchBatch --> WatchBatch: DispatchNextEntry [!_closed]
+        WatchBatch --> WatchActive: BatchDone [remaining == 0 || _closed]
+        WatchActive --> WatchStopped: WatcherStop [disconnect config_modified, _stopped = TRUE, close all]
+        WatchBatch --> WatchStopped: EntryTriggersStop [close watches, break loop on _closed]
+        WatchStopped --> WatchStopped: LateConfigModified [ignored when _stopped]
+        note right of WatchStopped
+            FORBIDDEN: WatchStopped --> WatchActive
+            (re-opening FolderWatch handles after stop leaks OS handles)
+            FORBIDDEN: Dispatching remaining batch entry after _closed
+        end note
+    }
+
+    state "Updater Download & Install" as Updater {
+        Ready --> Downloading: StartDownload [fresh Event + uuid4 temp dir]
+        Downloading --> Cancelling: Cancel [state == downloading]
+        Downloading --> Verifying: LastChunkReceived
+        Cancelling --> CancelledCleanup: WorkerSeesCancel [unlink temp file]
+        Verifying --> CancelledCleanup: RecheckCancel [cancelled.is_set()]
+        CancelledCleanup --> Ready: ResetReady
+        Verifying --> Installing: LaunchInstaller [!cancelled.is_set() && !error]
+        Installing --> [*]
+        note right of Cancelling
+            FORBIDDEN: Cancelling --> Installing
+            (cancel after final chunk must never launch installer)
+            FORBIDDEN: Two concurrent downloads sharing a temp path
+        end note
+    }
+
+    state "Update Callbacks & Addon Checker" as Callbacks {
+        CbIdle --> CbIterating: UpdateFound [snapshot tuple(_update_callbacks)]
+        CbIterating --> CbIterating: InvokeNext [index <= len(snapshot)]
+        CbIterating --> CbIdle: IterationDone
+        AddonIdle --> AddonChecking: CheckTriggered [enabled && elapsed >= LEAST_BETWEEN]
+        AddonChecking --> AddonIdle: EmitResult [caught RuntimeError if deleted]
+        AddonChecking --> AddonDropped: AppCleanupDeletesQObject
+    }

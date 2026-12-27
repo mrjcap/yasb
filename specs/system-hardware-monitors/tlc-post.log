@@ -1,0 +1,310 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 119 and seed 7203361805886715768 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 25968] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\system-hardware-monitors\SystemHardwareMonitors.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module SystemHardwareMonitors
+Starting... (2026-12-23 18:00:18)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:18.
+Checking 4 branches of temporal properties for the current state space with 30560 total distinct states at (2026-12-23 18:00:21)
+Finished checking temporal properties in 00s at 2026-12-23 18:00:22
+Progress(11) at 2026-12-23 18:00:22: 27,240 states generated (27,240 s/min), 7,640 distinct states found (7,640 ds/min), 2,310 states left on queue.
+Progress(20) at 2026-12-23 18:00:24: 70,683 states generated, 16,500 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 66000 total distinct states at (2026-12-23 18:00:24)
+Finished checking temporal properties in 02s at 2026-12-23 18:00:26
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.8E-11
+The coverage statistics at 2026-12-23 18:00:26
+<Init line 81, col 1 to line 81, col 4 of module SystemHardwareMonitors>: 1:1
+  line 82, col 5 to line 111, col 24 of module SystemHardwareMonitors: 1
+<DndInitCheck line 145, col 1 to line 145, col 15 of module SystemHardwareMonitors>: 16:1396
+  line 146, col 8 to line 146, col 28 of module SystemHardwareMonitors: 34518
+  |line 146, col 8 to line 146, col 19 of module SystemHardwareMonitors: 33122
+  line 147, col 8 to line 147, col 27 of module SystemHardwareMonitors: 18655
+  |line 147, col 8 to line 147, col 15 of module SystemHardwareMonitors: 17259
+  line 148, col 8 to line 148, col 18 of module SystemHardwareMonitors: 9405
+  |line 148, col 9 to line 148, col 18 of module SystemHardwareMonitors: 8009
+  line 149, col 11 to line 149, col 30 of module SystemHardwareMonitors: 2729
+  line 28, col 5 to line 28, col 22 of module Locks: 4125
+  |line 28, col 5 to line 28, col 15 of module Locks: 2729
+  |line 28, col 19 to line 28, col 22 of module Locks: 2729
+  line 150, col 32 to line 150, col 36 of module SystemHardwareMonitors: 2729
+  line 150, col 46 to line 150, col 49 of module SystemHardwareMonitors: 2729
+  line 151, col 16 to line 151, col 53 of module SystemHardwareMonitors: 1396
+  line 152, col 13 to line 152, col 27 of module SystemHardwareMonitors: 0
+  line 153, col 8 to line 153, col 59 of module SystemHardwareMonitors: 1396
+  line 154, col 8 to line 154, col 120 of module SystemHardwareMonitors: 1396
+<DndInitSubscribe line 156, col 1 to line 156, col 19 of module SystemHardwareMonitors>: 20:1333
+  line 157, col 8 to line 157, col 35 of module SystemHardwareMonitors: 34455
+  |line 157, col 8 to line 157, col 19 of module SystemHardwareMonitors: 33122
+  line 158, col 11 to line 158, col 30 of module SystemHardwareMonitors: 1333
+  line 40, col 5 to line 40, col 23 of module Locks: 2666
+  |line 40, col 5 to line 40, col 15 of module Locks: 1333
+  |line 40, col 19 to line 40, col 23 of module Locks: 1333
+  line 159, col 27 to line 159, col 31 of module SystemHardwareMonitors: 1333
+  line 159, col 41 to line 159, col 41 of module SystemHardwareMonitors: 1333
+  line 160, col 16 to line 160, col 56 of module SystemHardwareMonitors: 1333
+  line 161, col 13 to line 161, col 27 of module SystemHardwareMonitors: 0
+  line 162, col 8 to line 162, col 18 of module SystemHardwareMonitors: 1333
+  line 163, col 8 to line 163, col 29 of module SystemHardwareMonitors: 1333
+  line 164, col 8 to line 164, col 27 of module SystemHardwareMonitors: 1333
+  line 165, col 8 to line 165, col 58 of module SystemHardwareMonitors: 1333
+  line 166, col 8 to line 166, col 52 of module SystemHardwareMonitors: 1333
+  line 167, col 8 to line 167, col 93 of module SystemHardwareMonitors: 1333
+<DndCbEnter line 169, col 1 to line 169, col 10 of module SystemHardwareMonitors>: 19:1324
+  line 170, col 8 to line 170, col 23 of module SystemHardwareMonitors: 17885
+  |line 170, col 8 to line 170, col 14 of module SystemHardwareMonitors: 16561
+  line 171, col 8 to line 171, col 18 of module SystemHardwareMonitors: 1324
+  |line 171, col 8 to line 171, col 14 of module SystemHardwareMonitors: 5997
+  line 172, col 11 to line 172, col 30 of module SystemHardwareMonitors: 2646
+  line 173, col 13 to line 173, col 31 of module SystemHardwareMonitors: 3970
+  |line 173, col 13 to line 173, col 20 of module SystemHardwareMonitors: 2646
+  line 173, col 36 to line 173, col 46 of module SystemHardwareMonitors: 2648
+  |line 173, col 37 to line 173, col 46 of module SystemHardwareMonitors: 1324
+  line 175, col 8 to line 175, col 27 of module SystemHardwareMonitors: 1324
+  line 176, col 8 to line 176, col 25 of module SystemHardwareMonitors: 1324
+  line 177, col 8 to line 177, col 119 of module SystemHardwareMonitors: 1324
+<DndCbFinish line 179, col 1 to line 179, col 11 of module SystemHardwareMonitors>: 35:3962
+  line 180, col 8 to line 180, col 26 of module SystemHardwareMonitors: 20523
+  |line 180, col 8 to line 180, col 14 of module SystemHardwareMonitors: 16561
+  line 181, col 11 to line 181, col 30 of module SystemHardwareMonitors: 3962
+  line 182, col 16 to line 182, col 55 of module SystemHardwareMonitors: 3962
+  |line 182, col 16 to line 182, col 34 of module SystemHardwareMonitors: 3962
+  |line 182, col 39 to line 182, col 55 of module SystemHardwareMonitors: 1320
+  line 183, col 21 to line 183, col 40 of module SystemHardwareMonitors: 1320
+  line 184, col 21 to line 184, col 46 of module SystemHardwareMonitors: 1320
+  line 185, col 21 to line 185, col 40 of module SystemHardwareMonitors: 2642
+  line 186, col 21 to line 186, col 46 of module SystemHardwareMonitors: 2642
+  line 187, col 16 to line 187, col 35 of module SystemHardwareMonitors: 0
+  line 188, col 16 to line 188, col 91 of module SystemHardwareMonitors: 0
+  line 189, col 8 to line 189, col 111 of module SystemHardwareMonitors: 3962
+<DndStopBegin line 191, col 1 to line 191, col 12 of module SystemHardwareMonitors>: 59:3964
+  line 192, col 8 to line 192, col 26 of module SystemHardwareMonitors: 20525
+  |line 192, col 8 to line 192, col 15 of module SystemHardwareMonitors: 16561
+  line 193, col 8 to line 193, col 18 of module SystemHardwareMonitors: 7928
+  |line 193, col 9 to line 193, col 18 of module SystemHardwareMonitors: 3964
+  line 194, col 11 to line 194, col 30 of module SystemHardwareMonitors: 3964
+  line 28, col 5 to line 28, col 22 of module Locks: 7928
+  |line 28, col 5 to line 28, col 15 of module Locks: 3964
+  |line 28, col 19 to line 28, col 22 of module Locks: 3964
+  line 195, col 32 to line 195, col 36 of module SystemHardwareMonitors: 3964
+  line 195, col 46 to line 195, col 49 of module SystemHardwareMonitors: 3964
+  line 196, col 16 to line 196, col 37 of module SystemHardwareMonitors: 3964
+  line 197, col 16 to line 197, col 66 of module SystemHardwareMonitors: 3964
+  line 198, col 13 to line 198, col 42 of module SystemHardwareMonitors: 0
+  line 199, col 8 to line 199, col 25 of module SystemHardwareMonitors: 3964
+  line 200, col 8 to line 200, col 108 of module SystemHardwareMonitors: 3964
+<DndStopFinish line 202, col 1 to line 202, col 13 of module SystemHardwareMonitors>: 73:5286
+  line 203, col 8 to line 203, col 17 of module SystemHardwareMonitors: 5286
+  line 204, col 8 to line 204, col 42 of module SystemHardwareMonitors: 15852
+  |line 204, col 8 to line 204, col 15 of module SystemHardwareMonitors: 10566
+  |line 204, col 21 to line 204, col 42 of module SystemHardwareMonitors: 10566
+  line 205, col 8 to line 205, col 28 of module SystemHardwareMonitors: 5286
+  line 206, col 8 to line 206, col 19 of module SystemHardwareMonitors: 5286
+  line 207, col 8 to line 207, col 119 of module SystemHardwareMonitors: 5286
+<WorkerSubCheck line 217, col 1 to line 217, col 14 of module SystemHardwareMonitors>: 18:845
+  line 218, col 8 to line 218, col 25 of module SystemHardwareMonitors: 17406
+  |line 218, col 8 to line 218, col 16 of module SystemHardwareMonitors: 16561
+  line 219, col 8 to line 219, col 17 of module SystemHardwareMonitors: 5005
+  |line 219, col 9 to line 219, col 17 of module SystemHardwareMonitors: 4160
+  line 220, col 8 to line 220, col 36 of module SystemHardwareMonitors: 845
+  line 221, col 8 to line 221, col 184 of module SystemHardwareMonitors: 845
+<WorkerSubApply line 223, col 1 to line 223, col 14 of module SystemHardwareMonitors>: 60:4146
+  line 224, col 8 to line 224, col 35 of module SystemHardwareMonitors: 20707
+  |line 224, col 8 to line 224, col 16 of module SystemHardwareMonitors: 16561
+  line 225, col 11 to line 225, col 29 of module SystemHardwareMonitors: 4146
+  line 226, col 16 to line 226, col 60 of module SystemHardwareMonitors: 4146
+  |line 226, col 16 to line 226, col 37 of module SystemHardwareMonitors: 4146
+  ||line 226, col 16 to line 226, col 24 of module SystemHardwareMonitors: 4146
+  ||line 226, col 29 to line 226, col 37 of module SystemHardwareMonitors: 842
+  |line 226, col 42 to line 226, col 60 of module SystemHardwareMonitors: 842
+  line 227, col 21 to line 227, col 43 of module SystemHardwareMonitors: 3304
+  line 228, col 21 to line 228, col 74 of module SystemHardwareMonitors: 3304
+  line 229, col 21 to line 229, col 45 of module SystemHardwareMonitors: 842
+  line 230, col 24 to line 230, col 38 of module SystemHardwareMonitors: 842
+  line 231, col 26 to line 233, col 44 of module SystemHardwareMonitors: 842
+  line 234, col 26 to line 234, col 65 of module SystemHardwareMonitors: 0
+  line 235, col 21 to line 235, col 42 of module SystemHardwareMonitors: 842
+  line 236, col 16 to line 236, col 40 of module SystemHardwareMonitors: 0
+  line 238, col 24 to line 238, col 42 of module SystemHardwareMonitors: 0
+  line 239, col 24 to line 239, col 40 of module SystemHardwareMonitors: 0
+  line 240, col 24 to line 240, col 39 of module SystemHardwareMonitors: 0
+  line 241, col 24 to line 241, col 89 of module SystemHardwareMonitors: 0
+  line 242, col 21 to line 242, col 74 of module SystemHardwareMonitors: 0
+  line 243, col 8 to line 243, col 142 of module SystemHardwareMonitors: 4146
+<WorkerQuit line 245, col 1 to line 245, col 10 of module SystemHardwareMonitors>: 112:2516
+  line 246, col 8 to line 246, col 17 of module SystemHardwareMonitors: 19077
+  |line 246, col 9 to line 246, col 17 of module SystemHardwareMonitors: 16561
+  line 247, col 8 to line 247, col 37 of module SystemHardwareMonitors: 5032
+  |line 247, col 8 to line 247, col 13 of module SystemHardwareMonitors: 2516
+  |line 247, col 19 to line 247, col 37 of module SystemHardwareMonitors: 2516
+  line 248, col 8 to line 248, col 24 of module SystemHardwareMonitors: 2516
+  line 249, col 8 to line 249, col 23 of module SystemHardwareMonitors: 2516
+  line 250, col 8 to line 250, col 67 of module SystemHardwareMonitors: 2516
+  line 251, col 8 to line 251, col 70 of module SystemHardwareMonitors: 2516
+  line 252, col 11 to line 252, col 29 of module SystemHardwareMonitors: 2516
+  line 253, col 16 to line 253, col 40 of module SystemHardwareMonitors: 2516
+  line 254, col 16 to line 254, col 62 of module SystemHardwareMonitors: 2516
+  line 255, col 16 to line 255, col 41 of module SystemHardwareMonitors: 2516
+  line 256, col 16 to line 256, col 94 of module SystemHardwareMonitors: 0
+  line 257, col 16 to line 257, col 52 of module SystemHardwareMonitors: 0
+  line 258, col 8 to line 258, col 112 of module SystemHardwareMonitors: 2516
+<WorkerStopFinish line 260, col 1 to line 260, col 16 of module SystemHardwareMonitors>: 44:826
+  line 261, col 8 to line 261, col 26 of module SystemHardwareMonitors: 17387
+  |line 261, col 8 to line 261, col 13 of module SystemHardwareMonitors: 16561
+  line 262, col 8 to line 262, col 27 of module SystemHardwareMonitors: 826
+  line 263, col 8 to line 263, col 24 of module SystemHardwareMonitors: 826
+  line 264, col 8 to line 264, col 24 of module SystemHardwareMonitors: 826
+  line 265, col 11 to line 265, col 29 of module SystemHardwareMonitors: 826
+  line 266, col 16 to line 266, col 62 of module SystemHardwareMonitors: 826
+  line 267, col 16 to line 267, col 40 of module SystemHardwareMonitors: 826
+  line 268, col 16 to line 268, col 41 of module SystemHardwareMonitors: 826
+  line 269, col 16 to line 269, col 30 of module SystemHardwareMonitors: 0
+  line 270, col 16 to line 270, col 73 of module SystemHardwareMonitors: 0
+  line 271, col 16 to line 271, col 41 of module SystemHardwareMonitors: 0
+  line 272, col 8 to line 272, col 123 of module SystemHardwareMonitors: 826
+<WorkerReplaceWithW2 line 274, col 1 to line 274, col 19 of module SystemHardwareMonitors>: 233:6618
+  line 276, col 8 to line 276, col 26 of module SystemHardwareMonitors: 23179
+  |line 276, col 8 to line 276, col 13 of module SystemHardwareMonitors: 16561
+  line 277, col 8 to line 277, col 21 of module SystemHardwareMonitors: 19837
+  |line 277, col 8 to line 277, col 12 of module SystemHardwareMonitors: 13219
+  line 278, col 8 to line 278, col 20 of module SystemHardwareMonitors: 6618
+  line 279, col 8 to line 279, col 188 of module SystemHardwareMonitors: 6618
+<WorkerLateReleaseW1 line 281, col 1 to line 281, col 19 of module SystemHardwareMonitors>: 302:6614
+  line 283, col 8 to line 283, col 26 of module SystemHardwareMonitors: 23175
+  |line 283, col 8 to line 283, col 13 of module SystemHardwareMonitors: 16561
+  line 284, col 8 to line 284, col 17 of module SystemHardwareMonitors: 19833
+  |line 284, col 8 to line 284, col 13 of module SystemHardwareMonitors: 13219
+  line 285, col 8 to line 285, col 18 of module SystemHardwareMonitors: 6614
+  line 286, col 11 to line 286, col 29 of module SystemHardwareMonitors: 6614
+  line 287, col 19 to line 287, col 30 of module SystemHardwareMonitors: 6614
+  line 287, col 37 to line 287, col 51 of module SystemHardwareMonitors: 0
+  line 287, col 58 to line 287, col 72 of module SystemHardwareMonitors: 6614
+  line 288, col 16 to line 288, col 39 of module SystemHardwareMonitors: 6614
+  line 289, col 16 to line 289, col 65 of module SystemHardwareMonitors: 0
+  line 290, col 16 to line 290, col 30 of module SystemHardwareMonitors: 0
+  line 291, col 8 to line 291, col 164 of module SystemHardwareMonitors: 6614
+<BatCreateBegin line 297, col 1 to line 297, col 17 of module SystemHardwareMonitors>: 820:3056
+  line 298, col 8 to line 298, col 24 of module SystemHardwareMonitors: 36178
+  |line 298, col 8 to line 298, col 15 of module SystemHardwareMonitors: 33122
+  line 299, col 8 to line 299, col 26 of module SystemHardwareMonitors: 15145
+  |line 299, col 8 to line 299, col 15 of module SystemHardwareMonitors: 12089
+  line 300, col 11 to line 300, col 35 of module SystemHardwareMonitors: 3056
+  line 28, col 5 to line 28, col 22 of module Locks: 6112
+  |line 28, col 5 to line 28, col 15 of module Locks: 3056
+  |line 28, col 19 to line 28, col 22 of module Locks: 3056
+  line 301, col 32 to line 301, col 36 of module SystemHardwareMonitors: 3056
+  line 301, col 46 to line 301, col 49 of module SystemHardwareMonitors: 3056
+  line 302, col 16 to line 302, col 53 of module SystemHardwareMonitors: 3056
+  line 303, col 13 to line 303, col 27 of module SystemHardwareMonitors: 0
+  line 304, col 8 to line 304, col 31 of module SystemHardwareMonitors: 3056
+  line 305, col 8 to line 305, col 51 of module SystemHardwareMonitors: 3056
+  line 306, col 8 to line 306, col 62 of module SystemHardwareMonitors: 3056
+<BatFinishFields line 308, col 1 to line 308, col 18 of module SystemHardwareMonitors>: 1328:3030
+  line 309, col 8 to line 309, col 31 of module SystemHardwareMonitors: 36152
+  |line 309, col 8 to line 309, col 15 of module SystemHardwareMonitors: 33122
+  line 310, col 8 to line 310, col 30 of module SystemHardwareMonitors: 6060
+  |line 310, col 8 to line 310, col 15 of module SystemHardwareMonitors: 3030
+  line 311, col 11 to line 311, col 35 of module SystemHardwareMonitors: 3030
+  line 40, col 5 to line 40, col 23 of module Locks: 6060
+  |line 40, col 5 to line 40, col 15 of module Locks: 3030
+  |line 40, col 19 to line 40, col 23 of module Locks: 3030
+  line 312, col 27 to line 312, col 31 of module SystemHardwareMonitors: 3030
+  line 312, col 41 to line 312, col 41 of module SystemHardwareMonitors: 3030
+  line 313, col 16 to line 313, col 56 of module SystemHardwareMonitors: 3030
+  line 314, col 13 to line 314, col 27 of module SystemHardwareMonitors: 0
+  line 315, col 8 to line 315, col 32 of module SystemHardwareMonitors: 3030
+  line 316, col 8 to line 316, col 49 of module SystemHardwareMonitors: 3030
+  line 317, col 8 to line 317, col 62 of module SystemHardwareMonitors: 3030
+<BatJoinExisting line 319, col 1 to line 319, col 18 of module SystemHardwareMonitors>: 1344:6003
+  line 320, col 8 to line 320, col 24 of module SystemHardwareMonitors: 39125
+  |line 320, col 8 to line 320, col 15 of module SystemHardwareMonitors: 33122
+  line 321, col 8 to line 321, col 49 of module SystemHardwareMonitors: 18092
+  |line 321, col 8 to line 321, col 15 of module SystemHardwareMonitors: 12089
+  |line 321, col 21 to line 321, col 49 of module SystemHardwareMonitors: 12089
+  line 322, col 11 to line 322, col 35 of module SystemHardwareMonitors: 9033
+  line 28, col 5 to line 28, col 22 of module Locks: 15036
+  |line 28, col 5 to line 28, col 15 of module Locks: 9033
+  |line 28, col 19 to line 28, col 22 of module Locks: 9033
+  line 323, col 32 to line 323, col 36 of module SystemHardwareMonitors: 9033
+  line 323, col 46 to line 323, col 49 of module SystemHardwareMonitors: 9033
+  line 324, col 16 to line 324, col 39 of module SystemHardwareMonitors: 12006
+  |line 324, col 16 to line 324, col 23 of module SystemHardwareMonitors: 6003
+  line 326, col 8 to line 326, col 49 of module SystemHardwareMonitors: 6003
+  line 327, col 8 to line 327, col 79 of module SystemHardwareMonitors: 6003
+<BatUseLock line 329, col 1 to line 329, col 13 of module SystemHardwareMonitors>: 2568:9003
+  line 330, col 8 to line 330, col 29 of module SystemHardwareMonitors: 42125
+  |line 330, col 8 to line 330, col 15 of module SystemHardwareMonitors: 33122
+  line 331, col 8 to line 331, col 72 of module SystemHardwareMonitors: 9003
+  line 332, col 8 to line 332, col 44 of module SystemHardwareMonitors: 9003
+  line 333, col 8 to line 333, col 61 of module SystemHardwareMonitors: 9003
+<PwrArm line 339, col 1 to line 339, col 6 of module SystemHardwareMonitors>: 4397:5561
+  line 340, col 8 to line 340, col 25 of module SystemHardwareMonitors: 22122
+  |line 340, col 8 to line 340, col 15 of module SystemHardwareMonitors: 16561
+  line 341, col 8 to line 341, col 26 of module SystemHardwareMonitors: 5561
+  line 342, col 8 to line 342, col 66 of module SystemHardwareMonitors: 5561
+<PwrDispatch line 344, col 1 to line 344, col 11 of module SystemHardwareMonitors>: 5051:5500
+  line 345, col 8 to line 345, col 43 of module SystemHardwareMonitors: 22061
+  |line 345, col 8 to line 345, col 15 of module SystemHardwareMonitors: 16561
+  |line 345, col 21 to line 345, col 43 of module SystemHardwareMonitors: 16561
+  line 346, col 11 to line 346, col 29 of module SystemHardwareMonitors: 11000
+  line 347, col 16 to line 347, col 33 of module SystemHardwareMonitors: 16500
+  |line 347, col 16 to line 347, col 23 of module SystemHardwareMonitors: 11000
+  line 348, col 16 to line 348, col 49 of module SystemHardwareMonitors: 5500
+  line 350, col 16 to line 350, col 49 of module SystemHardwareMonitors: 0
+  line 351, col 8 to line 351, col 31 of module SystemHardwareMonitors: 5500
+  line 352, col 8 to line 352, col 51 of module SystemHardwareMonitors: 5500
+<DoneStutter line 360, col 1 to line 360, col 11 of module SystemHardwareMonitors>: 0:72
+  line 355, col 8 to line 355, col 17 of module SystemHardwareMonitors: 72
+  line 355, col 22 to line 355, col 41 of module SystemHardwareMonitors: 10638
+  |line 355, col 22 to line 355, col 29 of module SystemHardwareMonitors: 10566
+  line 355, col 46 to line 355, col 87 of module SystemHardwareMonitors: 5352
+  |line 355, col 46 to line 355, col 52 of module SystemHardwareMonitors: 5280
+  |line 355, col 58 to line 355, col 87 of module SystemHardwareMonitors: 5280
+  line 356, col 8 to line 356, col 16 of module SystemHardwareMonitors: 72
+  line 356, col 21 to line 356, col 39 of module SystemHardwareMonitors: 3438
+  |line 356, col 21 to line 356, col 26 of module SystemHardwareMonitors: 3366
+  line 356, col 44 to line 356, col 52 of module SystemHardwareMonitors: 3240
+  |line 356, col 45 to line 356, col 52 of module SystemHardwareMonitors: 3168
+  line 356, col 57 to line 356, col 104 of module SystemHardwareMonitors: 3240
+  |line 356, col 57 to line 356, col 65 of module SystemHardwareMonitors: 3168
+  |line 356, col 71 to line 356, col 104 of module SystemHardwareMonitors: 3168
+  line 357, col 29 to line 357, col 45 of module SystemHardwareMonitors: 3168
+  |line 357, col 29 to line 357, col 36 of module SystemHardwareMonitors: 3024
+  line 357, col 17 to line 357, col 25 of module SystemHardwareMonitors: 2376
+  line 358, col 8 to line 358, col 30 of module SystemHardwareMonitors: 288
+  |line 358, col 8 to line 358, col 15 of module SystemHardwareMonitors: 216
+  line 362, col 8 to line 362, col 21 of module SystemHardwareMonitors: 72
+<TypeOK line 113, col 1 to line 113, col 6 of module SystemHardwareMonitors>
+  line 114, col 5 to line 139, col 29 of module SystemHardwareMonitors: 16500
+<NoDndDuplicateSubscription line 395, col 1 to line 395, col 26 of module SystemHardwareMonitors>
+  line 395, col 31 to line 395, col 42 of module SystemHardwareMonitors: 16500
+<NoDndEmitAfterStop line 397, col 1 to line 397, col 18 of module SystemHardwareMonitors>
+  line 397, col 23 to line 397, col 39 of module SystemHardwareMonitors: 16500
+<NoZombieWorker line 399, col 1 to line 399, col 14 of module SystemHardwareMonitors>
+  line 399, col 19 to line 399, col 31 of module SystemHardwareMonitors: 16500
+<NoInstanceClobber line 401, col 1 to line 401, col 17 of module SystemHardwareMonitors>
+  line 401, col 22 to line 401, col 36 of module SystemHardwareMonitors: 16500
+<NoAboutToQuitLeak line 403, col 1 to line 403, col 17 of module SystemHardwareMonitors>
+  line 403, col 22 to line 403, col 38 of module SystemHardwareMonitors: 16500
+<NoApiOpenWhenReleased line 405, col 1 to line 405, col 21 of module SystemHardwareMonitors>
+  line 405, col 26 to line 405, col 59 of module SystemHardwareMonitors: 16500
+  |line 405, col 27 to line 405, col 45 of module SystemHardwareMonitors: 16500
+  |line 405, col 51 to line 405, col 59 of module SystemHardwareMonitors: 13200
+<NoHalfInitializedBatteryApi line 407, col 1 to line 407, col 27 of module SystemHardwareMonitors>
+  line 407, col 32 to line 407, col 48 of module SystemHardwareMonitors: 16500
+<AtMostOneExitDispatch line 409, col 1 to line 409, col 21 of module SystemHardwareMonitors>
+  line 409, col 26 to line 409, col 43 of module SystemHardwareMonitors: 16500
+End of statistics.
+70683 states generated, 16500 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 20.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 08s at (2026-12-23 18:00:26)

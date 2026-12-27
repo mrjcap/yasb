@@ -1,5 +1,6 @@
 """WASAPI loopback capture of a render device."""
 
+import contextlib
 import logging
 import threading
 import time
@@ -7,6 +8,7 @@ from array import array
 from ctypes import POINTER, Array, COMError, c_ubyte, c_void_p, cast
 from ctypes.wintypes import HANDLE
 from typing import Any
+from typing import cast as typing_cast
 
 from comtypes import (
     CLSCTX_ALL,
@@ -20,7 +22,7 @@ from PyQt6.QtCore import QCoreApplication, QObject, Qt, QTimer, pyqtSignal
 
 from core.services.audio_visualizer.spectrum import FFT_SIZE, SpectrumSource
 from core.utils.win32.bindings.audioclient import IAudioCaptureClient, IID_IAudioCaptureClient, IID_IAudioClient
-from core.utils.win32.bindings.kernel32 import CreateEvent, ResetEvent, SetEvent, WaitForMultipleObjects
+from core.utils.win32.bindings.kernel32 import CloseHandle, CreateEvent, ResetEvent, SetEvent, WaitForMultipleObjects
 from core.utils.win32.bindings.ole32 import ole32
 from core.utils.win32.constants import (
     AUDCLNT_BUFFERFLAGS_SILENT,
@@ -42,6 +44,7 @@ from core.utils.win32.structs import WAVEFORMATEX, WAVEFORMATEXTENSIBLE
 
 # Channel selectors a widget can ask for.
 _CHANNELS = ("left", "right", "average")
+_DEFAULT_CHANNEL = "average"
 
 _AUTO_SOURCE = "auto"
 
@@ -83,6 +86,11 @@ _AUDIO = 2
 
 class UnsupportedFormatError(RuntimeError):
     """The endpoint mix format cannot be decoded, and retrying will not help."""
+
+
+def normalize_channel(channel: str) -> str:
+    """Return a supported channel selector, defaulting unknown values to ``"average"``."""
+    return channel if channel in _CHANNELS else _DEFAULT_CHANNEL
 
 
 def _is_silent(samples: list[float]) -> bool:
@@ -239,7 +247,7 @@ class _RenderDeviceWatcher(MMNotificationClient):
         if flow_id != EDataFlow.eRender.value or role_id != ERole.eMultimedia.value:
             return
         device_id, follows_default = self._service.endpoint
-        if not follows_default or default_device_id == device_id:
+        if not follows_default or (device_id is not None and default_device_id == device_id):
             return
         self._service.request_reopen()
 
@@ -324,14 +332,20 @@ class AudioVisualizerCaptureService(QObject):
         # Capture thread only: when real (non-silent) audio last arrived.
         self._last_audio_ns = 0
         self._device_dirty = False
+        self._device_gen = 0
         self._format_rejected = False
+        self._shutdown_waiters = 0
+        self._shutdown_gen = 0
+        self._attach_ctx = threading.local()
         self._thread: threading.Thread | None = None
+        self._thread_done: threading.Thread | None = None
         self._enumerator: IMMDeviceEnumerator | None = None
         self._watcher: _RenderDeviceWatcher | None = None
 
-        self._audio_event = CreateEvent(None, False, False, None)  # auto-reset
-        self._wake_event = CreateEvent(None, False, False, None)  # auto-reset
-        self._stop_event = CreateEvent(None, True, False, None)  # manual-reset
+        self._audio_event: int = 0
+        self._wake_event: int = 0
+        self._stop_event: int = 0
+        self._ensure_events()
 
         # Connected first so it runs before the widget slots and re-arms
         # emission as early as possible.
@@ -341,6 +355,63 @@ class AudioVisualizerCaptureService(QObject):
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.shutdown)
+
+    def _ensure_events_locked(self) -> None:
+        if not self._audio_event:
+            self._audio_event = CreateEvent(None, False, False, None)  # auto-reset
+        if not self._wake_event:
+            self._wake_event = CreateEvent(None, False, False, None)  # auto-reset
+        if not self._stop_event:
+            self._stop_event = CreateEvent(None, True, False, None)  # manual-reset
+
+    def _ensure_events(self) -> None:
+        with self._lock:
+            self._ensure_events_locked()
+
+    def _take_events_locked(self) -> tuple[int, int, int]:
+        handles = (self._audio_event, self._wake_event, self._stop_event)
+        self._audio_event = 0
+        self._wake_event = 0
+        self._stop_event = 0
+        return handles
+
+    def _close_events(self) -> None:
+        with self._lock:
+            if self._running or self._shutdown_waiters > 0:
+                return
+            thread = self._thread
+            if thread is not None and thread.is_alive() and self._thread_done is not thread:
+                return
+            handles = self._take_events_locked()
+        for handle in handles:
+            if handle:
+                CloseHandle(handle)
+
+    def _on_capture_thread_exit(self) -> None:
+        current = threading.current_thread()
+        with self._lock:
+            if self._thread is current:
+                self._thread_done = current
+            can_close = not self._running and self._shutdown_waiters == 0 and self._thread is current
+            handles = self._take_events_locked() if can_close else (0, 0, 0)
+        for handle in handles:
+            if handle:
+                CloseHandle(handle)
+
+    def __del__(self) -> None:
+        if not hasattr(self, "_lock"):
+            return
+        with self._lock:
+            thread = getattr(self, "_thread", None)
+            if thread is not None and thread.is_alive() and getattr(self, "_thread_done", None) is not thread:
+                return
+            handles = self._take_events_locked()
+        close_handle = CloseHandle
+        if close_handle is None:
+            return
+        for handle in handles:
+            if handle:
+                close_handle(handle)
 
     @classmethod
     def instance(cls, source: str = _AUTO_SOURCE) -> AudioVisualizerCaptureService:
@@ -368,32 +439,61 @@ class AudioVisualizerCaptureService(QObject):
         """True while real audio is flowing."""
         return self._active
 
-    def attach(self, framerate: int, channels: frozenset[str]) -> None:
+    def attach(self, framerate: int, channels: frozenset[str]) -> bool:
         """Register a reader wanting ``channels`` at up to ``framerate`` fps.
 
         A reader starts visible; the widget calls :meth:`set_reader_visible`
-        when it is hidden or shown.
+        when it is hidden or shown. Returns True if attached to a live service.
         """
+        entry = (self._clamp_framerate(framerate), self._normalize_channels(channels))
         with self._lock:
-            self._readers.append((self._clamp_framerate(framerate), channels))
+            if self._shutdown_waiters > 0:
+                logging.warning("Audio visualizer: shutdown in progress; skipping attach")
+                return False
+            if not self._running and self._thread is not None and self._thread.is_alive():
+                logging.warning("Audio visualizer: previous capture thread is still exiting; skipping attach")
+                return False
+            shutdown_gen = self._shutdown_gen
+            self._readers.append(entry)
             self._active_readers += 1
             self._refresh_readers()
-        self._ensure_thread()
-        SetEvent(self._wake_event)
+        started = False
+        prev_gen: int | None = getattr(self._attach_ctx, "shutdown_gen", None)
+        self._attach_ctx.shutdown_gen = shutdown_gen
+        try:
+            started = self._ensure_thread() is not False
+        finally:
+            self._attach_ctx.shutdown_gen = prev_gen
+            if not started:
+                with self._lock:
+                    with contextlib.suppress(ValueError):
+                        self._readers.remove(entry)
+                        self._active_readers = max(0, self._active_readers - 1)
+                        self._refresh_readers()
+        if not started:
+            return False
+        with self._lock:
+            if self._shutdown_gen != shutdown_gen or not self._running:
+                return False
+            if self._wake_event:
+                SetEvent(self._wake_event)
+        return True
 
     def detach(self, framerate: int, channels: frozenset[str], visible: bool) -> None:
         """Drop a reader. The stream closes once the last one leaves."""
+        entry = (self._clamp_framerate(framerate), self._normalize_channels(channels))
         with self._lock:
             if not self._running:
                 return
             try:
-                self._readers.remove((self._clamp_framerate(framerate), channels))
+                self._readers.remove(entry)
                 if visible:
                     self._active_readers = max(0, self._active_readers - 1)
             except ValueError:
                 logging.warning("Audio visualizer: detach without a matching attach")
             self._refresh_readers()
-        SetEvent(self._wake_event)
+            if self._wake_event:
+                SetEvent(self._wake_event)
 
     def set_reader_visible(self, visible: bool) -> None:
         """A widget came on screen (``True``) or left it (``False``).
@@ -428,6 +528,10 @@ class AudioVisualizerCaptureService(QObject):
     @staticmethod
     def _clamp_framerate(framerate: int) -> int:
         return max(1, min(240, int(framerate)))
+
+    @staticmethod
+    def _normalize_channels(channels: frozenset[str]) -> frozenset[str]:
+        return frozenset(normalize_channel(ch) for ch in channels)
 
     def _refresh_readers(self) -> None:
         """Recompute the emit interval and the union of wanted channels.
@@ -473,7 +577,7 @@ class AudioVisualizerCaptureService(QObject):
         lock-free read of the last published result, cheap enough to call from
         paint; it returns silence until the first frame after audio starts.
         """
-        return self._channel_mags.get(channel, _SILENT_SPECTRUM)
+        return self._channel_mags.get(normalize_channel(channel), _SILENT_SPECTRUM)
 
     def _safe_emit(self, signal_name: str, *args: object) -> None:
         try:
@@ -485,45 +589,106 @@ class AudioVisualizerCaptureService(QObject):
         """Rebuild the client, e.g. after the default endpoint changed."""
         with self._lock:
             self._device_dirty = True
+            self._device_gen += 1
             self._format_rejected = False
-        SetEvent(self._wake_event)
+            if self._wake_event:
+                SetEvent(self._wake_event)
 
-    def _ensure_thread(self) -> None:
-        # Only ever called from the UI thread (via attach), so the read of
-        # _thread and the start below cannot race each other.
+    def _ensure_thread(self) -> bool:
+        expected_gen: int | None = getattr(self._attach_ctx, "shutdown_gen", None)
         with self._lock:
+            if self._shutdown_waiters > 0 or (expected_gen is not None and self._shutdown_gen != expected_gen):
+                logging.warning("Audio visualizer: shutdown raced attach; skipping restart")
+                return False
             thread = self._thread
-            if self._running and thread is not None and thread.is_alive():
-                return
-            self._running = True
+            if thread is not None and thread.is_alive():
+                if self._running:
+                    return True
+                logging.warning("Audio visualizer: previous capture thread is still exiting; skipping restart")
+                return False
         self._register_device_watcher()
-        ResetEvent(self._stop_event)
-        self._thread = threading.Thread(target=self._capture_thread, name="yasb-audio-visualizer", daemon=True)
-        self._thread.start()
+        abort_watcher = False
+        try:
+            with self._lock:
+                if self._shutdown_waiters > 0 or (expected_gen is not None and self._shutdown_gen != expected_gen):
+                    logging.warning("Audio visualizer: shutdown raced attach; aborting restart")
+                    abort_watcher = True
+                    return False
+                thread = self._thread
+                if thread is not None and thread.is_alive():
+                    if self._running:
+                        return True
+                    logging.warning("Audio visualizer: previous capture thread is still exiting; skipping restart")
+                    abort_watcher = True
+                    return False
+                self._ensure_events_locked()
+                self._thread_done = None
+                self._running = True
+                if self._stop_event:
+                    ResetEvent(self._stop_event)
+                new_thread = threading.Thread(target=self._capture_thread, name="yasb-audio-visualizer", daemon=True)
+                self._thread = new_thread
+                try:
+                    new_thread.start()
+                except Exception:
+                    self._thread = None
+                    self._running = False
+                    abort_watcher = True
+                    raise
+            return True
+        finally:
+            if abort_watcher:
+                self._unregister_device_watcher()
 
     def shutdown(self) -> None:
         """Stop capturing and join the thread. Safe to call more than once."""
+        with type(self)._instance_lock:
+            if type(self)._instances.get(self._source) is self:
+                del type(self)._instances[self._source]
+
+        app = QCoreApplication.instance()
+        if app is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                app.aboutToQuit.disconnect(self.shutdown)
+
+        self._stop_idle_timers()
+
         with self._lock:
             self._readers.clear()
             self._active_readers = 0
             self._refresh_readers()
             was_running = self._running
             self._running = False
-        if not was_running:
-            return
+            self._shutdown_gen += 1
+            self._shutdown_waiters += 1
+            thread = self._thread
+            if (was_running or (thread is not None and thread.is_alive())) and self._stop_event:
+                SetEvent(self._stop_event)
 
-        SetEvent(self._stop_event)
-        thread, self._thread = self._thread, None
-        if thread is not None and thread.is_alive() and threading.current_thread() is not thread:
-            thread.join(timeout=2.0)
-            if thread.is_alive():
-                logging.warning("Audio visualizer: capture thread did not exit in time")
-
-        self._unregister_device_watcher()
-        with self._lock:
-            self._ring_l.clear()
-            self._ring_r.clear()
-            self._active = False
+        try:
+            self._unregister_device_watcher()
+            if thread is not None and thread.is_alive() and threading.current_thread() is not thread:
+                thread.join(timeout=2.0)
+                if thread.is_alive():
+                    logging.warning("Audio visualizer: capture thread did not exit in time")
+        finally:
+            with self._lock:
+                self._shutdown_waiters -= 1
+                if was_running or thread is not None:
+                    self._ring_l.clear()
+                    self._ring_r.clear()
+                    self._active = False
+                if self._thread is thread and (thread is None or not thread.is_alive()):
+                    self._thread = None
+                active_thread = self._thread
+                worker_done = (
+                    active_thread is None or not active_thread.is_alive() or self._thread_done is active_thread
+                )
+                can_close = not self._running and self._shutdown_waiters == 0 and worker_done
+                handles = self._take_events_locked() if can_close else (0, 0, 0)
+            for handle in handles:
+                if handle:
+                    CloseHandle(handle)
 
     def _register_device_watcher(self) -> None:
         if self._watcher is not None:
@@ -551,6 +716,7 @@ class AudioVisualizerCaptureService(QObject):
         hr = ole32.CoInitializeEx(None, COINIT_MULTITHREADED)
         if hr < 0 and hr != RPC_E_CHANGED_MODE:
             logging.error("Audio visualizer: CoInitializeEx failed (0x%08X)", hr & 0xFFFFFFFF)
+            self._on_capture_thread_exit()
             return
         try:
             self._capture_loop()
@@ -560,10 +726,17 @@ class AudioVisualizerCaptureService(QObject):
             self._mark_stopped()
             if hr >= 0:
                 ole32.CoUninitialize()
+            self._on_capture_thread_exit()
 
     def _capture_loop(self) -> None:
-        handles = (HANDLE * 3)(self._stop_event, self._wake_event, self._audio_event)
-        idle_handles = (HANDLE * 2)(self._stop_event, self._wake_event)
+        with self._lock:
+            stop_event = self._stop_event
+            wake_event = self._wake_event
+            audio_event = self._audio_event
+        if not (stop_event and wake_event and audio_event):
+            return
+        handles = (HANDLE * 3)(stop_event, wake_event, audio_event)
+        idle_handles = (HANDLE * 2)(stop_event, wake_event)
         client: _WasapiLoopbackClient | None = None
         backoff_ms = _REOPEN_BACKOFF_MIN_MS
         try:
@@ -581,7 +754,9 @@ class AudioVisualizerCaptureService(QObject):
                     continue
 
                 if client is None:
-                    if self._format_rejected:
+                    with self._lock:
+                        format_rejected = self._format_rejected and not self._device_dirty
+                    if format_rejected:
                         # Only a device change can make this work; wait for one
                         # rather than retrying a format we cannot decode.
                         if self._park(idle_handles, INFINITE):
@@ -660,23 +835,34 @@ class AudioVisualizerCaptureService(QObject):
     def _take_device_dirty(self) -> bool:
         with self._lock:
             dirty, self._device_dirty = self._device_dirty, False
+            if dirty:
+                self._format_rejected = False
         return dirty
 
     def _open(self) -> _WasapiLoopbackClient | None:
+        with self._lock:
+            gen = self._device_gen
+        self._endpoint = (None, True)
+        endpoint: tuple[str | None, bool] = (None, True)
         try:
-            device = self._pick_device(AudioUtilities.GetDeviceEnumerator())
+            device, endpoint = self._unpack_picked(self._pick_device(AudioUtilities.GetDeviceEnumerator()))
             client = _WasapiLoopbackClient(device, int(self._audio_event))
         except UnsupportedFormatError as exc:
             logging.error("Audio visualizer: %s", exc)
+            self._endpoint = endpoint
             with self._lock:
-                self._format_rejected = True
+                if not self._device_dirty and self._device_gen == gen:
+                    self._format_rejected = True
             return None
         except COMError:
+            self._endpoint = (None, True)
             return None
         except Exception:
+            self._endpoint = (None, True)
             logging.warning("Audio visualizer: could not open WASAPI loopback", exc_info=True)
             return None
 
+        self._endpoint = endpoint
         with self._lock:
             self._ring_l.clear()
             self._ring_r.clear()
@@ -689,17 +875,21 @@ class AudioVisualizerCaptureService(QObject):
         )
         return client
 
-    def _pick_device(self, enumerator: IMMDeviceEnumerator) -> IMMDevice:
-        """The configured device while it is active, otherwise the default one."""
+    @staticmethod
+    def _unpack_picked(picked: Any) -> tuple[IMMDevice, tuple[str | None, bool]]:
+        if isinstance(picked, tuple):
+            return typing_cast(tuple[IMMDevice, tuple[str | None, bool]], picked)
+        return typing_cast(IMMDevice, picked), (None, True)
+
+    def _pick_device(self, enumerator: IMMDeviceEnumerator) -> tuple[IMMDevice, tuple[str | None, bool]]:
+        """The configured device while it is active, otherwise the default one, with its endpoint tuple."""
         if self._source != _AUTO_SOURCE:
             device = self._find_source(enumerator)
             self._source_missing = device is None
             if device is not None:
-                self._endpoint = (device.GetId(), False)
-                return device
+                return device, (device.GetId(), False)
         device = enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender.value, ERole.eMultimedia.value)
-        self._endpoint = (device.GetId(), True)
-        return device
+        return device, (device.GetId(), True)
 
     def _find_source(self, enumerator: IMMDeviceEnumerator) -> IMMDevice | None:
         collection = enumerator.EnumAudioEndpoints(EDataFlow.eRender.value, DEVICE_STATE.ACTIVE.value)
@@ -713,8 +903,8 @@ class AudioVisualizerCaptureService(QObject):
             )
         return None
 
-    @staticmethod
-    def _close(client: _WasapiLoopbackClient | None) -> None:
+    def _close(self, client: _WasapiLoopbackClient | None) -> None:
+        self._endpoint = (None, True)
         if client is not None:
             client.close()
         return None
@@ -776,6 +966,8 @@ class AudioVisualizerCaptureService(QObject):
     def _publish_frame(self) -> None:
         now = time.monotonic_ns()
         with self._lock:
+            if not self._running:
+                return
             started = not self._active
             self._active = True
         if started:
@@ -797,11 +989,14 @@ class AudioVisualizerCaptureService(QObject):
         for channel in wanted:
             if channel == "left":
                 window = left
+                source = self._sources["left"]
             elif channel == "right":
                 window = right
+                source = self._sources["right"]
             else:
                 window = [0.5 * (left[i] + right[i]) for i in range(FFT_SIZE)]
-            mags[channel] = self._sources[channel].magnitudes(window)
+                source = self._sources[_DEFAULT_CHANNEL]
+            mags[channel] = source.magnitudes(window)
         # One atomic rebind; magnitudes() reads it lock-free.
         self._channel_mags = mags
         self._safe_emit("frame_ready")
@@ -814,7 +1009,8 @@ class AudioVisualizerCaptureService(QObject):
         now = time.monotonic_ns()
         with self._lock:
             if (
-                not self._active
+                not self._running
+                or not self._active
                 or not self._active_readers
                 or self._frame_pending
                 or now - self._last_emit_ns < self._frame_interval_ns

@@ -1,6 +1,10 @@
 import logging
+import weakref
+from collections.abc import Callable
+from contextlib import suppress
 from typing import Any, ClassVar, Protocol
 
+from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QObject, Qt, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QWindow
 
@@ -13,7 +17,7 @@ from core.utils.icons.image_provider import icon_url, window_icon_url
 from core.utils.icons.service import IconService
 from core.utils.icons.sources import IconSource, StockIcon
 from core.utils.qml import qml_property
-from core.utils.win32.bindings.user32 import IsIconic, IsWindow
+from core.utils.win32.bindings.user32 import IsIconic, IsWindow, get_window_thread_process_id
 from core.utils.win32.composition import BackdropWindow
 from core.utils.win32.utils import screen_monitor
 from core.utils.win32.window_actions import can_minimize as window_can_minimize
@@ -48,6 +52,7 @@ class OpenWindows(QObject):
     """Every window that belongs on a taskbar and every pinned app, shared by all taskbar widgets."""
 
     changed = pyqtSignal()
+    peek_owner_changed = pyqtSignal(object)
 
     _instance: ClassVar[OpenWindows | None] = None
 
@@ -69,6 +74,12 @@ class OpenWindows(QObject):
         # By hwnd, in the order the windows opened
         self.windows: dict[int, dict[str, Any]] = {}
         self._app_ids: dict[int, str] = {}
+        self._app_identities: dict[int, tuple[int, str]] = {}
+        # Shared desktop-wide DWM Live Preview owner across multi-monitor taskbars
+        self._peek_owner: weakref.ref[object] | None = None
+        self._peek_hwnd = 0
+        self._peek_finalizer: weakref.finalize[Any, Any] | None = None
+        self._peek_destroy_handler: Callable[..., None] | None = None
         # Whether the Recycle Bin holds anything, watched while it is pinned
         self.bin_full = False
         self._bin: RecycleBinMonitor | None = None
@@ -84,18 +95,38 @@ class OpenWindows(QObject):
 
     def _store(self, hwnd: int, data: dict[str, Any]) -> None:
         known = self.windows.get(hwnd)
-        if hwnd not in self._app_ids:
-            # Resolved once: the shell and the process are asked, which is slow for some apps
+        pid = int(data.get("process_pid") or 0)
+        process_path = str(data.get("process_path") or "")
+        process_name = str(data.get("process_name") or "")
+        title = str(data.get("title") or "")
+        identity = (pid, process_path)
+        cached_id = self._app_ids.get(hwnd)
+        identity_changed = hwnd in self._app_identities and self._app_identities[hwnd] != identity
+        is_explorer = (
+            "explorer.exe" in process_path.lower()
+            or process_name.lower() == "explorer.exe"
+            or (cached_id is not None and cached_id.startswith("explorer:"))
+        )
+        explorer_navigated = known is not None and is_explorer and known["title"] != title
+        needs_resolve = cached_id is None or identity_changed or cached_id.startswith("window:") or explorer_navigated
+        if needs_resolve:
+            # Resolved once per window identity unless transient fallback or File Explorer folder navigation occurs
             try:
-                self._app_ids[hwnd] = self.pins.get_app_unique_id(hwnd, data) or f"window:{hwnd}"
+                resolved = self.pins.get_app_unique_id(hwnd, data)
             except Exception:
                 logging.warning("Could not identify the app of window %s", hwnd, exc_info=True)
+                resolved = None
+            if resolved:
+                self._app_ids[hwnd] = resolved
+            elif cached_id is None or identity_changed:
                 self._app_ids[hwnd] = f"window:{hwnd}"
+            self._app_identities[hwnd] = identity
         window = {
             "hwnd": hwnd,
+            "pid": pid,
             "appId": self._app_ids[hwnd],
-            "title": str(data.get("title") or ""),
-            "process": str(data.get("process_name") or ""),
+            "title": title,
+            "process": process_name,
             "className": str(data.get("class_name") or ""),
             "active": bool(data.get("is_active")),
             "flashing": bool(data.get("is_flashing")),
@@ -112,8 +143,66 @@ class OpenWindows(QObject):
 
     def _remove(self, hwnd: int, _data: dict[str, Any]) -> None:
         self._app_ids.pop(hwnd, None)
+        self._app_identities.pop(hwnd, None)
         if self.windows.pop(hwnd, None) is not None:
             self.changed.emit()
+
+    def peek_owner(self) -> object | None:
+        return self._peek_owner() if self._peek_owner is not None else None
+
+    def _detach_peek_cleanup(self, *, disconnect_destroyed: bool = True) -> None:
+        if self._peek_finalizer is not None:
+            self._peek_finalizer.detach()
+            self._peek_finalizer = None
+        handler = self._peek_destroy_handler
+        self._peek_destroy_handler = None
+        if disconnect_destroyed and handler is not None:
+            owner = self.peek_owner()
+            if isinstance(owner, QObject) and not sip.isdeleted(owner):
+                with suppress(TypeError, RuntimeError):
+                    owner.destroyed.disconnect(handler)
+
+    def _release_orphaned_peek(self, owner_ref: weakref.ref[object], *, from_destroyed: bool = False) -> None:
+        if sip.isdeleted(self) or self._peek_owner is not owner_ref:
+            return
+        self._detach_peek_cleanup(disconnect_destroyed=not from_destroyed)
+        hwnd = self._peek_hwnd
+        self._peek_owner = None
+        self._peek_hwnd = 0
+        if hwnd:
+            activate_live_preview(False, 0, 0)
+
+    def claim_peek(self, owner: object, hwnd: int) -> None:
+        previous = self.peek_owner()
+        self._detach_peek_cleanup()
+        owner_ref = weakref.ref(owner)
+        self._peek_owner = owner_ref
+        self._peek_hwnd = hwnd
+
+        finalizer = weakref.finalize(owner, self._release_orphaned_peek, owner_ref)
+        finalizer.atexit = False
+        self._peek_finalizer = finalizer
+        if isinstance(owner, QObject) and not sip.isdeleted(owner):
+
+            def on_owner_destroyed(_obj: object = None) -> None:
+                self._release_orphaned_peek(owner_ref, from_destroyed=True)
+
+            self._peek_destroy_handler = on_owner_destroyed
+            owner.destroyed.connect(on_owner_destroyed)
+
+        if previous is not None and previous is not owner:
+            self.peek_owner_changed.emit(owner)
+
+    def can_release_peek(self, owner: object) -> bool:
+        current = self.peek_owner()
+        return current is None or current is owner
+
+    def release_peek(self, owner: object) -> None:
+        current = self.peek_owner()
+        if current is None or current is owner:
+            self._detach_peek_cleanup()
+            self._peek_owner = None
+            self._peek_hwnd = 0
 
     def _minimized(self, hwnd: int, minimized: bool) -> None:
         window = self.windows.get(hwnd)
@@ -134,6 +223,11 @@ class OpenWindows(QObject):
 
     def stop(self) -> None:
         """Lets go of the Recycle Bin monitor as YASB exits; its threads stop with its last user."""
+        self._detach_peek_cleanup()
+        if self._peek_hwnd:
+            activate_live_preview(False, 0, 0)
+            self._peek_owner = None
+            self._peek_hwnd = 0
         self._watch_bin(stopping=True)
 
     def _bin_updated(self) -> None:
@@ -170,15 +264,24 @@ class OpenWindows(QObject):
         if hwnd is None or app_id.startswith("window:"):
             return
         window = self.manager.get_windows().get(hwnd)
-        if window is not None and self.pins.pin_app(hwnd, window.as_dict(), position):
+        if window is None:
+            return
+        pinned_id = self.pins.pin_app(hwnd, window.as_dict(), position)
+        if pinned_id:
+            if pinned_id != self._app_ids.get(hwnd):
+                self._app_ids[hwnd] = pinned_id
+                tracked = self.windows.get(hwnd)
+                if tracked is not None:
+                    self.windows[hwnd] = {**tracked, "appId": pinned_id}
             self._watch_bin()
             self.changed.emit()
 
     def unpin(self, app_id: str) -> None:
         if app_id in self.pins.pinned_apps:
             self.pins.unpin(app_id)
-            self._watch_bin()
-            self.changed.emit()
+            if app_id not in self.pins.pinned_apps:
+                self._watch_bin()
+                self.changed.emit()
 
     def move_pin(self, app_id: str, index: int) -> None:
         order = [uid for uid, _metadata in self.pinned()]
@@ -188,7 +291,8 @@ class OpenWindows(QObject):
         order.insert(max(0, min(index, len(order))), app_id)
         if order != self.pins.pinned_order:
             self.pins.update_pinned_order(order)
-            self.changed.emit()
+            if self.pins.pinned_order == order:
+                self.changed.emit()
 
 
 def _setting(kind: type | str, name: str, notify: pyqtSignal) -> pyqtProperty[Any]:
@@ -209,6 +313,7 @@ class TaskbarApps(QObject):
 
     settingsChanged = pyqtSignal()
     appsChanged = pyqtSignal()
+    peekInterrupted = pyqtSignal()
 
     # Only windows on this screen, by its name; every screen when empty
     screenName = _setting(str, "screenName", settingsChanged)
@@ -232,9 +337,31 @@ class TaskbarApps(QObject):
             "ignoreTitles": [],
         }
         self._apps: list[dict[str, Any]] = []
+        self._focus_gen = 0
         self._windows = OpenWindows.instance()
         self._windows.changed.connect(self._publish)
+        self._windows.peek_owner_changed.connect(self._on_peek_owner_changed)
         self._publish()
+
+    def _on_peek_owner_changed(self, owner: object) -> None:
+        if owner is not self:
+            self.peekInterrupted.emit()
+
+    def _validated_window(self, hwnd: int, expected_pid: int = 0) -> tuple[dict[str, Any] | None, int]:
+        """Return (tracked_window, expected_pid) when hwnd still matches the tracked process."""
+        if not hwnd:
+            return None, 0
+        tracked = self._windows.windows.get(hwnd)
+        if tracked is None:
+            return None, 0
+        tracked_pid = int(tracked.get("pid") or 0)
+        if expected_pid and tracked_pid and expected_pid != tracked_pid:
+            return None, 0
+        resolved_pid = expected_pid or tracked_pid
+        _, live_pid = get_window_thread_process_id(hwnd)
+        if live_pid and resolved_pid and live_pid != resolved_pid:
+            return None, 0
+        return tracked, resolved_pid
 
     def setting(self, name: str) -> Any:
         return self._settings[name]
@@ -281,6 +408,7 @@ class TaskbarApps(QObject):
         revision = IconService.instance().revision
         screen = self._settings["screenName"]
         monitor = screen_monitor(screen) if screen else None
+        skip_open = bool(screen) and not monitor
         apps: dict[str, dict[str, Any]] = {}
         for uid, metadata in self._windows.pinned():
             source = self._windows.icon(uid, metadata)
@@ -291,17 +419,18 @@ class TaskbarApps(QObject):
                 "icon": icon_url(source, revision) if source is not None else "",
                 "windows": [],
             }
-        for hwnd, window in self._windows.windows.items():
-            if not self._shown(window, monitor):
-                continue
-            entry = {key: value for key, value in window.items() if key != "monitor"} | {
-                "icon": window_icon_url(hwnd, revision)
-            }
-            app = apps.setdefault(
-                window["appId"],
-                {"id": window["appId"], "name": "", "pinned": False, "icon": entry["icon"], "windows": []},
-            )
-            app["windows"].append(entry)
+        if not skip_open:
+            for hwnd, window in self._windows.windows.items():
+                if not self._shown(window, monitor):
+                    continue
+                entry = {key: value for key, value in window.items() if key != "monitor"} | {
+                    "icon": window_icon_url(hwnd, revision)
+                }
+                app = apps.setdefault(
+                    window["appId"],
+                    {"id": window["appId"], "name": "", "pinned": False, "icon": entry["icon"], "windows": []},
+                )
+                app["windows"].append(entry)
         published = list(apps.values())
         if published != self._apps:
             self._apps = published
@@ -309,17 +438,38 @@ class TaskbarApps(QObject):
 
     # Brings a window to the front, restoring it when minimized, or minimizes it when it is already in front
     @pyqtSlot(int)
-    def activate(self, hwnd: int) -> None:
-        if not IsWindow(hwnd):
+    @pyqtSlot(int, int)
+    def activate(self, hwnd: int, expected_pid: int = 0) -> None:
+        tracked, resolved_pid = self._validated_window(hwnd, expected_pid)
+        if tracked is None or not IsWindow(hwnd):
             return
+        self._focus_gen += 1
+        gen = self._focus_gen
         base, focus = resolve_base_and_focus(hwnd)
-        window = self._windows.windows.get(base)
+        window = self._windows.windows.get(base) or tracked
         if IsIconic(base):
             restore_window(base)
             set_foreground(base)
+            target = focus or base
+            _, target_live_pid = get_window_thread_process_id(target)
+            target_pid = target_live_pid or resolved_pid
+
+            def _refocus() -> None:
+                if (
+                    sip.isdeleted(self)
+                    or gen != self._focus_gen
+                    or hwnd not in self._windows.windows
+                    or not IsWindow(target)
+                ):
+                    return
+                _, current_pid = get_window_thread_process_id(target)
+                if current_pid and target_pid and current_pid != target_pid:
+                    return
+                set_foreground(target)
+
             # Some apps take the focus only once restored
-            QTimer.singleShot(0, lambda: set_foreground(focus or base))
-        elif (window is not None and window["active"]) or is_owner_root_active(base):
+            QTimer.singleShot(0, _refocus)
+        elif window["active"] or is_owner_root_active(base):
             if window_can_minimize(hwnd):
                 minimize_window(base)
         else:
@@ -328,9 +478,12 @@ class TaskbarApps(QObject):
 
     # Brings a window to the front without ever minimizing it, as for a file dragged over its button
     @pyqtSlot(int)
-    def focus(self, hwnd: int) -> None:
-        if not IsWindow(hwnd):
+    @pyqtSlot(int, int)
+    def focus(self, hwnd: int, expected_pid: int = 0) -> None:
+        tracked, _ = self._validated_window(hwnd, expected_pid)
+        if tracked is None or not IsWindow(hwnd):
             return
+        self._focus_gen += 1
         base, focus = resolve_base_and_focus(hwnd)
         if IsIconic(base):
             restore_window(base)
@@ -338,9 +491,12 @@ class TaskbarApps(QObject):
 
     # Asks a window to close, as its close button does
     @pyqtSlot(int)
-    def close(self, hwnd: int) -> None:
-        if IsWindow(hwnd):
-            close_application(hwnd)
+    @pyqtSlot(int, int)
+    def close(self, hwnd: int, expected_pid: int = 0) -> None:
+        tracked, resolved_pid = self._validated_window(hwnd, expected_pid)
+        if tracked is None or not IsWindow(hwnd):
+            return
+        close_application(hwnd, expected_pid=resolved_pid)
 
     # Starts an app by its id, with these arguments after its own
     @pyqtSlot(str)
@@ -377,25 +533,42 @@ class TaskbarApps(QObject):
         return is_live_preview_available()
 
     # Fades the desktop around the app, keeping YASB's windows visible. The first is the preview. 0 ends Peek.
-    @pyqtSlot(int, "QVariantList")
-    def peek(self, hwnd: int, keep: list[Any]) -> None:
+    @pyqtSlot(int, "QVariantList", result="bool")
+    def peek(self, hwnd: int, keep: list[Any]) -> bool:
+        if hwnd:
+            tracked, _ = self._validated_window(hwnd)
+            if tracked is None:
+                return False
+        elif not self._windows.can_release_peek(self):
+            return True
+
         top_window = 0
         for window in keep:
             if not isinstance(window, QWindow):
                 continue
-            surfaces = [int(window.winId())]
+            win_id = int(window.winId())
+            surfaces = [win_id] if win_id else []
             surfaces.extend(
                 backdrop.hwnd
                 for backdrop in window.findChildren(BackdropWindow, options=Qt.FindChildOption.FindDirectChildrenOnly)
-                if not backdrop.closed
+                if not backdrop.closed and backdrop.hwnd
             )
+            if not surfaces:
+                continue
             if not top_window:
                 # Place the app below the preview's blur, which already sits behind the preview content.
                 top_window = surfaces[-1]
             if hwnd:
                 for surface in surfaces:
                     exclude_from_peek(surface)
-        activate_live_preview(bool(hwnd), hwnd, top_window)
+
+        ok = bool(activate_live_preview(bool(hwnd), hwnd, top_window))
+        if hwnd:
+            if ok:
+                self._windows.claim_peek(self, hwnd)
+        elif ok:
+            self._windows.release_peek(self)
+        return ok
 
     # Empties the Recycle Bin after Windows asks to confirm
     @pyqtSlot()

@@ -94,14 +94,15 @@ class WebSearchProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._engines: dict[str, dict[str, str]] = {k: dict(v) for k, v in _ENGINES.items()}
         custom_engines = self.config.get("custom_engines")
         engines_to_remove = self.config.get("remove_engines")
         if custom_engines is not None:
             for engine in custom_engines:
-                _ENGINES[engine["engine"]] = engine
+                self._engines[engine["engine"]] = dict(engine)
         if engines_to_remove is not None:
             for engine in engines_to_remove:
-                _ENGINES.pop(engine, None)
+                self._engines.pop(engine, None)
 
     def match(self, text: str) -> bool:
         if self.prefix:
@@ -112,7 +113,7 @@ class WebSearchProvider(BaseProvider):
         """Return engines with the preferred one first."""
         preferred = self.config.get("engine", "google")
         ordered: list[tuple[str, dict[str, str]]] = []
-        for key, info in _ENGINES.items():
+        for key, info in self._engines.items():
             if key == preferred:
                 ordered.insert(0, (key, info))
             else:
@@ -151,8 +152,10 @@ class WebSearchProvider(BaseProvider):
     def execute(self, result: ProviderResult) -> bool:
         query = result.action_data.get("query", "")
         engine = result.action_data.get("engine", "google")
-        engine_info = _ENGINES.get(engine, _ENGINES["google"])
-        if query:
+        engine_info = (
+            self._engines.get(engine) or self._engines.get("google") or next(iter(self._engines.values()), None)
+        )
+        if query and engine_info and engine_info.get("url"):
             from urllib.parse import quote_plus
 
             shell_open(engine_info["url"].format(quote_plus(query)))

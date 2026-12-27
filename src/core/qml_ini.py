@@ -1,5 +1,8 @@
 """Write .qmlls.ini and .qmllint.ini, where qmlls and qmllint read their QML import paths from."""
 
+import os
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from PyQt6.QtCore import QLibraryInfo
@@ -25,7 +28,29 @@ def _setting(key: str, value: str) -> str:
 
 
 def write_qml_ini(folder: Path) -> None:
-    """Write both files to folder, replacing any that are already there."""
+    """Write both files to folder atomically, replacing any that are already there."""
     paths = import_paths()
+    folder.mkdir(parents=True, exist_ok=True)
     for name, key in QML_INI_FILES.items():
-        (folder / name).write_text(f"{HEADER}\n[General]\n{_setting(key, paths)}\n", encoding="utf-8")
+        target = folder / name
+        content = f"{HEADER}\n[General]\n{_setting(key, paths)}\n"
+        tmp_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=folder,
+                prefix=f".{name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(content)
+                tmp.flush()
+            os.replace(tmp_path, target)
+            tmp_path = None
+        except BaseException:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
+            raise

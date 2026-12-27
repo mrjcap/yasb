@@ -77,6 +77,8 @@ def mark_backed_up(value: str) -> None:
     whole retry mechanism. The file map is carried over, not dropped.
     """
     state = read_state()
+    if state.last_seen and state.last_seen != value and state.last_seen == state.last_backed_up:
+        return
     write_state(last_seen=state.last_seen, last_backed_up=value, files=state.files)
 
 

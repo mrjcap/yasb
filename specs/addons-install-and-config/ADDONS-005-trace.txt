@@ -1,0 +1,386 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 46 and seed -5653736132063738453 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 5044] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\addons-install-and-config\AddonsLifecycle.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module AddonsLifecycle
+Starting... (2026-12-23 18:00:38)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:39.
+Error: Invariant NoSettingsTempCollInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ configBusy = FALSE
+/\ configRace = FALSE
+/\ wroteFilesList = FALSE
+/\ backupPreserved = FALSE
+/\ diskState = "v1"
+/\ userEdited = FALSE
+/\ settingsPc = [s1 |-> "idle", s2 |-> "idle"]
+/\ scanSeq = 0
+/\ reopenLinkDropped = FALSE
+/\ catalogRegressed = FALSE
+/\ updPc = "idle"
+/\ backupLost = FALSE
+/\ addonsEpoch = 0
+/\ linkState = "listening"
+/\ folderRace = FALSE
+/\ reqPc = [w_low |-> "idle", w_up |-> "idle", cfg |-> "idle"]
+/\ installedSeq = 0
+/\ catalogEpoch = 0
+/\ settingsCollision = FALSE
+/\ installedRegressed = FALSE
+/\ reopenLost = FALSE
+/\ refreshPc = <<"idle", "idle">>
+/\ refEpoch = <<0, 0>>
+/\ refScanSeq = <<0, 0>>
+/\ addonsState = "loading"
+/\ filesListState = "valid"
+/\ reopenPc = "running"
+/\ refSawDisk = <<"none", "none">>
+/\ linkDropped = FALSE
+/\ installedView = "none"
+/\ silentOverwrite = FALSE
+/\ busy = {}
+
+State 2: <ReceiveLinkBeforeAttach line 345, col 5 to line 356, col 9 of module AddonsLifecycle>
+/\ configBusy = FALSE
+/\ configRace = FALSE
+/\ wroteFilesList = FALSE
+/\ backupPreserved = FALSE
+/\ diskState = "v1"
+/\ userEdited = FALSE
+/\ settingsPc = [s1 |-> "idle", s2 |-> "idle"]
+/\ scanSeq = 0
+/\ reopenLinkDropped = FALSE
+/\ catalogRegressed = FALSE
+/\ updPc = "idle"
+/\ backupLost = FALSE
+/\ addonsEpoch = 0
+/\ linkState = "buffered"
+/\ folderRace = FALSE
+/\ reqPc = [w_low |-> "idle", w_up |-> "idle", cfg |-> "idle"]
+/\ installedSeq = 0
+/\ catalogEpoch = 0
+/\ settingsCollision = FALSE
+/\ installedRegressed = FALSE
+/\ reopenLost = FALSE
+/\ refreshPc = <<"idle", "idle">>
+/\ refEpoch = <<0, 0>>
+/\ refScanSeq = <<0, 0>>
+/\ addonsState = "loading"
+/\ filesListState = "valid"
+/\ reopenPc = "running"
+/\ refSawDisk = <<"none", "none">>
+/\ linkDropped = FALSE
+/\ installedView = "none"
+/\ silentOverwrite = FALSE
+/\ busy = {}
+
+State 3: <AttachWindow line 359, col 5 to line 370, col 9 of module AddonsLifecycle>
+/\ configBusy = FALSE
+/\ configRace = FALSE
+/\ wroteFilesList = FALSE
+/\ backupPreserved = FALSE
+/\ diskState = "v1"
+/\ userEdited = FALSE
+/\ settingsPc = [s1 |-> "idle", s2 |-> "idle"]
+/\ scanSeq = 0
+/\ reopenLinkDropped = FALSE
+/\ catalogRegressed = FALSE
+/\ updPc = "idle"
+/\ backupLost = FALSE
+/\ addonsEpoch = 0
+/\ linkState = "delivered"
+/\ folderRace = FALSE
+/\ reqPc = [w_low |-> "idle", w_up |-> "idle", cfg |-> "idle"]
+/\ installedSeq = 0
+/\ catalogEpoch = 0
+/\ settingsCollision = FALSE
+/\ installedRegressed = FALSE
+/\ reopenLost = FALSE
+/\ refreshPc = <<"idle", "idle">>
+/\ refEpoch = <<0, 0>>
+/\ refScanSeq = <<0, 0>>
+/\ addonsState = "loading"
+/\ filesListState = "valid"
+/\ reopenPc = "running"
+/\ refSawDisk = <<"none", "none">>
+/\ linkDropped = FALSE
+/\ installedView = "none"
+/\ silentOverwrite = FALSE
+/\ busy = {}
+
+State 4: <StageSettings line 411, col 5 to line 426, col 9 of module AddonsLifecycle>
+/\ configBusy = FALSE
+/\ configRace = FALSE
+/\ wroteFilesList = FALSE
+/\ backupPreserved = FALSE
+/\ diskState = "v1"
+/\ userEdited = FALSE
+/\ settingsPc = [s1 |-> "staged", s2 |-> "idle"]
+/\ scanSeq = 0
+/\ reopenLinkDropped = FALSE
+/\ catalogRegressed = FALSE
+/\ updPc = "idle"
+/\ backupLost = FALSE
+/\ addonsEpoch = 0
+/\ linkState = "delivered"
+/\ folderRace = FALSE
+/\ reqPc = [w_low |-> "idle", w_up |-> "idle", cfg |-> "idle"]
+/\ installedSeq = 0
+/\ catalogEpoch = 0
+/\ settingsCollision = FALSE
+/\ installedRegressed = FALSE
+/\ reopenLost = FALSE
+/\ refreshPc = <<"idle", "idle">>
+/\ refEpoch = <<0, 0>>
+/\ refScanSeq = <<0, 0>>
+/\ addonsState = "loading"
+/\ filesListState = "valid"
+/\ reopenPc = "running"
+/\ refSawDisk = <<"none", "none">>
+/\ linkDropped = FALSE
+/\ installedView = "none"
+/\ silentOverwrite = FALSE
+/\ busy = {}
+
+State 5: <StageSettings line 411, col 5 to line 426, col 9 of module AddonsLifecycle>
+/\ configBusy = FALSE
+/\ configRace = FALSE
+/\ wroteFilesList = FALSE
+/\ backupPreserved = FALSE
+/\ diskState = "v1"
+/\ userEdited = FALSE
+/\ settingsPc = [s1 |-> "staged", s2 |-> "staged"]
+/\ scanSeq = 0
+/\ reopenLinkDropped = FALSE
+/\ catalogRegressed = FALSE
+/\ updPc = "idle"
+/\ backupLost = FALSE
+/\ addonsEpoch = 0
+/\ linkState = "delivered"
+/\ folderRace = FALSE
+/\ reqPc = [w_low |-> "idle", w_up |-> "idle", cfg |-> "idle"]
+/\ installedSeq = 0
+/\ catalogEpoch = 0
+/\ settingsCollision = TRUE
+/\ installedRegressed = FALSE
+/\ reopenLost = FALSE
+/\ refreshPc = <<"idle", "idle">>
+/\ refEpoch = <<0, 0>>
+/\ refScanSeq = <<0, 0>>
+/\ addonsState = "loading"
+/\ filesListState = "valid"
+/\ reopenPc = "running"
+/\ refSawDisk = <<"none", "none">>
+/\ linkDropped = FALSE
+/\ installedView = "none"
+/\ silentOverwrite = FALSE
+/\ busy = {}
+
+The coverage statistics at 2026-12-23 18:00:39
+<Init line 132, col 1 to line 132, col 4 of module AddonsLifecycle>: 2:2
+  line 133, col 5 to line 164, col 25 of module AddonsLifecycle: 2
+<StartInstall line 186, col 1 to line 186, col 15 of module AddonsLifecycle>: 0:0
+  line 180, col 11 to line 180, col 33 of module AddonsLifecycle: 27
+  line 181, col 11 to line 181, col 50 of module AddonsLifecycle: 12
+  line 188, col 8 to line 188, col 28 of module AddonsLifecycle: 0
+  line 189, col 8 to line 189, col 46 of module AddonsLifecycle: 0
+  line 190, col 8 to line 190, col 46 of module AddonsLifecycle: 0
+  line 191, col 8 to line 191, col 74 of module AddonsLifecycle: 0
+  line 192, col 8 to line 192, col 96 of module AddonsLifecycle: 0
+  line 193, col 8 to line 202, col 9 of module AddonsLifecycle: 0
+<BeginSwap line 204, col 1 to line 204, col 12 of module AddonsLifecycle>: 0:0
+  line 205, col 8 to line 205, col 26 of module AddonsLifecycle: 27
+  line 206, col 8 to line 206, col 48 of module AddonsLifecycle: 0
+  line 207, col 8 to line 207, col 67 of module AddonsLifecycle: 0
+  line 208, col 8 to line 217, col 9 of module AddonsLifecycle: 0
+<CommitSwap line 219, col 1 to line 219, col 13 of module AddonsLifecycle>: 0:0
+  line 220, col 8 to line 220, col 28 of module AddonsLifecycle: 27
+  line 221, col 8 to line 221, col 48 of module AddonsLifecycle: 0
+  line 222, col 8 to line 222, col 25 of module AddonsLifecycle: 0
+  line 223, col 8 to line 223, col 60 of module AddonsLifecycle: 0
+  line 224, col 8 to line 224, col 63 of module AddonsLifecycle: 0
+  line 225, col 8 to line 234, col 9 of module AddonsLifecycle: 0
+<SwapFailRollbackOk line 236, col 1 to line 236, col 21 of module AddonsLifecycle>: 0:0
+  line 237, col 8 to line 237, col 28 of module AddonsLifecycle: 27
+  line 239, col 8 to line 239, col 48 of module AddonsLifecycle: 0
+  line 240, col 8 to line 240, col 25 of module AddonsLifecycle: 0
+  line 241, col 8 to line 241, col 24 of module AddonsLifecycle: 0
+  line 242, col 8 to line 251, col 9 of module AddonsLifecycle: 0
+<SwapFailRollbackFail line 253, col 1 to line 253, col 23 of module AddonsLifecycle>: 0:0
+  line 254, col 8 to line 254, col 28 of module AddonsLifecycle: 27
+  line 256, col 8 to line 256, col 48 of module AddonsLifecycle: 0
+  line 257, col 8 to line 257, col 25 of module AddonsLifecycle: 0
+  line 258, col 8 to line 258, col 24 of module AddonsLifecycle: 0
+  line 259, col 8 to line 259, col 71 of module AddonsLifecycle: 0
+  line 260, col 8 to line 260, col 80 of module AddonsLifecycle: 0
+  line 261, col 8 to line 270, col 9 of module AddonsLifecycle: 0
+<StartRefresh line 276, col 1 to line 276, col 15 of module AddonsLifecycle>: 0:0
+  line 277, col 8 to line 277, col 30 of module AddonsLifecycle: 18
+  line 278, col 8 to line 278, col 47 of module AddonsLifecycle: 8
+  line 281, col 8 to line 281, col 56 of module AddonsLifecycle: 0
+  line 282, col 8 to line 282, col 39 of module AddonsLifecycle: 0
+  line 283, col 8 to line 283, col 60 of module AddonsLifecycle: 0
+  line 284, col 8 to line 284, col 31 of module AddonsLifecycle: 0
+  line 285, col 8 to line 294, col 9 of module AddonsLifecycle: 0
+<RefreshScan line 296, col 1 to line 296, col 14 of module AddonsLifecycle>: 0:0
+  line 297, col 8 to line 297, col 32 of module AddonsLifecycle: 18
+  line 299, col 8 to line 299, col 55 of module AddonsLifecycle: 0
+  line 300, col 8 to line 300, col 29 of module AddonsLifecycle: 0
+  line 301, col 8 to line 301, col 59 of module AddonsLifecycle: 0
+  line 302, col 8 to line 302, col 101 of module AddonsLifecycle: 0
+  line 303, col 8 to line 312, col 9 of module AddonsLifecycle: 0
+<RefreshDeliver line 314, col 1 to line 314, col 26 of module AddonsLifecycle>: 0:0
+  line 315, col 8 to line 315, col 31 of module AddonsLifecycle: 36
+  line 321, col 14 to line 321, col 58 of module AddonsLifecycle: 0
+  line 322, col 14 to line 322, col 51 of module AddonsLifecycle: 0
+  line 323, col 14 to line 323, col 55 of module AddonsLifecycle: 0
+  line 324, col 14 to line 324, col 60 of module AddonsLifecycle: 0
+  line 325, col 14 to line 325, col 87 of module AddonsLifecycle: 0
+  line 326, col 14 to line 326, col 89 of module AddonsLifecycle: 0
+  line 327, col 14 to line 327, col 97 of module AddonsLifecycle: 0
+  line 328, col 14 to line 328, col 77 of module AddonsLifecycle: 0
+  line 329, col 14 to line 329, col 81 of module AddonsLifecycle: 0
+  line 330, col 14 to line 330, col 89 of module AddonsLifecycle: 0
+  line 331, col 8 to line 338, col 9 of module AddonsLifecycle: 0
+<ReceiveLinkBeforeAttach line 344, col 1 to line 344, col 23 of module AddonsLifecycle>: 1:2
+  line 345, col 8 to line 345, col 30 of module AddonsLifecycle: 11
+  |line 345, col 8 to line 345, col 16 of module AddonsLifecycle: 9
+  line 346, col 8 to line 346, col 77 of module AddonsLifecycle: 2
+  line 347, col 8 to line 347, col 62 of module AddonsLifecycle: 2
+  line 348, col 8 to line 356, col 9 of module AddonsLifecycle: 2
+<AttachWindow line 358, col 1 to line 358, col 12 of module AddonsLifecycle>: 2:3
+  line 359, col 8 to line 359, col 46 of module AddonsLifecycle: 11
+  |line 359, col 8 to line 359, col 16 of module AddonsLifecycle: 8
+  |line 359, col 22 to line 359, col 46 of module AddonsLifecycle: 8
+  line 360, col 8 to line 360, col 78 of module AddonsLifecycle: 3
+  line 361, col 8 to line 370, col 9 of module AddonsLifecycle: 3
+<ReceiveLinkAfterAttach line 372, col 1 to line 372, col 22 of module AddonsLifecycle>: 0:1
+  line 373, col 8 to line 373, col 29 of module AddonsLifecycle: 8
+  |line 373, col 8 to line 373, col 16 of module AddonsLifecycle: 7
+  line 374, col 8 to line 374, col 31 of module AddonsLifecycle: 1
+  line 375, col 8 to line 384, col 9 of module AddonsLifecycle: 1
+<CloseLinkServer line 386, col 1 to line 386, col 15 of module AddonsLifecycle>: 0:0
+  line 387, col 8 to line 387, col 30 of module AddonsLifecycle: 7
+  line 388, col 8 to line 388, col 46 of module AddonsLifecycle: 4
+  line 394, col 8 to line 394, col 28 of module AddonsLifecycle: 0
+  line 395, col 8 to line 404, col 9 of module AddonsLifecycle: 0
+<StageSettings line 410, col 1 to line 410, col 16 of module AddonsLifecycle>: 3:5
+  line 411, col 8 to line 411, col 30 of module AddonsLifecycle: 17
+  |line 411, col 8 to line 411, col 16 of module AddonsLifecycle: 13
+  line 412, col 8 to line 412, col 29 of module AddonsLifecycle: 11
+  |line 412, col 8 to line 412, col 20 of module AddonsLifecycle: 7
+  line 413, col 8 to line 413, col 56 of module AddonsLifecycle: 4
+  |line 413, col 22 to line 413, col 56 of module AddonsLifecycle: 5
+  line 414, col 8 to line 417, col 88 of module AddonsLifecycle: 4
+  |line 415, col 9 to line 417, col 88 of module AddonsLifecycle: 5
+  ||line 415, col 12 to line 415, col 34 of module AddonsLifecycle: 5
+  ||line 417, col 15 to line 417, col 87 of module AddonsLifecycle: 5
+  |||line 417, col 15 to line 417, col 31 of module AddonsLifecycle: 5
+  |||line 417, col 36 to line 417, col 87 of module AddonsLifecycle: 5
+  ||||line 417, col 54 to line 417, col 87 of module AddonsLifecycle: 8
+  |||||line 417, col 54 to line 417, col 59 of module AddonsLifecycle: 8
+  |||||line 417, col 64 to line 417, col 87 of module AddonsLifecycle: 5
+  ||||line 417, col 45 to line 417, col 50 of module AddonsLifecycle: 5
+  line 418, col 8 to line 426, col 9 of module AddonsLifecycle: 4
+<ReplaceSettings line 428, col 1 to line 428, col 18 of module AddonsLifecycle>: 1:2
+  line 429, col 8 to line 429, col 31 of module AddonsLifecycle: 12
+  |line 429, col 8 to line 429, col 20 of module AddonsLifecycle: 10
+  line 430, col 8 to line 430, col 54 of module AddonsLifecycle: 2
+  line 431, col 8 to line 440, col 9 of module AddonsLifecycle: 2
+<WriteFilesList line 454, col 1 to line 454, col 14 of module AddonsLifecycle>: 0:0
+  line 448, col 8 to line 448, col 30 of module AddonsLifecycle: 4
+  line 449, col 8 to line 449, col 46 of module AddonsLifecycle: 1
+  line 458, col 8 to line 458, col 29 of module AddonsLifecycle: 0
+  line 460, col 8 to line 460, col 76 of module AddonsLifecycle: 0
+  line 461, col 8 to line 470, col 9 of module AddonsLifecycle: 0
+<UserEditAddon line 472, col 1 to line 472, col 13 of module AddonsLifecycle>: 0:0
+  line 448, col 8 to line 448, col 30 of module AddonsLifecycle: 4
+  line 449, col 8 to line 449, col 46 of module AddonsLifecycle: 1
+  line 476, col 8 to line 476, col 25 of module AddonsLifecycle: 0
+  line 477, col 8 to line 486, col 9 of module AddonsLifecycle: 0
+<CheckChanged line 489, col 1 to line 489, col 12 of module AddonsLifecycle>: 0:0
+  line 448, col 8 to line 448, col 30 of module AddonsLifecycle: 4
+  line 449, col 8 to line 449, col 46 of module AddonsLifecycle: 1
+  line 494, col 13 to line 494, col 81 of module AddonsLifecycle: 0
+  line 496, col 18 to line 496, col 36 of module AddonsLifecycle: 0
+  line 497, col 18 to line 497, col 41 of module AddonsLifecycle: 0
+  line 498, col 8 to line 507, col 9 of module AddonsLifecycle: 0
+<RunUpdateUnconfirmed line 510, col 1 to line 510, col 20 of module AddonsLifecycle>: 0:0
+  line 511, col 8 to line 511, col 30 of module AddonsLifecycle: 4
+  line 515, col 19 to line 515, col 37 of module AddonsLifecycle: 0
+  line 516, col 19 to line 516, col 63 of module AddonsLifecycle: 0
+  line 517, col 19 to line 517, col 36 of module AddonsLifecycle: 0
+  line 518, col 19 to line 518, col 43 of module AddonsLifecycle: 0
+  line 519, col 19 to line 519, col 68 of module AddonsLifecycle: 0
+  line 520, col 8 to line 529, col 9 of module AddonsLifecycle: 0
+<ConfirmPromptedUpdate line 531, col 1 to line 531, col 21 of module AddonsLifecycle>: 0:0
+  line 532, col 8 to line 532, col 25 of module AddonsLifecycle: 4
+  line 533, col 8 to line 533, col 25 of module AddonsLifecycle: 0
+  line 534, col 8 to line 534, col 32 of module AddonsLifecycle: 0
+  line 535, col 8 to line 535, col 26 of module AddonsLifecycle: 0
+  line 536, col 8 to line 545, col 9 of module AddonsLifecycle: 0
+<TriggerReopen line 551, col 1 to line 551, col 13 of module AddonsLifecycle>: 0:0
+  line 448, col 8 to line 448, col 30 of module AddonsLifecycle: 4
+  line 449, col 8 to line 449, col 46 of module AddonsLifecycle: 1
+  line 555, col 8 to line 555, col 29 of module AddonsLifecycle: 0
+  line 556, col 8 to line 565, col 9 of module AddonsLifecycle: 0
+<ClosePipeBeforeUnlock line 567, col 1 to line 567, col 21 of module AddonsLifecycle>: 0:0
+  line 568, col 8 to line 568, col 28 of module AddonsLifecycle: 4
+  line 569, col 8 to line 569, col 32 of module AddonsLifecycle: 0
+  line 570, col 8 to line 579, col 9 of module AddonsLifecycle: 0
+<DeepLinkDuringTeardown line 581, col 1 to line 581, col 22 of module AddonsLifecycle>: 0:0
+  line 582, col 8 to line 582, col 31 of module AddonsLifecycle: 4
+  line 585, col 16 to line 585, col 36 of module AddonsLifecycle: 0
+  line 586, col 16 to line 586, col 42 of module AddonsLifecycle: 0
+  line 587, col 16 to line 587, col 40 of module AddonsLifecycle: 0
+  line 588, col 16 to line 588, col 36 of module AddonsLifecycle: 0
+  line 589, col 8 to line 598, col 9 of module AddonsLifecycle: 0
+<SpawnReopenProcess line 600, col 1 to line 600, col 18 of module AddonsLifecycle>: 0:0
+  line 601, col 8 to line 601, col 31 of module AddonsLifecycle: 4
+  line 602, col 8 to line 602, col 28 of module AddonsLifecycle: 0
+  line 603, col 8 to line 603, col 62 of module AddonsLifecycle: 0
+  line 604, col 8 to line 613, col 9 of module AddonsLifecycle: 0
+<ReopenComplete line 615, col 1 to line 615, col 14 of module AddonsLifecycle>: 0:0
+  line 616, col 8 to line 616, col 27 of module AddonsLifecycle: 4
+  line 617, col 8 to line 617, col 25 of module AddonsLifecycle: 0
+  line 618, col 8 to line 627, col 9 of module AddonsLifecycle: 0
+<DoneStutter line 642, col 1 to line 642, col 11 of module AddonsLifecycle>: 0:0
+  line 643, col 8 to line 643, col 14 of module AddonsLifecycle: 4
+  line 644, col 8 to line 644, col 21 of module AddonsLifecycle: 0
+<TypeOK line 98, col 1 to line 98, col 6 of module AddonsLifecycle>
+  line 99, col 5 to line 130, col 29 of module AddonsLifecycle: 8
+<NoAddonBackupLossInv line 707, col 1 to line 707, col 20 of module AddonsLifecycle>
+  line 707, col 30 to line 707, col 40 of module AddonsLifecycle: 8
+<NoFolderRaceInv line 708, col 1 to line 708, col 15 of module AddonsLifecycle>
+  line 708, col 30 to line 708, col 40 of module AddonsLifecycle: 8
+<NoConfigRaceInv line 709, col 1 to line 709, col 15 of module AddonsLifecycle>
+  line 709, col 30 to line 709, col 40 of module AddonsLifecycle: 8
+<NoInstalledRegressInv line 710, col 1 to line 710, col 21 of module AddonsLifecycle>
+  line 710, col 30 to line 710, col 48 of module AddonsLifecycle: 8
+<NoCatalogRegressInv line 711, col 1 to line 711, col 19 of module AddonsLifecycle>
+  line 711, col 30 to line 711, col 46 of module AddonsLifecycle: 8
+<NoStartupLinkDropInv line 712, col 1 to line 712, col 20 of module AddonsLifecycle>
+  line 712, col 30 to line 712, col 41 of module AddonsLifecycle: 8
+<NoSettingsTempCollInv line 713, col 1 to line 713, col 21 of module AddonsLifecycle>
+  line 713, col 30 to line 713, col 47 of module AddonsLifecycle: 8
+<NoSilentUserEditOverwriteInv line 714, col 1 to line 714, col 28 of module AddonsLifecycle>
+  line 714, col 33 to line 714, col 48 of module AddonsLifecycle: 7
+<NoReopenLinkDropInv line 715, col 1 to line 715, col 19 of module AddonsLifecycle>
+  line 715, col 30 to line 715, col 47 of module AddonsLifecycle: 7
+<NoReopenTimeoutLossInv line 716, col 1 to line 716, col 22 of module AddonsLifecycle>
+  line 716, col 30 to line 716, col 40 of module AddonsLifecycle: 7
+End of statistics.
+9 states generated, 8 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
+Finished in 01s at (2026-12-23 18:00:39)

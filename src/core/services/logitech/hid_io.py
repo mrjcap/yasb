@@ -167,11 +167,20 @@ class Collection:
         )
         if handle == INVALID_HANDLE_VALUE:
             return None
+        event = CreateEvent(None, True, False, None) or 0
+        write_event = CreateEvent(None, True, False, None) or 0
+        if not event or not write_event:
+            if event:
+                CloseHandle(event)
+            if write_event:
+                CloseHandle(write_event)
+            CloseHandle(handle)
+            return None
         collection = cls(
             info,
             handle,
-            CreateEvent(None, True, False, None),
-            CreateEvent(None, True, False, None),
+            event,
+            write_event,
             create_string_buffer(max(info.input_length, LONG_LENGTH)),
         )
         if not collection.start_read():
@@ -180,6 +189,9 @@ class Collection:
         return collection
 
     def start_read(self) -> bool:
+        if not self.event:
+            self.pending = False
+            return False
         self.overlapped = OVERLAPPED(hEvent=self.event)
         self.pending = (
             ReadFileOverlapped(self.handle, self.buffer, byref(self.overlapped)) or GetLastError() == ERROR_IO_PENDING
@@ -194,6 +206,8 @@ class Collection:
         return self.buffer.raw[:size]
 
     def write(self, report: bytes) -> bool:
+        if not self.write_event:
+            return False
         # Windows takes exactly the collection's output report length
         buffer = create_string_buffer(report[: self.info.output_length], self.info.output_length)
         overlapped = OVERLAPPED(hEvent=self.write_event)
@@ -213,9 +227,15 @@ class Collection:
             CancelIoEx(self.handle, byref(self.overlapped))
             GetOverlappedResult(self.handle, byref(self.overlapped), True)
             self.pending = False
-        CloseHandle(self.handle)
-        CloseHandle(self.event)
-        CloseHandle(self.write_event)
+        if self.handle and self.handle != INVALID_HANDLE_VALUE:
+            CloseHandle(self.handle)
+            self.handle = 0
+        if self.event:
+            CloseHandle(self.event)
+            self.event = 0
+        if self.write_event:
+            CloseHandle(self.write_event)
+            self.write_event = 0
 
 
 class HidArrivals:

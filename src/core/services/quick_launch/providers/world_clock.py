@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import tempfile
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -97,6 +99,7 @@ class WorldClockProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._pinned_lock = threading.Lock()
         self._pinned: list[str] = self._load_pinned()
 
     def _load_pinned(self) -> list[str]:
@@ -110,16 +113,32 @@ class WorldClockProvider(BaseProvider):
             logging.warning("Failed to load pinned cities: %s", e)
         return []
 
-    def _save_pinned(self):
+    def _save_pinned(self, snapshot: list[str] | None = None):
+        if snapshot is None:
+            with self._pinned_lock:
+                snapshot = list(self._pinned)
+        tmp_path: str | None = None
         try:
-            os.makedirs(os.path.dirname(_PINNED_FILE), exist_ok=True)
-            with open(_PINNED_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._pinned, f, ensure_ascii=False, indent=2)
+            parent = os.path.dirname(os.path.abspath(_PINNED_FILE))
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".world_clock_pins_", suffix=".tmp", dir=parent)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f, ensure_ascii=False, indent=2)
+                f.flush()
+            os.replace(tmp_path, _PINNED_FILE)
+            tmp_path = None
         except Exception as e:
             logging.warning("Failed to save pinned cities: %s", e)
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def is_pinned(self, city: str) -> bool:
-        return city in self._pinned
+        with self._pinned_lock:
+            return city in self._pinned
 
     def match(self, text: str) -> bool:
         if self.prefix and text.strip().startswith(self.prefix):
@@ -134,20 +153,24 @@ class WorldClockProvider(BaseProvider):
         except Exception:
             local_dt = now_utc.astimezone()
 
+        with self._pinned_lock:
+            pinned_snapshot = list(self._pinned)
+        pinned_set = frozenset(pinned_snapshot)
+
         if not query:
-            show_cities = self._pinned if self._pinned else _DEFAULT_CITIES
+            show_cities = pinned_snapshot if pinned_snapshot else _DEFAULT_CITIES
             results: list[ProviderResult] = []
             for city in show_cities:
                 tz_id = CITIES.get(city)
                 if tz_id:
-                    results.append(_build_result(city, tz_id, now_utc, local_dt, pinned=city in self._pinned))
+                    results.append(_build_result(city, tz_id, now_utc, local_dt, pinned=city in pinned_set))
             return results
 
         pinned_results: list[ProviderResult] = []
         regular_results: list[ProviderResult] = []
         for city, tz_id in CITIES.items():
             if query in city.lower() or query in tz_id.lower():
-                pinned = self.is_pinned(city)
+                pinned = city in pinned_set
                 r = _build_result(city, tz_id, now_utc, local_dt, pinned=pinned)
                 if pinned:
                     pinned_results.append(r)
@@ -194,11 +217,13 @@ class WorldClockProvider(BaseProvider):
             return ProviderMenuActionResult()
 
         if action_id == "toggle_pin":
-            if self.is_pinned(city):
-                self._pinned.remove(city)
-            else:
-                self._pinned.append(city)
-            self._save_pinned()
+            with self._pinned_lock:
+                if city in self._pinned:
+                    self._pinned.remove(city)
+                else:
+                    self._pinned.append(city)
+                snapshot = list(self._pinned)
+                self._save_pinned(snapshot)
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()

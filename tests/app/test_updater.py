@@ -245,15 +245,27 @@ def test_a_click_on_the_update_toast_reaches_its_action(qapp: QGuiApplication, m
     assert clicks == [UPDATE_TOAST_ACTION]
 
 
-def _record(ran: list[str], command: str, **_options: object) -> None:
+def _record(ran: list[list[str] | str], command: list[str] | str, **_options: object) -> None:
     ran.append(command)
 
 
+def _always_running(_name: str) -> bool:
+    return True
+
+
 def test_the_installer_closes_the_open_programs_in_one_command(monkeypatch: pytest.MonkeyPatch):
-    ran: list[str] = []
+    ran: list[list[str] | str] = []
     run = partial(_record, ran)
-    monkeypatch.setattr(installer, "subprocess", SimpleNamespace(Popen=run, run=run, CREATE_NO_WINDOW=0))
+    monkeypatch.setattr(installer, "is_process_running", _always_running)
+    monkeypatch.setattr(
+        installer,
+        "subprocess",
+        SimpleNamespace(Popen=run, run=run, CREATE_NO_WINDOW=0, DETACHED_PROCESS=0, TimeoutExpired=TimeoutError),
+    )
     monkeypatch.setattr(installer, "exit_application", ran.append)
-    launch_installer(Path("yasb.msi"))
-    assert len(ran) == 3 and ran[0].startswith("msiexec /i")
-    assert ran[2] == "taskkill /f /im yasb.exe /im yasbc.exe /im yasb_addons.exe /im yasb_cloud.exe"
+    launch_installer(Path("yasb-9.9.9-x64.msi"))
+    cmd_lists: list[list[str]] = [cmd for cmd in ran if isinstance(cmd, list)]
+    killed = [cmd[-1] for cmd in cmd_lists if cmd and cmd[0] == "taskkill"]
+    assert killed == ["yasbc.exe", "yasb_addons.exe", "yasb_cloud.exe"]
+    assert any(cmd and cmd[0] == "powershell.exe" and "msiexec.exe" in cmd[-1] for cmd in cmd_lists)
+    assert any(isinstance(cmd, str) and "Exiting Application" in cmd for cmd in ran)

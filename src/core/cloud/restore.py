@@ -283,25 +283,40 @@ def _replace_files(root: Path, staging: Path, safety: Path | None) -> None:
     """
     old = staging.with_name(f"{staging.name}-old")
     files, folders = _walk(root)
-    moves = [(path, old / path.relative_to(root)) for path in files]
-    moves += [(path, root / path.relative_to(staging)) for path in _walk(staging)[0]]
-    moved: list[tuple[Path, Path]] = []
+    old_moves = [(path, old / path.relative_to(root)) for path in files]
+    new_moves = [(path, root / path.relative_to(staging)) for path in _walk(staging)[0]]
+    moved_old: list[tuple[Path, Path]] = []
+    moved_new: list[tuple[Path, Path]] = []
     try:
-        for path, destination in moves:
+        for path, destination in old_moves:
             destination.parent.mkdir(parents=True, exist_ok=True)
             path.rename(destination)
-            moved.append((path, destination))
+            moved_old.append((path, destination))
+        # Clear emptied directories before populating so dir->file replacements never collide.
+        _remove_empty_folders(root, keep=[])
+        for path, destination in new_moves:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(destination)
+            moved_new.append((path, destination))
     except BaseException as exc:
         try:
-            for path, destination in reversed(moved):
+            for path, destination in reversed(moved_new):
+                path.parent.mkdir(parents=True, exist_ok=True)
                 destination.rename(path)
+            # Prune newly created empty directories before putting old files back so file->dir
+            # replacements never block rollback.
+            _remove_empty_folders(root, keep=folders)
+            for path, destination in reversed(moved_old):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                destination.rename(path)
+            for folder in folders:
+                folder.mkdir(parents=True, exist_ok=True)
         except OSError:
             logger.error("rollback failed; previous configuration is at %s", safety)
             raise RestoreError(
                 "The restore failed and your previous configuration could not be put back. "
                 f"A copy of it is saved at {safety}."
             ) from exc
-        _remove_empty_folders(root, keep=folders)
         shutil.rmtree(old, onexc=_delete_read_only)
         raise
     _remove_empty_folders(root, keep=[])
@@ -358,12 +373,13 @@ class BarController:
     def stop(self) -> bool:
         if self._executable is None:
             return False
-        ok = self._run("stop", "--silent")
+        if not self._run("stop", "--silent"):
+            return not is_process_running(BAR_PROCESS_NAME)
         # yasbc exits before the bar does, and the restore must not replace open files.
         deadline = time.monotonic() + BAR_STOP_TIMEOUT_S
         while is_process_running(BAR_PROCESS_NAME) and time.monotonic() < deadline:
             time.sleep(0.25)
-        return ok
+        return not is_process_running(BAR_PROCESS_NAME)
 
     def start(self) -> bool:
         return self._run("start", "--silent")
@@ -381,8 +397,8 @@ def restore_with_restart(
     controller = controller or BarController()
     was_running = controller.is_running()
 
-    if was_running:
-        controller.stop()
+    if was_running and not controller.stop():
+        raise RestoreError("Could not stop YASB before restoring. Close YASB manually and try again.")
 
     restarted = False
     try:

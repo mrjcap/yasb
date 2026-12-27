@@ -1,0 +1,58 @@
+stateDiagram-v2
+    [*] --> Unloaded
+
+    Unloaded --> InitAttaching : Host injects DLL via SetWindowsHookEx / InitThread starts
+
+    state InitAttaching {
+        [*] --> ConnectingPipe
+        ConnectingPipe --> Subclassing : CreateFileW succeeds
+        ConnectingPipe --> InitFailedDrain : Max retries exhausted
+        Subclassing --> Active : GWLP_WNDPROC swapped (g_OldWndProc != NULL)
+        Subclassing --> InitFailedDrain : Shell_TrayWnd missing or subclass failed
+        InitFailedDrain --> PassivePassthrough : g_OldWndProc != NULL or !DrainActiveCallsAndGrace()
+        InitFailedDrain --> Unloaded : g_OldWndProc == NULL && DrainActiveCallsAndGrace() [Guard: InitDrainActiveCalls]
+    }
+
+    InitAttaching --> ActiveSubclassed : pipeConnected && subclassed / WatchdogThread spawned
+
+    state ActiveSubclassed {
+        [*] --> Serving
+        Serving --> Serving : WM_COPYDATA [Guard: g_Detaching == 0 under g_PipeCS]
+        Serving --> Serving : Host reconnects / sends messages
+    }
+
+    ActiveSubclassed --> DetachingWaitUnhook : Host mutex released or abandoned / g_Detaching = 1
+    ActiveSubclassed --> DestroyedByExplorer : WM_NCDESTROY restores oldProc & nulls g_OldWndProc after CallWindowProc
+
+    state DetachingWaitUnhook {
+        [*] --> FindingTray
+        FindingTray --> PostingUnhook : Shell_TrayWnd found
+        FindingTray --> PassivePassthrough : Tray missing [skip DebugOutput pipe write]
+        PostingUnhook --> WaitingEvent : token = next(g_UnhookSeq); g_ActiveUnhookToken = token; PostMessageW(WM_YASB_UNHOOK, token)
+        WaitingEvent --> UnhookedDraining : WAIT_OBJECT_0 && g_OldWndProc == NULL
+        WaitingEvent --> PassivePassthrough : TIMEOUT && CAS(g_ActiveUnhookToken, token -> 0) succeeds [Guard: UnhookTokenCAS]
+        WaitingEvent --> WaitClaimedUnhook : TIMEOUT && CAS fails (UI already claimed token)
+        WaitClaimedUnhook --> UnhookedDraining : WAIT_OBJECT_0 && g_OldWndProc == NULL
+        WaitClaimedUnhook --> PassivePassthrough : Secondary timeout
+    }
+
+    state UnhookedDraining {
+        [*] --> ClosingPipe
+        ClosingPipe --> DrainingCalls : CloseHandle(g_hPipe) under g_PipeCS [no FlushFileBuffers]
+        DrainingCalls --> Unloaded : DrainActiveCallsAndGrace() == true / FreeLibraryAndExitThread
+        DrainingCalls --> PassivePassthrough : g_ActiveCalls did not drain within 2000ms + 50ms grace
+    }
+
+    PassivePassthrough --> Reattaching : Host sends WM_YASB_REATTACH [g_Detaching != 0 && !g_WatchdogRunning && !g_InitRunning]
+    Reattaching --> ActiveSubclassed : InitThread(reattach=1) reconnects pipe & reuses subclass
+    Reattaching --> Unloaded : Reattach failed && g_OldWndProc == NULL && DrainActiveCallsAndGrace()
+
+    DestroyedByExplorer --> Unloaded : Watchdog/Init sees g_OldWndProc == NULL && DrainActiveCallsAndGrace()
+
+    note right of DetachingWaitUnhook
+        FORBIDDEN:
+        - Delayed WM_YASB_UNHOOK unhooking a reattached session
+        - Unloading after timeout without token confirmation
+        - Opening g_hPipe after g_Detaching = 1
+        - FreeLibraryAndExitThread while g_ActiveCalls > 0
+    end note

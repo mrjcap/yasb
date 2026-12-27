@@ -2,6 +2,7 @@ import copy
 import faulthandler
 import logging
 import re
+import sys
 import warnings
 from logging.handlers import RotatingFileHandler
 from os.path import join
@@ -54,9 +55,12 @@ class ColoredFormatter(logging.Formatter):
 
 class _LogFile(RotatingFileHandler):
     def doRollover(self) -> None:
-        super().doRollover()
-        if self.stream is not None:
-            faulthandler.enable(file=self.stream, all_threads=True, c_stack=False)
+        faulthandler.disable()
+        try:
+            super().doRollover()
+        finally:
+            if self.stream is not None and not self.stream.closed:
+                faulthandler.enable(file=self.stream, all_threads=True, c_stack=False)
 
 
 def _suppress_third_party_warnings():
@@ -98,13 +102,15 @@ def init_logger(path: str = LOG_PATH, app: str = APP_NAME):
     file_handler = _LogFile(path, maxBytes=1024 * 1024, backupCount=5, encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATETIME))
-    # Configure logging with colors
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.DEBUG)
-    console_handler.setFormatter(ColoredFormatter(CONSOLE_FORMAT, datefmt=CONSOLE_DATETIME))
-    handlers: list[logging.Handler] = [file_handler, console_handler]
-    logging.basicConfig(level=logging.DEBUG, handlers=handlers)
+    handlers: list[logging.Handler] = [file_handler]
+    if sys.stderr is not None:
+        # Configure logging with colors
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(logging.DEBUG)
+        console_handler.setFormatter(ColoredFormatter(CONSOLE_FORMAT, datefmt=CONSOLE_DATETIME))
+        handlers.append(console_handler)
+    logging.basicConfig(level=logging.DEBUG, handlers=handlers, force=True)
     # c_stack is dead on Windows
-    if file_handler.stream is not None:
+    if file_handler.stream is not None and not file_handler.stream.closed:
         faulthandler.enable(file=file_handler.stream, all_threads=True, c_stack=False)
     logging.info("%s v%s", app, BUILD_VERSION)

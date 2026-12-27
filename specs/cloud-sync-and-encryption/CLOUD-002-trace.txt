@@ -1,0 +1,135 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 19 and seed 4787407686858407654 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 27984] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\cloud-sync-and-encryption\CloudSyncEncryption.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file C:\code\yasb\specs\_lib\Locks.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module Locks
+Semantic processing of module CloudSyncEncryption
+Starting... (2026-12-22 19:35:45)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:35:45.
+Error: Invariant NoTornDiskSessionInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ workerLive = FALSE
+/\ prevDiskKey = "None"
+/\ lockOwner = [cloud |-> "None"]
+/\ diskKey = "A"
+/\ savingUser = "None"
+/\ leakedLockAfterCancel = FALSE
+/\ staleSignInCancelled = FALSE
+/\ meFlight = [active |-> TRUE, epoch |-> 0, user |-> "A"]
+/\ loadRan = FALSE
+/\ diskTok = "A"
+/\ memKey = "A"
+/\ autoState = "Idle"
+/\ signInState = "idle"
+/\ saveDone = FALSE
+/\ settlePending = [epoch |-> 0, user |-> "None", kind |-> "None"]
+/\ page = "loading"
+/\ uiOp = "Idle"
+/\ memTok = "A"
+/\ uiAccount = "None"
+/\ uiOpSettled = FALSE
+/\ authEpoch = 0
+
+State 2: <ResolveMeOk line 123, col 5 to line 132, col 89 of module CloudSyncEncryption>
+/\ workerLive = FALSE
+/\ prevDiskKey = "None"
+/\ lockOwner = [cloud |-> "None"]
+/\ diskKey = "A"
+/\ savingUser = "None"
+/\ leakedLockAfterCancel = FALSE
+/\ staleSignInCancelled = FALSE
+/\ meFlight = [active |-> FALSE, epoch |-> 0, user |-> "None"]
+/\ loadRan = FALSE
+/\ diskTok = "A"
+/\ memKey = "A"
+/\ autoState = "Idle"
+/\ signInState = "idle"
+/\ saveDone = FALSE
+/\ settlePending = [epoch |-> 0, user |-> "A", kind |-> "ShowBackups"]
+/\ page = "loading"
+/\ uiOp = "Idle"
+/\ memTok = "A"
+/\ uiAccount = "A"
+/\ uiOpSettled = FALSE
+/\ authEpoch = 0
+
+State 3: <FireSettle line 185, col 5 to line 199, col 69 of module CloudSyncEncryption>
+/\ workerLive = FALSE
+/\ prevDiskKey = "None"
+/\ lockOwner = [cloud |-> "None"]
+/\ diskKey = "A"
+/\ savingUser = "None"
+/\ leakedLockAfterCancel = FALSE
+/\ staleSignInCancelled = FALSE
+/\ meFlight = [active |-> FALSE, epoch |-> 0, user |-> "None"]
+/\ loadRan = FALSE
+/\ diskTok = "A"
+/\ memKey = "A"
+/\ autoState = "Idle"
+/\ signInState = "idle"
+/\ saveDone = FALSE
+/\ settlePending = [epoch |-> 0, user |-> "None", kind |-> "None"]
+/\ page = "backups"
+/\ uiOp = "Idle"
+/\ memTok = "A"
+/\ uiAccount = "A"
+/\ uiOpSettled = FALSE
+/\ authEpoch = 0
+
+State 4: <BeginSaveNewUser line 225, col 5 to line 233, col 81 of module CloudSyncEncryption>
+/\ workerLive = FALSE
+/\ prevDiskKey = "A"
+/\ lockOwner = [cloud |-> "None"]
+/\ diskKey = "B"
+/\ savingUser = "B"
+/\ leakedLockAfterCancel = FALSE
+/\ staleSignInCancelled = FALSE
+/\ meFlight = [active |-> FALSE, epoch |-> 0, user |-> "None"]
+/\ loadRan = FALSE
+/\ diskTok = "A"
+/\ memKey = "A"
+/\ autoState = "Idle"
+/\ signInState = "idle"
+/\ saveDone = FALSE
+/\ settlePending = [epoch |-> 0, user |-> "None", kind |-> "None"]
+/\ page = "backups"
+/\ uiOp = "Idle"
+/\ memTok = "A"
+/\ uiAccount = "A"
+/\ uiOpSettled = FALSE
+/\ authEpoch = 0
+
+State 5: <FinishSaveFailSession line 249, col 5 to line 256, col 71 of module CloudSyncEncryption>
+/\ workerLive = FALSE
+/\ prevDiskKey = "None"
+/\ lockOwner = [cloud |-> "None"]
+/\ diskKey = "B"
+/\ savingUser = "None"
+/\ leakedLockAfterCancel = FALSE
+/\ staleSignInCancelled = FALSE
+/\ meFlight = [active |-> FALSE, epoch |-> 0, user |-> "None"]
+/\ loadRan = FALSE
+/\ diskTok = "A"
+/\ memKey = "A"
+/\ autoState = "Idle"
+/\ signInState = "idle"
+/\ saveDone = TRUE
+/\ settlePending = [epoch |-> 0, user |-> "None", kind |-> "None"]
+/\ page = "backups"
+/\ uiOp = "Idle"
+/\ memTok = "A"
+/\ uiAccount = "A"
+/\ uiOpSettled = FALSE
+/\ authEpoch = 0
+
+86 states generated, 49 distinct states found, 27 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 5 and the 95th percentile is 5).
+Finished in 00s at (2026-12-22 19:35:45)

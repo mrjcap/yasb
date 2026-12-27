@@ -24,8 +24,10 @@ Window {
             return
         const fullHeight = card.height + (details !== "" ? detailsItem.fullHeight : 0)
         height = fullHeight + 2 * shadowRoom
-        x = screen.virtualX + (screen.width - width) / 2
-        y = screen.virtualY + Math.min((screen.height - card.height) / 2, screen.height - fullHeight) - shadowRoom
+        if (screen) {
+            x = screen.virtualX + (screen.width - width) / 2
+            y = screen.virtualY + Math.min((screen.height - card.height) / 2, screen.height - fullHeight) - shadowRoom
+        }
         enter.start()
     }
 

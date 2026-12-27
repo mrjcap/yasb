@@ -1,11 +1,14 @@
 import json
 import logging
 import math
+import os
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from datetime import time as day_time
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
@@ -70,6 +73,73 @@ class CountdownTimer:
     paused: int = 0
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_alarm(item: Any) -> Alarm:
+    if not isinstance(item, dict):
+        raise ValueError("Alarm entry must be an object")
+    raw = cast(dict[str, Any], item)
+    alarm_obj: Any = Alarm(**raw)
+    days_val: Any = alarm_obj.days
+    if not (
+        _is_int(alarm_obj.id)
+        and _is_int(alarm_obj.hour)
+        and 0 <= alarm_obj.hour <= 23
+        and _is_int(alarm_obj.minute)
+        and 0 <= alarm_obj.minute <= 59
+        and isinstance(days_val, list)
+        and all(_is_int(day) and 0 <= day <= 6 for day in cast(list[Any], days_val))
+        and isinstance(alarm_obj.name, str)
+        and isinstance(alarm_obj.on, bool)
+        and _is_number(alarm_obj.after)
+        and _is_number(alarm_obj.snoozed_until)
+    ):
+        raise ValueError("Invalid alarm entry")
+    return cast(Alarm, alarm_obj)
+
+
+def _validate_timer(item: Any) -> CountdownTimer:
+    if not isinstance(item, dict):
+        raise ValueError("Timer entry must be an object")
+    raw = cast(dict[str, Any], item)
+    timer_obj: Any = CountdownTimer(**raw)
+    if not (
+        _is_int(timer_obj.id)
+        and isinstance(timer_obj.name, str)
+        and _is_int(timer_obj.duration)
+        and timer_obj.duration > 0
+        and _is_number(timer_obj.ends_at)
+        and _is_int(timer_obj.paused)
+        and timer_obj.paused >= 0
+    ):
+        raise ValueError("Invalid timer entry")
+    return cast(CountdownTimer, timer_obj)
+
+
+def _validate_ring(item: Any) -> Ring:
+    if not isinstance(item, dict):
+        raise ValueError("Ring entry must be an object")
+    raw = cast(dict[str, Any], item)
+    ring_obj: Any = Ring(**raw)
+    if not (
+        _is_int(ring_obj.id)
+        and ring_obj.kind in ("alarm", "timer")
+        and isinstance(ring_obj.name, str)
+        and _is_number(ring_obj.at)
+        and _is_int(ring_obj.duration)
+        and ring_obj.duration >= 0
+        and _is_number(ring_obj.sound_until)
+    ):
+        raise ValueError("Invalid ring entry")
+    return cast(Ring, ring_obj)
+
+
 class AlarmService(QObject):
     alarms_changed = pyqtSignal()
     timers_changed = pyqtSignal()
@@ -104,16 +174,29 @@ class AlarmService(QObject):
         self._ticker.timeout.connect(self.check)
 
     def _load(self) -> None:
-        path = app_data_path(ALARMS_FILE)
-        if not path.exists():
-            return
+        path: Path | None = None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            self.alarms = [Alarm(**alarm) for alarm in data["alarms"]]
-            self.timers = [CountdownTimer(**timer) for timer in data["timers"]]
-            self.ringing = [Ring(**ring) for ring in data["ringing"]]
+            path = app_data_path(ALARMS_FILE)
+            if not path.exists():
+                return
+            data: Any = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Alarms data must be an object")
+            data_dict = cast(dict[str, Any], data)
+            raw_alarms: Any = data_dict["alarms"]
+            raw_timers: Any = data_dict["timers"]
+            raw_ringing: Any = data_dict["ringing"]
+            if not (isinstance(raw_alarms, list) and isinstance(raw_timers, list) and isinstance(raw_ringing, list)):
+                raise ValueError("Alarms, timers, and ringing must be lists")
+            alarms = [_validate_alarm(item) for item in cast(list[Any], raw_alarms)]
+            timers = [_validate_timer(item) for item in cast(list[Any], raw_timers)]
+            ringing = [_validate_ring(item) for item in cast(list[Any], raw_ringing)]
         except (OSError, ValueError, KeyError, TypeError) as e:
-            logging.warning("Could not read %s: %s", path, e)
+            logging.warning("Could not read %s: %s", path or ALARMS_FILE, e)
+            return
+        self.alarms = alarms
+        self.timers = timers
+        self.ringing = ringing
 
     def _save(self) -> None:
         data = {
@@ -121,18 +204,39 @@ class AlarmService(QObject):
             "timers": [asdict(timer) for timer in self.timers],
             "ringing": [asdict(ring) for ring in self.ringing],
         }
-        path = app_data_path(ALARMS_FILE)
+        path: Path | None = None
+        temp_path: Path | None = None
         try:
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            path = app_data_path(ALARMS_FILE)
+            payload = json.dumps(data, indent=2, ensure_ascii=False)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temp_path = Path(handle.name)
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, path)
+            temp_path = None
         except OSError as e:
-            logging.error("Could not write %s: %s", path, e)
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+            logging.error("Could not write %s: %s", path or ALARMS_FILE, e)
 
     def register_widget(self, widget: AlarmClock) -> None:
-        self.widgets.append(widget)
+        if widget not in self.widgets:
+            self.widgets.append(widget)
         # The widget gets its settings first
         self._ticker.start(0)
 
     def unregister_widget(self, widget: AlarmClock) -> None:
+        if widget not in self.widgets:
+            return
         self.widgets.remove(widget)
         if self.widgets:
             # Another clock takes over the ringing window
@@ -168,15 +272,20 @@ class AlarmService(QObject):
             if now - timer.ends_at < TOO_LATE:
                 rings.append(Ring(timer.id, "timer", timer.name, timer.ends_at, timer.duration))
 
-        new_bars = not self.ready
-        self.ready = True
+        new_bars = bool(self.widgets) and not self.ready
+        if self.widgets:
+            self.ready = True
+        previous_head = self.ringing[0] if self.ringing else None
         if rings:
             # Don't queue the same alarm twice
             again = {ring.id for ring in rings if ring.kind == "alarm"}
             self.ringing = [ring for ring in self.ringing if ring.kind == "timer" or ring.id not in again] + rings
-            self._start_sound()
-        elif new_bars and self.ringing and now < self.ringing[0].sound_until:
-            self._repeat_sound()
+        if self.widgets and self.ringing:
+            head = self.ringing[0]
+            if head is not previous_head or (new_bars and head.sound_until == 0):
+                self._start_sound()
+            elif new_bars and now < head.sound_until:
+                self._repeat_sound()
         if changed:
             self._save()
             self.alarms_changed.emit()
@@ -205,7 +314,7 @@ class AlarmService(QObject):
         self._schedule()
 
     def _new_id(self) -> int:
-        return max([0, *(item.id for item in (*self.alarms, *self.timers))]) + 1
+        return max([0, *(item.id for item in (*self.alarms, *self.timers, *self.ringing))]) + 1
 
     def save_alarm(self, alarm_id: int, hour: int, minute: int, days: list[int], name: str) -> None:
         alarm = Alarm(alarm_id or self._new_id(), hour, minute, days, name, True, time.time())
@@ -259,16 +368,22 @@ class AlarmService(QObject):
         self._save()
 
     def _stop_alarm(self, alarm_id: int) -> None:
-        for ring in self.ringing:
-            if ring.kind == "alarm" and ring.id == alarm_id:
-                if ring is self.ringing[0]:
-                    self.stop()
-                else:
-                    self.ringing.remove(ring)
-                return
+        if not self.ringing:
+            return
+        head_matched = self.ringing[0].kind == "alarm" and self.ringing[0].id == alarm_id
+        remaining = [ring for ring in self.ringing if not (ring.kind == "alarm" and ring.id == alarm_id)]
+        if len(remaining) == len(self.ringing):
+            return
+        if head_matched:
+            self.ringing = [self.ringing[0], *remaining]
+            self.stop()
+        else:
+            self.ringing = remaining
+            self.ringing_changed.emit()
+            self._save()
 
     def snooze(self, minutes: int) -> None:
-        if not self.ringing:
+        if minutes <= 0 or not self.ringing:
             return
         ring = self.ringing[0]
         if ring.kind == "timer":
@@ -282,15 +397,22 @@ class AlarmService(QObject):
         self.stop()
 
     def _start_sound(self) -> None:
+        if not self.widgets or not self.ringing:
+            return
         self.ringing[0].sound_until = time.time() + self.widgets[0].sound_seconds
         self._repeat_sound()
 
     def _repeat_sound(self) -> None:
+        if not self.widgets or not self.ringing:
+            return
         self._sound_file = self.widgets[0].sound_file
         self._sound.start(self.widgets[0].sound_interval)
         self._play()
 
     def _play(self) -> None:
+        if not self.ringing:
+            self._sound.stop()
+            return
         if time.time() < self.ringing[0].sound_until:
             if not self._notifier.playSound(self._sound_file):
                 self._sound_file = ""
@@ -356,7 +478,7 @@ class AlarmClock(QObject):
     @qml_property("QVariant", notify=ringingChanged)
     def ringing(self) -> dict[str, Any] | None:
         service = self._service
-        shown = service.ready and service.ringing and service.widgets[0] is self
+        shown = service.ready and service.ringing and service.widgets and service.widgets[0] is self
         return _ring_row(service.ringing[0]) if shown else None
 
     # [{id, name, duration, endsAt, paused}], next to ring first, paused last
@@ -433,4 +555,5 @@ class AlarmClock(QObject):
 
     @pyqtSlot(int)
     def snooze(self, minutes: int) -> None:
-        self._service.snooze(minutes)
+        if minutes > 0:
+            self._service.snooze(minutes)

@@ -94,7 +94,11 @@ class ServerCheckFeed(Feed[ServerSettings]):
 
     def continue_from(self, other: ServerCheckFeed) -> None:
         """Takes the results of the list before a change and checks only the rest."""
-        self.statuses, self.updated = dict(other.statuses), other.updated
+        if self.loading or self.statuses:
+            return
+        allowed = {server.url for server in self.key.servers}
+        self.statuses = {url: status for url, status in other.statuses.items() if url in allowed}
+        self.updated = other.updated
         rest = tuple(server for server in self.key.servers if server.url not in self.statuses)
         if rest:
             self._check_servers(rest)
@@ -112,8 +116,17 @@ class ServerCheckFeed(Feed[ServerSettings]):
         self.loading = True
         self.error = ""
         self.changed.emit()
+        if self._stopped.is_set():
+            self.loading = False
+            return
         key, stopped = self.key, self._stopped
-        run_in_worker(lambda: _check(servers, key, stopped), self._receive, "Could not check servers.")
+        try:
+            run_in_worker(lambda: _check(servers, key, stopped), self._receive, "Could not check servers.")
+        except BaseException:
+            self.loading = False
+            if not self._stopped.is_set():
+                self._timer.start(self.key.interval * 1000)
+            raise
 
     def _receive(self, result: object, error: str) -> None:
         if self._stopped.is_set():

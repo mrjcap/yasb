@@ -131,6 +131,7 @@ class BluetoothMonitor(QObject):
         # The list from the last scan stays until a scan or the known devices replace it
         self._inquiry = False
         self._pending = ""
+        self._pending_connect: bool | None = None
         self._error = ""
 
         self._error_timer = QTimer(self)
@@ -142,8 +143,16 @@ class BluetoothMonitor(QObject):
         self._manager.status_updated.connect(self._on_status)
         self._manager.refresh_failed.connect(self._on_refresh_failed)
         self._manager.scan_started.connect(self._on_scan_started)
-        self._manager.scan_completed.connect(self._on_scan_completed)
-        self._manager.connection_finished.connect(self._on_connection_finished)
+        scan_finished = getattr(self._manager, "_scan_finished", None)
+        if scan_finished is not None:
+            scan_finished.connect(self._on_scan_completed)
+        else:
+            self._manager.scan_completed.connect(self._on_scan_completed)
+        conn_finished = getattr(self._manager, "_connection_finished", None)
+        if conn_finished is not None:
+            conn_finished.connect(self._on_connection_finished)
+        else:
+            self._manager.connection_finished.connect(self._on_connection_finished)
         self._manager.start()
         manager = self._manager
         self.destroyed.connect(lambda: manager.release())
@@ -193,9 +202,7 @@ class BluetoothMonitor(QObject):
             self._show_nearby()
             self.refresh()
         else:
-            self._pending = ""
             self._set_busy(False)
-            self.stateChanged.emit()
 
     # Refresh and track the devices while the popup is open
     watching = pyqtProperty(bool, _get_watching, _set_watching, notify=settingsChanged)
@@ -219,23 +226,25 @@ class BluetoothMonitor(QObject):
         if not self._manager.set_radio(on):
             self._show_error("Unable to change Bluetooth power")
             return
+        self._inquiry = False
         self._set_busy(True)
         self._set_radio(on, self._connected if on else [])
 
     @pyqtSlot(str)
     def connectDevice(self, address: str) -> None:
-        if self._start_pending(address):
+        if self._start_pending(address, True):
             self._manager.connect_device(address)
 
     @pyqtSlot(str)
     def disconnectDevice(self, address: str) -> None:
-        if self._start_pending(address):
+        if self._start_pending(address, False):
             self._manager.disconnect_device(address)
 
-    def _start_pending(self, address: str) -> bool:
+    def _start_pending(self, address: str, connect: bool | None = None) -> bool:
         if self._pending:
             return False
         self._pending = address
+        self._pending_connect = connect
         self.stateChanged.emit()
         return True
 
@@ -274,8 +283,11 @@ class BluetoothMonitor(QObject):
             status.radio_on, [device.name for device in status.connected_devices] if status.radio_on else []
         )
         if not self._watching:
+            if not status.radio_on:
+                self._inquiry = False
             return
         if not status.radio_on:
+            self._inquiry = False
             self._set_busy(False)
             self._clear_lists()
             return
@@ -293,26 +305,54 @@ class BluetoothMonitor(QObject):
         if self._watching:
             self._set_busy(True)
 
-    def _on_scan_completed(self, status: ScanResultStatus, devices: list[DeviceInfo]) -> None:
+    def _on_scan_completed(
+        self,
+        status: ScanResultStatus,
+        devices: list[DeviceInfo],
+        has_more: bool | None = None,
+        scan_seq: int | None = None,
+    ) -> None:
+        more_pending = self._manager.has_pending_scan if has_more is None else has_more
+        if scan_seq is not None and scan_seq < getattr(self._manager, "scan_seq", scan_seq):
+            more_pending = True
         if not self._watching:
+            if not more_pending:
+                self._inquiry = False
             return
-        if not self._manager.has_pending_scan:
+        if not more_pending:
             self._set_busy(False)
         if status == ScanResultStatus.RADIO_OFF:
+            if not more_pending:
+                self._inquiry = False
             self._set_radio(False, [])
             self._clear_lists()
             return
         if status in SCAN_ERRORS:
+            if not more_pending:
+                self._inquiry = False
             self._show_error(SCAN_ERRORS[status])
             return
         self._known.update([device for device in devices if known(device)])
         if self._inquiry:
             self._nearby = {device.address: device for device in devices if device.address and not known(device)}
-        self._inquiry = False
+        if not more_pending:
+            self._inquiry = False
         self._show_nearby()
 
-    def _on_connection_finished(self, success: bool, message: str, _device: DeviceInfo) -> None:
+    def _on_connection_finished(
+        self,
+        success: bool,
+        message: str,
+        device: DeviceInfo | None,
+        connect: bool | None = None,
+    ) -> None:
+        address = device.address if device is not None else ""
+        if not self._pending or (address and address != self._pending):
+            return
+        if connect is not None and self._pending_connect is not None and connect != self._pending_connect:
+            return
         self._pending = ""
+        self._pending_connect = None
         self.stateChanged.emit()
         if not success and self._watching:
             self._show_error(message)

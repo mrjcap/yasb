@@ -91,8 +91,15 @@ Item {
     // The workspace clicked or scrolled to shows as active at once. komorebi reports the switch a moment later, and
     // until then the old workspace would still look active
     property int switchingTo: -1
-    readonly property var activeWorkspace: workspaceModel.workspaces.find(
-        workspace => switchingTo >= 0 ? workspace.index === switchingTo : workspace.active) ?? null
+    readonly property var activeWorkspace: {
+        const workspaces = workspaceModel.workspaces
+        if (switchingTo >= 0) {
+            const target = workspaces.find(workspace => workspace.index === switchingTo)
+            if (target)
+                return target
+        }
+        return workspaces.find(workspace => workspace.active) ?? null
+    }
     readonly property int activeIndex: activeWorkspace?.index ?? -1
     property real scrolled: 0
 
@@ -109,19 +116,34 @@ Item {
     }
 
     function switchTo(index: int) {
-        if (index === activeIndex)
+        if (!komorebiWorkspaces.online || index === activeIndex)
+            return
+        if (!workspaceModel.workspaces.some(workspace => workspace.index === index))
             return
         switchingTo = index
         switchTimeout.restart()
         workspaceModel.activateWorkspace(index)
     }
 
+    function syncSwitchState() {
+        if (switchingTo < 0)
+            return
+        const target = workspaceModel.workspaces.find(workspace => workspace.index === switchingTo)
+        if (!komorebiWorkspaces.online || !target || (!workspaceModel.focusBusy && target.active)) {
+            switchingTo = -1
+            switchTimeout.stop()
+        }
+    }
+
     Connections {
         target: workspaceModel
 
         function onDataChanged() {
-            if (!komorebiWorkspaces.online || workspaceModel.workspaces[komorebiWorkspaces.switchingTo]?.active)
-                komorebiWorkspaces.switchingTo = -1
+            komorebiWorkspaces.syncSwitchState()
+        }
+
+        function onFocusBusyChanged() {
+            komorebiWorkspaces.syncSwitchState()
         }
     }
 
@@ -132,6 +154,8 @@ Item {
         interval: 1500
         onTriggered: komorebiWorkspaces.switchingTo = -1
     }
+
+    Component.onDestruction: switchTimeout.stop()
 
     KomorebiWorkspacesModel {
         id: workspaceModel

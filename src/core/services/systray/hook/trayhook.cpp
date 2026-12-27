@@ -9,6 +9,36 @@ HMODULE g_hModule = NULL;
 CRITICAL_SECTION g_PipeCS;
 volatile LONG g_Detaching = 0;
 HANDLE g_hUnhookDoneEvent = NULL;
+static volatile LONG g_ActiveCalls = 0;
+static volatile LONG g_InitRunning = 0;
+static volatile LONG g_WatchdogRunning = 0;
+static volatile LONG g_UnhookSeq = 0;
+static volatile LONG g_ActiveUnhookToken = 0;
+static UINT WM_YASB_REATTACH = 0;
+
+static bool DrainActiveCallsAndGrace() {
+    bool drained = false;
+    for (int i = 0; i < 200; i++) {
+        if (InterlockedCompareExchange(&g_ActiveCalls, 0, 0) == 0) {
+            drained = true;
+            break;
+        }
+        Sleep(10);
+    }
+    if (!drained) {
+        return false;
+    }
+    // Grace period so ManualSubclassProc's epilogue/ret completes before pages are unmapped.
+    Sleep(50);
+    return InterlockedCompareExchange(&g_ActiveCalls, 0, 0) == 0;
+}
+
+struct ActiveCallGuard {
+    ActiveCallGuard() { InterlockedIncrement(&g_ActiveCalls); }
+    ~ActiveCallGuard() { InterlockedDecrement(&g_ActiveCalls); }
+};
+
+DWORD WINAPI InitThread(LPVOID lpParam);
 
 #define MAX_ICON_WIDTH 256
 #define MAX_ICON_HEIGHT 256
@@ -57,7 +87,7 @@ struct SHELLTRAYDATA {
 
 void ConnectToPipe() {
     EnterCriticalSection(&g_PipeCS);
-    if (g_hPipe == INVALID_HANDLE_VALUE) {
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) == 0 && g_hPipe == INVALID_HANDLE_VALUE) {
         g_hPipe = CreateFileW(L"\\\\.\\pipe\\yasb_systray_monitor", GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
                               FILE_FLAG_OVERLAPPED, NULL);
     }
@@ -162,10 +192,13 @@ bool ExtractIconRGBA(HICON hIcon, BYTE *&outRGBA, DWORD &outSize, DWORD &outWidt
 }
 
 void InternalWriteToPipe(void *buffer, DWORD totalSize) {
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) != 0)
+        return;
+
     ConnectToPipe();
 
     EnterCriticalSection(&g_PipeCS);
-    if (g_hPipe != INVALID_HANDLE_VALUE) {
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) == 0 && g_hPipe != INVALID_HANDLE_VALUE) {
         DWORD written;
         OVERLAPPED overlapped = {0};
         overlapped.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
@@ -175,9 +208,12 @@ void InternalWriteToPipe(void *buffer, DWORD totalSize) {
                 if (GetLastError() == ERROR_IO_PENDING) {
                     // Wait for a maximum of 500ms for the write to complete to avoid blocking Explorer UI
                     if (WaitForSingleObject(overlapped.hEvent, 500) != WAIT_OBJECT_0) {
-                        CancelIo(g_hPipe);
+                        CancelIoEx(g_hPipe, &overlapped);
+                        GetOverlappedResult(g_hPipe, &overlapped, &written, TRUE);
                         CloseHandle(g_hPipe);
                         g_hPipe = INVALID_HANDLE_VALUE;
+                    } else {
+                        GetOverlappedResult(g_hPipe, &overlapped, &written, FALSE);
                     }
                 } else {
                     CloseHandle(g_hPipe);
@@ -204,16 +240,13 @@ void SendTextToPipe(const char *msg) {
 }
 
 void SendCopyDataToPipe(PCOPYDATASTRUCT pcds) {
-    if (!pcds)
+    if (!pcds || !pcds->lpData || pcds->cbData < sizeof(SHELLTRAYDATA))
         return;
 
     BYTE *iconRGBA = NULL;
     DWORD iconSize = 0, iconWidth = 0, iconHeight = 0;
 
     SHELLTRAYDATA *trayData = (SHELLTRAYDATA *)pcds->lpData;
-    if (!trayData) {
-        return;
-    }
 
     NOTIFYICONDATA32 *nid = &trayData->nid;
     if (nid && (nid->uFlags & NIF_ICON) && nid->hIcon) {
@@ -257,7 +290,9 @@ void SendCopyDataToPipe(PCOPYDATASTRUCT pcds) {
 }
 
 void DebugOutput(const char *msg) {
-    SendTextToPipe(msg);
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) == 0) {
+        SendTextToPipe(msg);
+    }
     OutputDebugStringA(msg);
 }
 
@@ -293,30 +328,54 @@ HWND FindRealSystray() {
 }
 
 LRESULT CALLBACK ManualSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    ActiveCallGuard activeCallGuard;
+
     // Cache the old window proc locally in case we unhook below
-    WNDPROC oldProc = g_OldWndProc;
+    WNDPROC oldProc = (WNDPROC)InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL);
 
     // Watchdog posts this message. Because it's posted (not sent), it is only
     // dequeued by the top-level GetMessage loop AFTER all nested SendMessage
     // dispatches have unwound - so no ManualSubclassProc frames remain on the
     // stack when we process it.
     if (uMsg == WM_YASB_UNHOOK) {
-        if (oldProc) {
-            SetWindowLongPtrW(hWnd, GWLP_WNDPROC, (LONG_PTR)oldProc);
-            g_OldWndProc = NULL;
-        }
-        // Signal the watchdog that unhook is complete and it's safe to unload
-        if (g_hUnhookDoneEvent) {
-            SetEvent(g_hUnhookDoneEvent);
+        LONG token = (LONG)wParam;
+        if (token != 0 && InterlockedCompareExchange(&g_ActiveUnhookToken, 0, token) == token) {
+            if (oldProc && GetWindowLongPtrW(hWnd, GWLP_WNDPROC) == (LONG_PTR)ManualSubclassProc) {
+                SetWindowLongPtrW(hWnd, GWLP_WNDPROC, (LONG_PTR)oldProc);
+                InterlockedExchangePointer((PVOID *)&g_OldWndProc, NULL);
+            }
+            // Signal the watchdog that this unhook request was processed
+            if (g_hUnhookDoneEvent) {
+                SetEvent(g_hUnhookDoneEvent);
+            }
         }
         return 0;
     }
 
-    // Explorer is tearing down the tray window - restore the original wndproc
+    // Host posts this message if the DLL stayed mapped in passive passthrough mode
+    // (for example, when another tool chained GWLP_WNDPROC or UI was busy during detach).
+    if (WM_YASB_REATTACH != 0 && uMsg == WM_YASB_REATTACH) {
+        if (InterlockedCompareExchange(&g_Detaching, 0, 0) != 0 &&
+            InterlockedCompareExchange(&g_WatchdogRunning, 0, 0) == 0 &&
+            InterlockedCompareExchange(&g_InitRunning, 1, 0) == 0) {
+            InterlockedExchange(&g_Detaching, 0);
+            HANDLE hThread = CreateThread(NULL, 0, InitThread, (LPVOID)(ULONG_PTR)1, 0, NULL);
+            if (hThread) {
+                CloseHandle(hThread);
+            } else {
+                InterlockedExchange(&g_Detaching, 1);
+                InterlockedExchange(&g_InitRunning, 0);
+            }
+        }
+        return 0;
+    }
+
+    // Explorer is tearing down the tray window - restore the original wndproc,
+    // keeping g_OldWndProc non-NULL until CallWindowProc returns so WatchdogThread
+    // cannot unload while this frame is still active.
     if (uMsg == WM_NCDESTROY) {
         if (oldProc) {
             SetWindowLongPtrW(hWnd, GWLP_WNDPROC, (LONG_PTR)oldProc);
-            g_OldWndProc = NULL;
         }
         // Close the pipe so the Python side gets a broken-pipe signal
         EnterCriticalSection(&g_PipeCS);
@@ -325,16 +384,26 @@ LRESULT CALLBACK ManualSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_hPipe = INVALID_HANDLE_VALUE;
         }
         LeaveCriticalSection(&g_PipeCS);
+
+        LRESULT res = oldProc ? CallWindowProc(oldProc, hWnd, uMsg, wParam, lParam)
+                              : DefWindowProcW(hWnd, uMsg, wParam, lParam);
+        if (oldProc) {
+            InterlockedExchangePointer((PVOID *)&g_OldWndProc, NULL);
+        }
+        return res;
     }
 
     // Don't do any pipe I/O once we're detaching
-    if (!g_Detaching && uMsg == WM_COPYDATA) {
+    if (InterlockedCompareExchange(&g_Detaching, 0, 0) == 0 && uMsg == WM_COPYDATA) {
         PCOPYDATASTRUCT pcds = (PCOPYDATASTRUCT)lParam;
         if (pcds && pcds->dwData == 1) {
             SendCopyDataToPipe(pcds);
         }
     }
 
+    if (!oldProc) {
+        return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+    }
     return CallWindowProc(oldProc, hWnd, uMsg, wParam, lParam);
 }
 
@@ -345,7 +414,7 @@ DWORD WINAPI WatchdogThread(LPVOID lpParam) {
     HANDLE hMutex = OpenMutexW(SYNCHRONIZE, FALSE, L"Global\\YASBTrayHookAlive");
     if (!hMutex) {
         // Mutex doesn't exist - host is already gone
-        DebugOutput("[DLL] Watchdog: host mutex not found, self-detaching.\n");
+        OutputDebugStringA("[DLL] Watchdog: host mutex not found, self-detaching.\n");
     } else {
         DebugOutput("[DLL] Watchdog active. Sleeping until host drops.\n");
 
@@ -353,9 +422,9 @@ DWORD WINAPI WatchdogThread(LPVOID lpParam) {
         DWORD result = WaitForSingleObject(hMutex, INFINITE);
 
         if (result == WAIT_ABANDONED || result == WAIT_OBJECT_0) {
-            DebugOutput("[DLL] Watchdog: Host gone, self-detaching.\n");
+            OutputDebugStringA("[DLL] Watchdog: Host gone, self-detaching.\n");
         } else {
-            DebugOutput("[DLL] Watchdog: wait failed/lost, self-detaching.\n");
+            OutputDebugStringA("[DLL] Watchdog: wait failed/lost, self-detaching.\n");
         }
 
         CloseHandle(hMutex);
@@ -365,38 +434,72 @@ DWORD WINAPI WatchdogThread(LPVOID lpParam) {
     InterlockedExchange(&g_Detaching, 1);
     OutputDebugStringA("[DLL] Detach: g_Detaching set.\n");
 
-    // 1. Unhook the wndproc via PostMessage.
+    // 1. Unhook the wndproc via tokenized PostMessage.
     //    Unlike SendMessage, PostMessage places the message in the queue.
     //    It is only dequeued when the UI thread returns to its top-level
     //    GetMessage loop - AFTER all nested SendMessage dispatches (autohide
-    //    animations, etc.) have fully unwound. This guarantees no
-    //    ManualSubclassProc frames are on the stack when we process it.
-    HWND hTray = FindRealSystray();
-    if (hTray && g_OldWndProc) {
-        OutputDebugStringA("[DLL] Detach: PostMessage WM_YASB_UNHOOK...\n");
-        PostMessageW(hTray, WM_YASB_UNHOOK, 0, 0);
-        // Wait for the UI thread to process the posted message and signal completion
-        DWORD waitResult = WaitForSingleObject(g_hUnhookDoneEvent, 5000);
-        if (waitResult == WAIT_OBJECT_0) {
-            OutputDebugStringA("[DLL] Detach: Unhook confirmed by UI thread.\n");
-        } else {
-            OutputDebugStringA("[DLL] Detach: Unhook wait timed out!\n");
-        }
+    //    animations, etc.) have fully unwound. The token CAS ensures a delayed
+    //    message cannot unhook a later reattached session after timeout.
+    bool safeToUnload = false;
+    if (InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL) == NULL) {
+        safeToUnload = true;
+        OutputDebugStringA("[DLL] Detach: No wndproc to unhook.\n");
     } else {
-        OutputDebugStringA("[DLL] Detach: No tray or wndproc to unhook.\n");
+        HWND hTray = FindRealSystray();
+        if (hTray && g_hUnhookDoneEvent) {
+            LONG token = InterlockedIncrement(&g_UnhookSeq);
+            if (token == 0) {
+                token = InterlockedIncrement(&g_UnhookSeq);
+            }
+            ResetEvent(g_hUnhookDoneEvent);
+            InterlockedExchange(&g_ActiveUnhookToken, token);
+            OutputDebugStringA("[DLL] Detach: PostMessage WM_YASB_UNHOOK...\n");
+            if (PostMessageW(hTray, WM_YASB_UNHOOK, (WPARAM)token, 0)) {
+                // Wait for the UI thread to process the posted message and signal completion
+                DWORD waitResult = WaitForSingleObject(g_hUnhookDoneEvent, 5000);
+                if (waitResult == WAIT_OBJECT_0) {
+                    safeToUnload = (InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL) == NULL);
+                    OutputDebugStringA("[DLL] Detach: Unhook confirmed by UI thread.\n");
+                } else if (InterlockedCompareExchange(&g_ActiveUnhookToken, 0, token) == token) {
+                    OutputDebugStringA("[DLL] Detach: Unhook wait timed out; token cancelled, keeping DLL loaded.\n");
+                } else {
+                    // UI thread already claimed this token; wait for it to finish unhooking.
+                    OutputDebugStringA("[DLL] Detach: Unhook token claimed during timeout; waiting for completion.\n");
+                    if (WaitForSingleObject(g_hUnhookDoneEvent, 5000) == WAIT_OBJECT_0) {
+                        safeToUnload = (InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL) == NULL);
+                    }
+                }
+            } else {
+                InterlockedCompareExchange(&g_ActiveUnhookToken, 0, token);
+                OutputDebugStringA("[DLL] Detach: PostMessage failed; keeping DLL loaded as passthrough.\n");
+            }
+        } else {
+            OutputDebugStringA("[DLL] Detach: Tray window unavailable while subclassed; keeping DLL loaded.\n");
+        }
     }
 
-    // 2. Close the pipe
+    // 2. Close the pipe (skip FlushFileBuffers under g_PipeCS to avoid blocking on a dead host)
     EnterCriticalSection(&g_PipeCS);
     if (g_hPipe != INVALID_HANDLE_VALUE) {
-        FlushFileBuffers(g_hPipe);
         CloseHandle(g_hPipe);
         g_hPipe = INVALID_HANDLE_VALUE;
     }
     LeaveCriticalSection(&g_PipeCS);
     OutputDebugStringA("[DLL] Detach: Pipe closed.\n");
 
-    // 3. Clean up the event
+    // 3. Only unload if the wndproc was confirmed restored; otherwise stay mapped as a passive passthrough
+    if (!safeToUnload) {
+        InterlockedExchange(&g_WatchdogRunning, 0);
+        return 0;
+    }
+
+    // Wait (bounded to 2000ms + 50ms grace) for all active ManualSubclassProc calls to exit before unmapping DLL pages.
+    if (!DrainActiveCallsAndGrace()) {
+        OutputDebugStringA("[DLL] Detach: Active subclass calls did not drain; keeping DLL loaded.\n");
+        InterlockedExchange(&g_WatchdogRunning, 0);
+        return 0;
+    }
+
     if (g_hUnhookDoneEvent) {
         CloseHandle(g_hUnhookDoneEvent);
         g_hUnhookDoneEvent = NULL;
@@ -404,39 +507,143 @@ DWORD WINAPI WatchdogThread(LPVOID lpParam) {
 
     // 4. Safe to unload - the wndproc is restored and no DLL code is on any stack
     OutputDebugStringA("[DLL] Detach: FreeLibraryAndExitThread now.\n");
+    InterlockedExchange(&g_WatchdogRunning, 0);
     FreeLibraryAndExitThread(g_hModule, 0);
     return 0;
 }
 
 DWORD WINAPI InitThread(LPVOID lpParam) {
-    // Increment our own refcount so UnhookWindowsHookEx (called by the Python side
-    // once the pipe connects) does not unload us from Explorer.
-    WCHAR dllPath[MAX_PATH];
-    if (GetModuleFileNameW(g_hModule, dllPath, MAX_PATH)) {
-        LoadLibraryW(dllPath);
+    bool isReattach = (lpParam != NULL);
+
+    // Increment our own refcount once on initial attach so UnhookWindowsHookEx
+    // (called by the Python side once the pipe connects) does not unload us from Explorer.
+    if (!isReattach) {
+        WCHAR dllPath[MAX_PATH];
+        if (GetModuleFileNameW(g_hModule, dllPath, MAX_PATH)) {
+            LoadLibraryW(dllPath);
+        }
     }
 
-    // Create the event before connecting - watchdog will need it
-    g_hUnhookDoneEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (WM_YASB_REATTACH == 0) {
+        WM_YASB_REATTACH = RegisterWindowMessageW(L"YASB_TrayHook_Reattach");
+    }
 
-    g_hPipe = CreateFileW(L"\\\\.\\pipe\\yasb_systray_monitor", GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
-                          FILE_FLAG_OVERLAPPED, NULL);
-    if (g_hPipe != INVALID_HANDLE_VALUE) {
+    // Create or reset the event before connecting - watchdog will need it
+    if (!g_hUnhookDoneEvent) {
+        g_hUnhookDoneEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    } else {
+        ResetEvent(g_hUnhookDoneEvent);
+    }
+
+    bool pipeConnected = false;
+    for (int attempt = 0; attempt < 10; attempt++) {
+        EnterCriticalSection(&g_PipeCS);
+        if (g_hPipe != INVALID_HANDLE_VALUE) {
+            pipeConnected = true;
+            LeaveCriticalSection(&g_PipeCS);
+            break;
+        }
+        LeaveCriticalSection(&g_PipeCS);
+
+        HANDLE hPipe = CreateFileW(L"\\\\.\\pipe\\yasb_systray_monitor", GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                                   FILE_FLAG_OVERLAPPED, NULL);
+        if (hPipe != INVALID_HANDLE_VALUE) {
+            EnterCriticalSection(&g_PipeCS);
+            if (g_hPipe == INVALID_HANDLE_VALUE) {
+                g_hPipe = hPipe;
+            } else {
+                CloseHandle(hPipe);
+            }
+            pipeConnected = true;
+            LeaveCriticalSection(&g_PipeCS);
+            break;
+        }
+        Sleep(100);
+    }
+
+    bool subclassed = false;
+    if (pipeConnected) {
         DebugOutput("[DLL] Pipeline connected.\n");
-        HWND hTray = FindRealSystray();
-        if (hTray) {
-            DWORD windowPid;
-            GetWindowThreadProcessId(hTray, &windowPid);
-            if (windowPid == GetCurrentProcessId()) {
-                g_OldWndProc = (WNDPROC)SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)ManualSubclassProc);
-                if (g_OldWndProc) {
-                    DebugOutput("[DLL] Successfully subclassed Shell_TrayWnd\n");
+        if (InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL) != NULL) {
+            // Already subclassing Shell_TrayWnd (reattaching from passive passthrough mode).
+            subclassed = true;
+            DebugOutput("[DLL] Reattached to existing Shell_TrayWnd subclass\n");
+        } else {
+            HWND hTray = FindRealSystray();
+            if (hTray) {
+                DWORD windowPid;
+                GetWindowThreadProcessId(hTray, &windowPid);
+                if (windowPid == GetCurrentProcessId()) {
+                    WNDPROC currentProc = (WNDPROC)GetWindowLongPtrW(hTray, GWLP_WNDPROC);
+                    if (currentProc && currentProc != ManualSubclassProc) {
+                        // Publish g_OldWndProc before swapping GWLP_WNDPROC so Explorer's UI thread
+                        // can never enter ManualSubclassProc while g_OldWndProc is NULL.
+                        InterlockedExchangePointer((PVOID *)&g_OldWndProc, (PVOID)currentProc);
+                        WNDPROC actualOld =
+                            (WNDPROC)SetWindowLongPtrW(hTray, GWLP_WNDPROC, (LONG_PTR)ManualSubclassProc);
+                        if (actualOld && actualOld != ManualSubclassProc) {
+                            InterlockedExchangePointer((PVOID *)&g_OldWndProc, (PVOID)actualOld);
+                            subclassed = true;
+                            DebugOutput("[DLL] Successfully subclassed Shell_TrayWnd\n");
+                        } else {
+                            InterlockedExchangePointer((PVOID *)&g_OldWndProc, NULL);
+                        }
+                    }
                 }
             }
         }
     }
+
+    if (!pipeConnected || !subclassed) {
+        EnterCriticalSection(&g_PipeCS);
+        if (g_hPipe != INVALID_HANDLE_VALUE) {
+            CloseHandle(g_hPipe);
+            g_hPipe = INVALID_HANDLE_VALUE;
+        }
+        LeaveCriticalSection(&g_PipeCS);
+
+        if (InterlockedCompareExchangePointer((PVOID *)&g_OldWndProc, NULL, NULL) != NULL) {
+            // Still subclassing Shell_TrayWnd; remain loaded safely in passive passthrough mode.
+            InterlockedExchange(&g_Detaching, 1);
+            InterlockedExchange(&g_InitRunning, 0);
+            return 0;
+        }
+
+        // Wait for any in-flight ManualSubclassProc frames (e.g. WM_NCDESTROY returning after
+        // clearing g_OldWndProc) to exit before unmapping DLL pages.
+        if (!DrainActiveCallsAndGrace()) {
+            OutputDebugStringA("[DLL] Init: Active subclass calls did not drain; keeping DLL loaded.\n");
+            InterlockedExchange(&g_Detaching, 1);
+            InterlockedExchange(&g_InitRunning, 0);
+            return 0;
+        }
+
+        if (g_hUnhookDoneEvent) {
+            CloseHandle(g_hUnhookDoneEvent);
+            g_hUnhookDoneEvent = NULL;
+        }
+        InterlockedExchange(&g_InitRunning, 0);
+        FreeLibraryAndExitThread(g_hModule, 0);
+        return 0;
+    }
+
     // Start the watchdog to self-detach if the host process dies
-    CreateThread(NULL, 0, WatchdogThread, NULL, 0, NULL);
+    InterlockedExchange(&g_WatchdogRunning, 1);
+    HANDLE hWatchdog = CreateThread(NULL, 0, WatchdogThread, NULL, 0, NULL);
+    if (!hWatchdog) {
+        EnterCriticalSection(&g_PipeCS);
+        if (g_hPipe != INVALID_HANDLE_VALUE) {
+            CloseHandle(g_hPipe);
+            g_hPipe = INVALID_HANDLE_VALUE;
+        }
+        LeaveCriticalSection(&g_PipeCS);
+        InterlockedExchange(&g_Detaching, 1);
+        InterlockedExchange(&g_WatchdogRunning, 0);
+        InterlockedExchange(&g_InitRunning, 0);
+        return 0;
+    }
+    CloseHandle(hWatchdog);
+    InterlockedExchange(&g_InitRunning, 0);
     return 0;
 }
 
@@ -462,7 +669,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         InitializeCriticalSection(&g_PipeCS);
         DisableThreadLibraryCalls(hModule); // Removes the overhead of `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH` calls
         g_hModule = hModule;                // Save before any threads start
-        CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
+        InterlockedExchange(&g_InitRunning, 1);
+        HANDLE hThread = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
+        if (hThread) {
+            CloseHandle(hThread);
+        } else {
+            InterlockedExchange(&g_InitRunning, 0);
+        }
     } else if (ul_reason_for_call == DLL_PROCESS_DETACH) {
         if (g_hModule) // Only clean up if we actually initialised
             DeleteCriticalSection(&g_PipeCS);

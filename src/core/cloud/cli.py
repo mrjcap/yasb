@@ -20,6 +20,7 @@ from PyQt6.QtCore import QCoreApplication, QTimer
 from core.cli.parser import Argument, Command, Option, build, print_help
 from core.cloud import logs
 from core.cloud.api import ApiClient, ApiError, Call, approve_uri
+from core.cloud.autobackup import mark_in_sync
 from core.cloud.constants import (
     BAD_SIGN_IN,
     CALL_TIMEOUT_MS,
@@ -32,9 +33,16 @@ from core.cloud.constants import (
     UNLIMITED,
 )
 from core.cloud.models import Account, Snapshot, format_size
-from core.cloud.operations import BackupOperation, Operation, RestoreOperation, SaveCopyOperation
+from core.cloud.operations import (
+    BackupOperation,
+    Operation,
+    RestoreOperation,
+    SaveCopyOperation,
+    wait_for_winding_down,
+)
 from core.cloud.restore import RestoreOutcome
 from core.cloud.session import Session
+from core.cloud.settings import load as load_settings
 from core.cloud.workers import (
     device_name,
 )
@@ -137,6 +145,7 @@ def _run_operation(operation: Operation) -> object:
     finally:
         _operation = None
         operation.cancel()
+        wait_for_winding_down()
 
     if _interrupted:
         raise KeyboardInterrupt
@@ -467,6 +476,7 @@ def cmd_backup(note: str) -> int:
         )
     )
 
+    mark_in_sync(load_settings().exclude)
     print("Backed up.")
     return 0
 
@@ -486,6 +496,7 @@ def cmd_restore(wanted: str, assume_yes: bool) -> int:
     # After the prompt, so waiting on stdin does not hold the lock.
     result = cast(RestoreOutcome, _run_operation(RestoreOperation(client, session, snapshot.id)))
 
+    mark_in_sync(load_settings().exclude)
     print(f"Restored {len(result.restore.restored)} files.")
     if result.bar_was_running and not result.bar_restarted:
         print("YASB did not restart. Start it with `yasbc start`.")

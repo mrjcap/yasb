@@ -12,13 +12,13 @@ from core.cloud.api import ApiClient, ApiError
 from core.cloud.autobackup import decide, differences, entries, mark_backed_up
 from core.cloud.constants import BASE_URL
 from core.cloud.models import Account
-from core.cloud.operations import BackupOperation
+from core.cloud.operations import BackupOperation, wait_for_winding_down
 from core.cloud.session import Session
 from core.cloud.settings import Settings
 from core.cloud.settings import load as load_settings
 from core.cloud.settings import save as save_settings
 from core.cloud.state import read_state
-from core.cloud.workers import device_name
+from core.cloud.workers import config_lock, device_name
 
 logger = logging.getLogger(__name__)
 
@@ -93,66 +93,82 @@ def run_auto_backup() -> int:
         logger.debug("check: off%s", "" if removed else f" - task still registered: {error}")
         return 0
 
+    lock = config_lock()
+    if not lock.tryLock(0):
+        logger.debug("check: another cloud operation is running - skipping")
+        return 0
+
+    operation: BackupOperation | None = None
     try:
-        before = read_state()
-        now = entries(settings.exclude)
-        should_backup, expected = decide(now)
-    except Exception as exc:
-        logger.exception("check failed: %s", exc)
-        return 1
+        try:
+            before = read_state()
+            now = entries(settings.exclude)
+            should_backup, expected = decide(now)
+        except Exception as exc:
+            logger.exception("check failed: %s", exc)
+            return 1
 
-    if not should_backup:
-        changes = differences(before.files, now)
-        if changes:
-            logger.debug("check: changed, waiting for it to settle - %s", "; ".join(changes))
-        else:
-            logger.debug("check: no change (%s files)", len(now))
+        if not should_backup:
+            changes = differences(before.files, now)
+            if changes:
+                logger.debug("check: changed, waiting for it to settle - %s", "; ".join(changes))
+            else:
+                logger.debug("check: no change (%s files)", len(now))
+            return 0
+
+        session = Session()
+        if not session.load():
+            # Signed out since the task was created. Left registered: signing back in resumes it.
+            logger.debug("check: settled, but signed out - skipping")
+            return 0
+
+        app = QCoreApplication(sys.argv)
+        client = ApiClient(session)
+
+        account = _account(client, app)
+        if account is None:
+            # No answer, not a refusal. Offline or in maintenance must not disable the feature.
+            return 1
+        if not account.access.can_write:
+            _disable(settings)
+            return 0
+
+        logger.debug("check: settled and not uploaded, backing up (%s files)", len(now))
+
+        outcome: list[object] = []
+        problem: list[str] = []
+
+        operation = BackupOperation(
+            client,
+            session,
+            note=f"{device_name()} (auto)",
+            max_total_bytes=account.limits.max_snapshot_bytes,
+            lock=lock,
+            owns_lock=False,
+        )
+        operation.failed.connect(problem.append)
+
+        def on_finished(result: object) -> None:
+            outcome.append(result)
+            app.quit()
+
+        operation.finished.connect(on_finished)
+        operation.start()
+        if not outcome:  # start() settles on the spot when the lock is held
+            app.exec()
+
+        if problem or not outcome or outcome[0] is None:
+            # Left unrecorded so the next quiet run tries again.
+            logger.warning("backup failed: %s", problem[0] if problem else "no result")
+            return 1
+
+        mark_backed_up(expected)
+        logger.debug("backed up")
         return 0
-
-    session = Session()
-    if not session.load():
-        # Signed out since the task was created. Left registered: signing back in resumes it.
-        logger.debug("check: settled, but signed out - skipping")
-        return 0
-
-    app = QCoreApplication(sys.argv)
-    client = ApiClient(session)
-
-    account = _account(client, app)
-    if account is None:
-        # No answer, not a refusal. Offline or in maintenance must not disable the feature.
-        return 1
-    if not account.access.can_write:
-        _disable(settings)
-        return 0
-
-    logger.debug("check: settled and not uploaded, backing up (%s files)", len(now))
-
-    outcome: list[object] = []
-    problem: list[str] = []
-
-    operation = BackupOperation(
-        client,
-        session,
-        note=f"{device_name()} (auto)",
-        max_total_bytes=account.limits.max_snapshot_bytes,
-    )
-    operation.failed.connect(problem.append)
-
-    def on_finished(result: object) -> None:
-        outcome.append(result)
-        app.quit()
-
-    operation.finished.connect(on_finished)
-    operation.start()
-    if not outcome:  # start() settles on the spot when the lock is held
-        app.exec()
-
-    if problem or not outcome or outcome[0] is None:
-        # Left unrecorded so the next quiet run tries again.
-        logger.warning("backup failed: %s", problem[0] if problem else "no result")
-        return 1
-
-    mark_backed_up(expected)
-    logger.debug("backed up")
-    return 0
+    finally:
+        try:
+            if operation is not None:
+                operation.cancel()
+                wait_for_winding_down()
+        finally:
+            lock.unlock()

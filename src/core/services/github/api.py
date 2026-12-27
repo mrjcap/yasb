@@ -33,6 +33,30 @@ class GitHubDataManager:
     _request: int = 0
     _error: str = ""
     _rejected: bool = False
+    _token_session: int = 0
+    _in_flight_read_ids: set[str] = set()
+    _in_flight_mark_all_read: bool = False
+    _syncing_read_counts: dict[str, int] = {}
+    _syncing_mark_all_count: int = 0
+
+    @classmethod
+    def _reset_token_state_locked(cls, token: str) -> None:
+        """Reset cached state and invalidate in-flight fetches when the active token changes."""
+        cls._token = token
+        cls._shared_data = []
+        cls._error, cls._rejected, cls._fetch_running = "", False, False
+        cls._request += 1
+        cls._token_session += 1
+        cls._in_flight_read_ids = set()
+        cls._in_flight_mark_all_read = False
+        cls._syncing_read_counts = {}
+        cls._syncing_mark_all_count = 0
+
+    @classmethod
+    def _stop_locked(cls) -> None:
+        if cls._timer is not None:
+            cls._timer.stop()
+            cls._timer = None
 
     @classmethod
     def initialize(
@@ -50,30 +74,28 @@ class GitHubDataManager:
         """
         filters = [reason.lower() for reason in reason_filters if reason] if reason_filters else None
         fetch_settings = (only_unread, max_notification, filters, show_comment_count)
-        unchanged = token == cls._token and fetch_settings == (
-            cls._only_unread,
-            cls._max_notification,
-            cls._reason_filters,
-            cls._show_comment_count,
-        )
-        cls._timer_interval = update_interval * 1000
-        if cls._timer is not None and unchanged:
-            if cls._timer.interval() != cls._timer_interval:
-                cls._timer.setInterval(cls._timer_interval)
-            return False
+        timer_interval = update_interval * 1000
+        with cls._lock:
+            unchanged = token == cls._token and fetch_settings == (
+                cls._only_unread,
+                cls._max_notification,
+                cls._reason_filters,
+                cls._show_comment_count,
+            )
+            cls._timer_interval = timer_interval
+            if cls._timer is not None and unchanged:
+                if cls._timer.interval() != cls._timer_interval:
+                    cls._timer.setInterval(cls._timer_interval)
+                return False
 
-        if token != cls._token:
-            with cls._lock:
-                cls._token = token
-                cls._shared_data = []
-                cls._error, cls._rejected, cls._fetch_running = "", False, False
-                cls._request += 1
-        cls._only_unread, cls._max_notification, cls._reason_filters, cls._show_comment_count = fetch_settings
-        if cls._timer is None:
-            cls._timer = QTimer()
-            cls._timer.timeout.connect(cls._on_timer)
-        cls._timer.setInterval(cls._timer_interval)
-        cls._timer.start()
+            if token != cls._token:
+                cls._reset_token_state_locked(token)
+            cls._only_unread, cls._max_notification, cls._reason_filters, cls._show_comment_count = fetch_settings
+            if cls._timer is None:
+                cls._timer = QTimer()
+                cls._timer.timeout.connect(cls._on_timer)
+            cls._timer.setInterval(cls._timer_interval)
+            cls._timer.start()
 
         cls._on_timer()
         return bool(token)
@@ -81,20 +103,25 @@ class GitHubDataManager:
     @classmethod
     def stop(cls) -> None:
         """Stop the manager's timer."""
-        if cls._timer is not None:
-            cls._timer.stop()
-            cls._timer = None
+        with cls._lock:
+            cls._stop_locked()
 
     @classmethod
     def _on_timer(cls) -> None:
         """Called by QTimer - triggers data fetch."""
-        if cls._token:
+        with cls._lock:
+            token = cls._token
+            only_unread = cls._only_unread
+            max_notification = cls._max_notification
+            reason_filters = cls._reason_filters
+            show_comment_count = cls._show_comment_count
+        if token:
             cls.fetch_notifications(
-                cls._token,
-                cls._only_unread,
-                cls._max_notification,
-                cls._reason_filters,
-                cls._show_comment_count,
+                token,
+                only_unread,
+                max_notification,
+                reason_filters,
+                show_comment_count,
             )
 
     @classmethod
@@ -104,13 +131,20 @@ class GitHubDataManager:
 
     @classmethod
     def get_token(cls) -> str | None:
-        return cls._token
+        with cls._lock:
+            return cls._token
 
     @classmethod
     def set_token(cls, token: str) -> None:
         """Update the token after OAuth and trigger an immediate fetch."""
-        cls._token = token
-        cls._on_timer()
+        with cls._lock:
+            changed = token != cls._token
+            if changed:
+                cls._reset_token_state_locked(token)
+        if token:
+            cls._on_timer()
+        elif changed:
+            cls._notify()
 
     @classmethod
     def register_callback(cls, callback: NotificationsCallback) -> None:
@@ -125,9 +159,8 @@ class GitHubDataManager:
         with cls._lock:
             if callback in cls._callbacks:
                 cls._callbacks.remove(callback)
-            last = not cls._callbacks
-        if last:
-            cls.stop()
+            if not cls._callbacks:
+                cls._stop_locked()
 
     @classmethod
     def get_data(cls) -> list[dict[str, Any]]:
@@ -169,9 +202,13 @@ class GitHubDataManager:
         """
 
         with cls._lock:
+            if not token or (cls._token is not None and token != cls._token):
+                return
             cls._request += 1
             request = cls._request
             cls._fetch_running = True
+            cls._in_flight_read_ids = set(cls._syncing_read_counts)
+            cls._in_flight_mark_all_read = cls._syncing_mark_all_count > 0
         cls._notify()
 
         def _fetch():
@@ -198,12 +235,33 @@ class GitHubDataManager:
             with cls._lock:
                 if request != cls._request:
                     return
-                if data is not None or rejected:
-                    cls._shared_data = data or []
+                if data is not None:
+                    if cls._in_flight_mark_all_read or cls._syncing_mark_all_count > 0:
+                        for notification in data:
+                            notification["unread"] = False
+                    else:
+                        pending_read_ids = cls._in_flight_read_ids | cls._syncing_read_counts.keys()
+                        if pending_read_ids:
+                            for notification in data:
+                                if notification["id"] in pending_read_ids:
+                                    notification["unread"] = False
+                    cls._shared_data = data
+                elif rejected:
+                    cls._shared_data = []
+                cls._in_flight_read_ids = set()
+                cls._in_flight_mark_all_read = False
                 cls._error, cls._rejected, cls._fetch_running = error, rejected, False
             cls._notify()
 
-        threading.Thread(target=_fetch, daemon=True).start()
+        try:
+            threading.Thread(target=_fetch, daemon=True).start()
+        except BaseException:
+            with cls._lock:
+                if request == cls._request:
+                    cls._in_flight_read_ids = set()
+                    cls._in_flight_mark_all_read = False
+                    cls._fetch_running = False
+            raise
 
     @classmethod
     def mark_as_read(cls, notification_id: str, token: str | None = None) -> None:
@@ -213,29 +271,57 @@ class GitHubDataManager:
         - Updates local shared data and notifies bar widget callbacks only
           when the given token matches the bar widget's token.
         """
-        effective_token = token or cls._token
+        data_copy: list[dict[str, Any]] = []
+        callbacks: list[NotificationsCallback] = []
+        same_account = False
+        session = 0
 
         # Update local data only if same account as bar widget
-        if effective_token and effective_token == cls._token:
-            with cls._lock:
-                for notification in cls._shared_data:
-                    if notification["id"] == notification_id:
-                        notification["unread"] = False
-                        break
+        with cls._lock:
+            effective_token = token or cls._token
+            if effective_token and effective_token == cls._token:
+                same_account = True
+                session = cls._token_session
+                cls._shared_data = [
+                    {**notification, "unread": False} if notification["id"] == notification_id else notification
+                    for notification in cls._shared_data
+                ]
+                if cls._fetch_running:
+                    cls._in_flight_read_ids.add(notification_id)
+                cls._syncing_read_counts[notification_id] = cls._syncing_read_counts.get(notification_id, 0) + 1
                 data_copy = cls._shared_data.copy()
                 callbacks = cls._callbacks.copy()
 
-            for callback in callbacks:
-                try:
-                    callback(data_copy)
-                except Exception as e:
-                    logging.error("GitHubDataManager error calling callback: %s", e)
+        for callback in callbacks:
+            try:
+                callback(data_copy)
+            except Exception as e:
+                logging.error("GitHubDataManager error calling callback: %s", e)
 
         # Sync to GitHub API in background
         if effective_token:
-            threading.Thread(
-                target=lambda: cls._sync_notification_read(notification_id, effective_token), daemon=True
-            ).start()
+
+            def _clear_read_sync() -> None:
+                if same_account:
+                    with cls._lock:
+                        if session == cls._token_session:
+                            remaining = cls._syncing_read_counts.get(notification_id, 0) - 1
+                            if remaining > 0:
+                                cls._syncing_read_counts[notification_id] = remaining
+                            else:
+                                cls._syncing_read_counts.pop(notification_id, None)
+
+            def _sync() -> None:
+                try:
+                    cls._sync_notification_read(notification_id, effective_token)
+                finally:
+                    _clear_read_sync()
+
+            try:
+                threading.Thread(target=_sync, daemon=True).start()
+            except BaseException:
+                _clear_read_sync()
+                raise
 
     @classmethod
     def _sync_notification_read(cls, notification_id: str, token: str) -> None:
@@ -261,21 +347,39 @@ class GitHubDataManager:
         - Updates local shared data and notifies bar widget callbacks only
           when the given token matches the bar widget's token.
         """
+        if not token:
+            return
+
+        data_copy: list[dict[str, Any]] = []
+        callbacks: list[NotificationsCallback] = []
+        same_account = False
+        session = 0
+
         # Update local data only if same account as bar widget
-        if token and token == cls._token:
-            with cls._lock:
-                for notification in cls._shared_data:
-                    notification["unread"] = False
+        with cls._lock:
+            if token == cls._token:
+                same_account = True
+                session = cls._token_session
+                cls._shared_data = [{**notification, "unread": False} for notification in cls._shared_data]
+                if cls._fetch_running:
+                    cls._in_flight_mark_all_read = True
+                cls._syncing_mark_all_count += 1
                 data_copy = cls._shared_data.copy()
                 callbacks = cls._callbacks.copy()
 
-            for callback in callbacks:
-                try:
-                    callback(data_copy)
-                except Exception as e:
-                    logging.error("GitHubDataManager error calling callback: %s", e)
+        for callback in callbacks:
+            try:
+                callback(data_copy)
+            except Exception as e:
+                logging.error("GitHubDataManager error calling callback: %s", e)
 
         # Sync to GitHub API in background
+        def _clear_mark_all_sync() -> None:
+            if same_account:
+                with cls._lock:
+                    if session == cls._token_session and cls._syncing_mark_all_count > 0:
+                        cls._syncing_mark_all_count -= 1
+
         def _sync():
             try:
                 from datetime import datetime
@@ -297,8 +401,14 @@ class GitHubDataManager:
                 logging.error("GitHubDataManager network error marking all as read: %s", e)
             except Exception as e:
                 logging.error("GitHubDataManager error marking all as read: %s", e)
+            finally:
+                _clear_mark_all_sync()
 
-        threading.Thread(target=_sync, daemon=True).start()
+        try:
+            threading.Thread(target=_sync, daemon=True).start()
+        except BaseException:
+            _clear_mark_all_sync()
+            raise
 
     @classmethod
     def fetch_all_notifications(

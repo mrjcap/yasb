@@ -707,6 +707,16 @@ IP_ADAPTER_ADDRESSES._fields_ = [
     ("Mtu", DWORD),
     ("IfType", DWORD),
     ("OperStatus", DWORD),
+    ("Ipv6IfIndex", DWORD),
+    ("ZoneIndices", ULONG * 16),
+    ("FirstPrefix", ct.c_void_p),
+    ("TransmitLinkSpeed", ct.c_uint64),
+    ("ReceiveLinkSpeed", ct.c_uint64),
+    ("FirstWinsServerAddress", ct.c_void_p),
+    ("FirstGatewayAddress", ct.c_void_p),
+    ("Ipv4Metric", ULONG),
+    ("Ipv6Metric", ULONG),
+    ("Luid", ct.c_uint64),
 ]
 
 
@@ -1266,3 +1276,39 @@ class STORAGE_PROTOCOL_SPECIFIC_DATA(ct.Structure):
 
 class STORAGE_PROTOCOL_DATA_DESCRIPTOR(ct.Structure):
     _fields_ = [("Version", DWORD), ("Size", DWORD), ("ProtocolSpecificData", STORAGE_PROTOCOL_SPECIFIC_DATA)]
+
+
+class JOBOBJECT_BASIC_LIMIT_INFORMATION(ct.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ct.c_int64),
+        ("PerJobUserTimeLimit", ct.c_int64),
+        ("LimitFlags", DWORD),
+        ("MinimumWorkingSetSize", c_size_t),
+        ("MaximumWorkingSetSize", c_size_t),
+        ("ActiveProcessLimit", DWORD),
+        ("Affinity", c_size_t),
+        ("PriorityClass", DWORD),
+        ("SchedulingClass", DWORD),
+    ]
+
+
+class IO_COUNTERS(ct.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ct.c_uint64),
+        ("WriteOperationCount", ct.c_uint64),
+        ("OtherOperationCount", ct.c_uint64),
+        ("ReadTransferCount", ct.c_uint64),
+        ("WriteTransferCount", ct.c_uint64),
+        ("OtherTransferCount", ct.c_uint64),
+    ]
+
+
+class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ct.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+        ("IoInfo", IO_COUNTERS),
+        ("ProcessMemoryLimit", c_size_t),
+        ("JobMemoryLimit", c_size_t),
+        ("PeakProcessMemoryUsed", c_size_t),
+        ("PeakJobMemoryUsed", c_size_t),
+    ]

@@ -30,6 +30,8 @@ QtObject {
         active = false
     }
 
+    Component.onDestruction: stop()
+
     property Instantiator windows: Instantiator {
         model: picker.active ? Application.screens : []
 
@@ -62,10 +64,14 @@ QtObject {
                 onEntered: window.requestActivate()
                 onExited: window.pixels = []
                 onPositionChanged: mouse => {
+                    if (!picker.active)
+                        return
                     window.cursor = Qt.point(mouse.x, mouse.y)
                     window.pixels = picker.launcherSearch.colorsAround(window.x + mouse.x, window.y + mouse.y, picker.size)
                 }
                 onPressed: mouse => {
+                    if (!picker.active)
+                        return
                     const color = window.pixels[(picker.size * picker.size - 1) / 2]
                     if (mouse.button === Qt.LeftButton && color)
                         picker.picked(color)

@@ -1,0 +1,204 @@
+name: Formal and Operational Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - labeled
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: formal-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: '3.15'
+  PYTHONUTF8: '1'
+  TLA2TOOLS_VERSION: 'v1.7.4'
+  TLA2TOOLS_URL: 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar'
+  TLA2TOOLS_SHA256: '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
+
+jobs:
+  lint-typecheck-tests:
+    name: Lint, Pyright, and Pytest
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: advice.defaultBranchName
+          GIT_CONFIG_VALUE_0: 'false'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dev dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff lint and format check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ruff check src tests spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ruff format --check src tests spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pyright strict typecheck
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pyright src tests spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run full pytest suite
+        shell: pwsh
+        env:
+          YASB_REQUIRE_SDK: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pytest -p no:cacheprovider -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  formal-tla-and-guards:
+    name: TLA+ Model Check, Guards, Replays, and Drift
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: advice.defaultBranchName
+          GIT_CONFIG_VALUE_0: 'false'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Set up Java for TLC
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+
+      - name: Download and verify pinned tla2tools.jar v1.7.4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tlaDir = Join-Path $env:RUNNER_TEMP 'tla'
+          New-Item -ItemType Directory -Force -Path $tlaDir | Out-Null
+          $jarPath = Join-Path $tlaDir 'tla2tools.jar'
+          Invoke-WebRequest -Uri $env:TLA2TOOLS_URL -OutFile $jarPath
+          $actual = (Get-FileHash -Path $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:TLA2TOOLS_SHA256) {
+            throw "tla2tools.jar SHA-256 mismatch: expected $($env:TLA2TOOLS_SHA256), got $actual"
+          }
+          "TLA2TOOLS=$jarPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run formal TLA+, code guards, bug replays, and drift gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path reports | Out-Null
+          python spec/verify.py --doctor --tla --verify-code --replay-bug --drift
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  operational-e2e-and-contract:
+    name: Operational E2E and Real-OS Contract Parity
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: advice.defaultBranchName
+          GIT_CONFIG_VALUE_0: 'false'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+
+      - name: Run isolated operational E2E harness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path reports/verify-evidence | Out-Null
+          python spec/verify.py --e2e --evidence-dir reports/verify-evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run real-OS/protocol contract parity suite (scheduled, main, manual, or labeled PR)
+        if: >-
+          github.event_name != 'pull_request' ||
+          contains(github.event.pull_request.labels.*.name, 'contract-parity')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path reports/verify-evidence | Out-Null
+          python spec/verify.py --contract --evidence-dir reports/verify-evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: formal-verification-evidence
+          path: reports/verify-evidence
+          retention-days: 7

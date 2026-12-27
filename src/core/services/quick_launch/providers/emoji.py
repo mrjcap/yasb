@@ -2,6 +2,8 @@ import json
 import logging
 import os
 import sys
+import tempfile
+import threading
 from typing import Any, cast
 
 from PyQt6.QtGui import QGuiApplication
@@ -53,6 +55,7 @@ class EmojiProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._pinned_lock = threading.Lock()
         self._pinned: dict[str, str] = self._load_pinned()
 
     def _load_pinned(self) -> dict[str, str]:
@@ -70,29 +73,52 @@ class EmojiProvider(BaseProvider):
             logging.warning("Failed to load pinned emojis: %s", e)
         return {}
 
-    def _save_pinned(self):
+    def _save_pinned(self, snapshot: dict[str, str] | None = None):
+        if snapshot is None:
+            with self._pinned_lock:
+                snapshot = dict(self._pinned)
+        tmp_path: str | None = None
         try:
-            os.makedirs(os.path.dirname(_PINNED_FILE), exist_ok=True)
-            with open(_PINNED_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._pinned, f, ensure_ascii=False, indent=2)
+            parent = os.path.dirname(os.path.abspath(_PINNED_FILE))
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".emoji_pins_", suffix=".tmp", dir=parent)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f, ensure_ascii=False, indent=2)
+                f.flush()
+            os.replace(tmp_path, _PINNED_FILE)
+            tmp_path = None
         except Exception as e:
             logging.warning("Failed to save pinned emojis: %s", e)
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def pin_emoji(self, emoji: str, name: str):
         if not emoji:
             return
-        self._pinned[emoji] = name or emoji
-        self._save_pinned()
+        with self._pinned_lock:
+            self._pinned[emoji] = name or emoji
+            snapshot = dict(self._pinned)
+            self._save_pinned(snapshot)
 
     def unpin_emoji(self, emoji: str):
         if not emoji:
             return
-        if emoji in self._pinned:
+        with self._pinned_lock:
+            if emoji not in self._pinned:
+                return
             self._pinned.pop(emoji, None)
-            self._save_pinned()
+            snapshot = dict(self._pinned)
+            self._save_pinned(snapshot)
 
     def is_pinned(self, emoji: str) -> bool:
-        return bool(emoji and emoji in self._pinned)
+        if not emoji:
+            return False
+        with self._pinned_lock:
+            return emoji in self._pinned
 
     def match(self, text: str) -> bool:
         text = text.strip()
@@ -104,18 +130,19 @@ class EmojiProvider(BaseProvider):
         query = self.get_query_text(text).strip().lower()
         if not query:
             results: list[ProviderResult] = []
-            if self._pinned:
-                for emoji_char, name in list(self._pinned.items())[: self.max_results]:
-                    results.append(
-                        ProviderResult(
-                            title=name,
-                            description="Pinned emoji - press Enter to copy",
-                            icon_char=emoji_char,
-                            provider=self.name,
-                            action_data={"emoji": emoji_char, "name": name},
-                            css_class="emoji-result",
-                        )
+            with self._pinned_lock:
+                pinned_items = list(self._pinned.items())[: self.max_results]
+            for emoji_char, name in pinned_items:
+                results.append(
+                    ProviderResult(
+                        title=name,
+                        description="Pinned emoji - press Enter to copy",
+                        icon_char=emoji_char,
+                        provider=self.name,
+                        action_data={"emoji": emoji_char, "name": name},
+                        css_class="emoji-result",
                     )
+                )
             results.append(
                 ProviderResult(
                     title="Emoji Search",
@@ -137,6 +164,8 @@ class EmojiProvider(BaseProvider):
                 )
             ]
 
+        with self._pinned_lock:
+            pinned_keys = frozenset(self._pinned)
         pinned_results: list[ProviderResult] = []
         regular_results: list[ProviderResult] = []
         limit = self.max_results
@@ -145,7 +174,7 @@ class EmojiProvider(BaseProvider):
                 emoji_char = entry.get("emoji", "")
                 name = entry.get("name", "")
                 group = entry.get("group", "")
-                pinned = self.is_pinned(emoji_char)
+                pinned = emoji_char in pinned_keys
                 result = ProviderResult(
                     title=name,
                     description=f"{group}{' - pinned' if pinned else ''} - press Enter to copy",
@@ -208,10 +237,13 @@ class EmojiProvider(BaseProvider):
             return ProviderMenuActionResult()
 
         if action_id == "toggle_pin":
-            if self.is_pinned(emoji):
-                self.unpin_emoji(emoji)
-            else:
-                self.pin_emoji(emoji, name)
+            with self._pinned_lock:
+                if emoji in self._pinned:
+                    self._pinned.pop(emoji, None)
+                else:
+                    self._pinned[emoji] = name or emoji
+                snapshot = dict(self._pinned)
+                self._save_pinned(snapshot)
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()

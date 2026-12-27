@@ -1,0 +1,304 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 86 and seed 5224925320212023760 with 16 workers on 16 cores with 27305MB heap and 64MB offheap memory [pid: 17364] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\win32-composition-and-bar-windows\Win32BarComposition.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Win32BarComposition
+Starting... (2026-12-23 18:00:17)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 18:00:18.
+Checking temporal properties for the current state space with 5639 total distinct states at (2026-12-23 18:00:21)
+Finished checking temporal properties in 00s at 2026-12-23 18:00:21
+Progress(9) at 2026-12-23 18:00:21: 19,495 states generated (19,495 s/min), 5,639 distinct states found (5,639 ds/min), 3,134 states left on queue.
+Progress(22) at 2026-12-23 18:00:28: 431,407 states generated, 71,820 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 71820 total distinct states at (2026-12-23 18:00:28)
+Finished checking temporal properties in 04s at 2026-12-23 18:00:32
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.4E-9
+  based on the actual fingerprints:  val = 1.9E-10
+The coverage statistics at 2026-12-23 18:00:33
+<Init line 99, col 1 to line 99, col 4 of module Win32BarComposition>: 1:1
+  line 100, col 5 to line 135, col 23 of module Win32BarComposition: 1
+<HkPublishQueue line 182, col 1 to line 182, col 14 of module Win32BarComposition>: 2:7567
+  line 183, col 8 to line 183, col 23 of module Win32BarComposition: 79413
+  |line 183, col 8 to line 183, col 14 of module Win32BarComposition: 71846
+  line 184, col 8 to line 184, col 24 of module Win32BarComposition: 15134
+  |line 184, col 9 to line 184, col 24 of module Win32BarComposition: 7567
+  line 185, col 11 to line 185, col 32 of module Win32BarComposition: 7567
+  line 186, col 16 to line 186, col 24 of module Win32BarComposition: 7567
+  line 187, col 18 to line 189, col 38 of module Win32BarComposition: 3787
+  line 190, col 18 to line 192, col 37 of module Win32BarComposition: 3780
+  line 195, col 21 to line 195, col 39 of module Win32BarComposition: 0
+  line 196, col 21 to line 196, col 40 of module Win32BarComposition: 0
+  line 197, col 21 to line 197, col 37 of module Win32BarComposition: 0
+  line 198, col 21 to line 198, col 43 of module Win32BarComposition: 0
+  line 199, col 21 to line 199, col 40 of module Win32BarComposition: 0
+  line 200, col 21 to line 200, col 37 of module Win32BarComposition: 0
+  line 201, col 8 to line 202, col 65 of module Win32BarComposition: 7567
+<HkRegister line 204, col 1 to line 204, col 10 of module Win32BarComposition>: 2:11347
+  line 205, col 8 to line 205, col 29 of module Win32BarComposition: 83193
+  |line 205, col 8 to line 205, col 14 of module Win32BarComposition: 71846
+  line 206, col 8 to line 206, col 30 of module Win32BarComposition: 11347
+  line 207, col 8 to line 207, col 27 of module Win32BarComposition: 11347
+  line 208, col 8 to line 209, col 65 of module Win32BarComposition: 11347
+<HkBeginUnregister line 211, col 1 to line 211, col 17 of module Win32BarComposition>: 14:15127
+  line 212, col 12 to line 212, col 33 of module Win32BarComposition: 75626
+  |line 212, col 12 to line 212, col 18 of module Win32BarComposition: 71846
+  line 212, col 38 to line 212, col 50 of module Win32BarComposition: 3780
+  line 213, col 12 to line 213, col 33 of module Win32BarComposition: 83193
+  |line 213, col 12 to line 213, col 18 of module Win32BarComposition: 71846
+  line 213, col 38 to line 213, col 50 of module Win32BarComposition: 22694
+  |line 213, col 39 to line 213, col 50 of module Win32BarComposition: 11347
+  line 214, col 8 to line 214, col 33 of module Win32BarComposition: 15127
+  line 215, col 8 to line 215, col 29 of module Win32BarComposition: 15127
+  line 216, col 8 to line 217, col 65 of module Win32BarComposition: 15127
+<HkFinishExit line 219, col 1 to line 219, col 12 of module Win32BarComposition>: 2:15120
+  line 220, col 8 to line 220, col 32 of module Win32BarComposition: 86966
+  |line 220, col 8 to line 220, col 14 of module Win32BarComposition: 71846
+  line 221, col 8 to line 221, col 24 of module Win32BarComposition: 34020
+  |line 221, col 9 to line 221, col 24 of module Win32BarComposition: 18900
+  line 222, col 8 to line 222, col 26 of module Win32BarComposition: 15120
+  line 223, col 8 to line 223, col 28 of module Win32BarComposition: 15120
+  line 224, col 8 to line 224, col 71 of module Win32BarComposition: 15120
+  line 225, col 8 to line 225, col 28 of module Win32BarComposition: 15120
+  line 226, col 8 to line 226, col 29 of module Win32BarComposition: 15120
+  line 227, col 8 to line 228, col 65 of module Win32BarComposition: 15120
+<HkOsRecycleTid line 230, col 1 to line 230, col 14 of module Win32BarComposition>: 3:11346
+  line 231, col 8 to line 231, col 25 of module Win32BarComposition: 83192
+  |line 231, col 8 to line 231, col 14 of module Win32BarComposition: 71846
+  line 232, col 8 to line 232, col 21 of module Win32BarComposition: 34032
+  |line 232, col 9 to line 232, col 21 of module Win32BarComposition: 22686
+  line 233, col 8 to line 233, col 28 of module Win32BarComposition: 11346
+  line 234, col 8 to line 235, col 65 of module Win32BarComposition: 11346
+<HkStopBegin line 237, col 1 to line 237, col 11 of module Win32BarComposition>: 11:22686
+  line 238, col 8 to line 238, col 27 of module Win32BarComposition: 94532
+  |line 238, col 8 to line 238, col 18 of module Win32BarComposition: 71846
+  line 239, col 11 to line 239, col 20 of module Win32BarComposition: 83186
+  |line 239, col 12 to line 239, col 20 of module Win32BarComposition: 60500
+  line 240, col 12 to line 240, col 85 of module Win32BarComposition: 37814
+  line 241, col 8 to line 241, col 24 of module Win32BarComposition: 22686
+  line 242, col 11 to line 242, col 35 of module Win32BarComposition: 22686
+  |line 242, col 11 to line 242, col 22 of module Win32BarComposition: 22686
+  |line 242, col 27 to line 242, col 35 of module Win32BarComposition: 11346
+  line 243, col 13 to line 244, col 35 of module Win32BarComposition: 11346
+  line 245, col 13 to line 246, col 36 of module Win32BarComposition: 11340
+  line 247, col 8 to line 248, col 65 of module Win32BarComposition: 22686
+<HkPostQuit line 250, col 1 to line 250, col 10 of module Win32BarComposition>: 23:11346
+  line 251, col 8 to line 251, col 30 of module Win32BarComposition: 83192
+  |line 251, col 8 to line 251, col 18 of module Win32BarComposition: 71846
+  line 252, col 8 to line 252, col 19 of module Win32BarComposition: 11346
+  line 253, col 8 to line 253, col 28 of module Win32BarComposition: 11346
+  line 254, col 8 to line 254, col 28 of module Win32BarComposition: 11346
+  line 255, col 11 to line 255, col 45 of module Win32BarComposition: 11346
+  line 256, col 16 to line 256, col 32 of module Win32BarComposition: 0
+  line 257, col 16 to line 257, col 45 of module Win32BarComposition: 0
+  line 258, col 13 to line 259, col 37 of module Win32BarComposition: 11346
+  line 260, col 8 to line 261, col 65 of module Win32BarComposition: 11346
+<EvStart line 267, col 1 to line 267, col 7 of module Win32BarComposition>: 60:28751
+  line 268, col 8 to line 268, col 23 of module Win32BarComposition: 100597
+  |line 268, col 8 to line 268, col 14 of module Win32BarComposition: 71846
+  line 269, col 11 to line 269, col 19 of module Win32BarComposition: 28751
+  line 270, col 13 to line 272, col 32 of module Win32BarComposition: 14366
+  line 273, col 13 to line 275, col 31 of module Win32BarComposition: 14385
+  line 276, col 8 to line 276, col 102 of module Win32BarComposition: 28751
+<EvStop line 278, col 1 to line 278, col 6 of module Win32BarComposition>: 64:28752
+  line 279, col 8 to line 279, col 17 of module Win32BarComposition: 100598
+  |line 279, col 9 to line 279, col 17 of module Win32BarComposition: 71846
+  line 280, col 8 to line 280, col 24 of module Win32BarComposition: 28752
+  line 281, col 11 to line 281, col 23 of module Win32BarComposition: 28752
+  line 282, col 16 to line 282, col 24 of module Win32BarComposition: 28752
+  line 283, col 18 to line 284, col 42 of module Win32BarComposition: 14367
+  line 285, col 18 to line 285, col 55 of module Win32BarComposition: 14385
+  line 287, col 21 to line 287, col 37 of module Win32BarComposition: 0
+  line 288, col 21 to line 288, col 50 of module Win32BarComposition: 0
+  line 289, col 21 to line 289, col 41 of module Win32BarComposition: 0
+  line 290, col 21 to line 290, col 42 of module Win32BarComposition: 0
+  line 291, col 8 to line 291, col 95 of module Win32BarComposition: 28752
+<EvExit line 293, col 1 to line 293, col 6 of module Win32BarComposition>: 0:14364
+  line 294, col 8 to line 294, col 26 of module Win32BarComposition: 86210
+  |line 294, col 8 to line 294, col 14 of module Win32BarComposition: 71846
+  line 295, col 8 to line 295, col 20 of module Win32BarComposition: 14364
+  line 296, col 8 to line 296, col 26 of module Win32BarComposition: 14364
+  line 297, col 8 to line 297, col 25 of module Win32BarComposition: 14364
+  line 298, col 8 to line 298, col 24 of module Win32BarComposition: 14364
+  line 299, col 8 to line 299, col 29 of module Win32BarComposition: 14364
+  line 300, col 8 to line 300, col 87 of module Win32BarComposition: 14364
+<CompBeginShutdown line 306, col 1 to line 306, col 17 of module Win32BarComposition>: 144:11993
+  line 307, col 8 to line 307, col 27 of module Win32BarComposition: 83839
+  |line 307, col 8 to line 307, col 16 of module Win32BarComposition: 71846
+  line 308, col 8 to line 308, col 38 of module Win32BarComposition: 11993
+  line 309, col 8 to line 309, col 138 of module Win32BarComposition: 11993
+<CompCloseBackdrop line 311, col 1 to line 311, col 17 of module Win32BarComposition>: 226:11973
+  line 312, col 8 to line 312, col 37 of module Win32BarComposition: 83819
+  |line 312, col 8 to line 312, col 16 of module Win32BarComposition: 71846
+  line 313, col 11 to line 313, col 26 of module Win32BarComposition: 11973
+  line 314, col 16 to line 314, col 37 of module Win32BarComposition: 11973
+  line 315, col 16 to line 315, col 45 of module Win32BarComposition: 11973
+  line 316, col 16 to line 316, col 53 of module Win32BarComposition: 11973
+  line 317, col 16 to line 317, col 68 of module Win32BarComposition: 11973
+  line 318, col 16 to line 318, col 37 of module Win32BarComposition: 0
+  line 319, col 16 to line 319, col 49 of module Win32BarComposition: 0
+  line 320, col 16 to line 320, col 47 of module Win32BarComposition: 0
+  line 321, col 16 to line 321, col 68 of module Win32BarComposition: 0
+  line 322, col 8 to line 322, col 63 of module Win32BarComposition: 11973
+<CompCloseGraphics line 324, col 1 to line 324, col 17 of module Win32BarComposition>: 243:11970
+  line 325, col 8 to line 325, col 36 of module Win32BarComposition: 83816
+  |line 325, col 8 to line 325, col 16 of module Win32BarComposition: 71846
+  line 326, col 8 to line 326, col 29 of module Win32BarComposition: 11970
+  line 327, col 8 to line 327, col 39 of module Win32BarComposition: 11970
+  line 328, col 8 to line 328, col 123 of module Win32BarComposition: 11970
+<CompCloseCompositor line 330, col 1 to line 330, col 19 of module Win32BarComposition>: 301:11970
+  line 331, col 8 to line 331, col 38 of module Win32BarComposition: 83816
+  |line 331, col 8 to line 331, col 16 of module Win32BarComposition: 71846
+  line 332, col 8 to line 332, col 31 of module Win32BarComposition: 11970
+  line 333, col 8 to line 333, col 31 of module Win32BarComposition: 11970
+  line 334, col 8 to line 334, col 121 of module Win32BarComposition: 11970
+<CompCloseDQ line 336, col 1 to line 336, col 11 of module Win32BarComposition>: 262:11970
+  line 337, col 8 to line 337, col 30 of module Win32BarComposition: 83816
+  |line 337, col 8 to line 337, col 16 of module Win32BarComposition: 71846
+  line 338, col 8 to line 338, col 23 of module Win32BarComposition: 11970
+  line 339, col 8 to line 339, col 30 of module Win32BarComposition: 11970
+  line 340, col 8 to line 340, col 129 of module Win32BarComposition: 11970
+<BarHide line 346, col 1 to line 346, col 7 of module Win32BarComposition>: 513:23959
+  line 347, col 8 to line 347, col 26 of module Win32BarComposition: 95805
+  |line 347, col 8 to line 347, col 15 of module Win32BarComposition: 71846
+  line 348, col 8 to line 348, col 27 of module Win32BarComposition: 23959
+  line 349, col 8 to line 349, col 91 of module Win32BarComposition: 23959
+<BarClose line 351, col 1 to line 351, col 8 of module Win32BarComposition>: 491:47903
+  line 352, col 8 to line 352, col 40 of module Win32BarComposition: 119749
+  |line 352, col 8 to line 352, col 15 of module Win32BarComposition: 71846
+  |line 352, col 21 to line 352, col 40 of module Win32BarComposition: 71846
+  line 353, col 8 to line 353, col 27 of module Win32BarComposition: 47903
+  line 354, col 11 to line 354, col 30 of module Win32BarComposition: 47903
+  line 355, col 13 to line 356, col 38 of module Win32BarComposition: 47903
+  line 357, col 13 to line 357, col 51 of module Win32BarComposition: 0
+  line 358, col 8 to line 358, col 64 of module Win32BarComposition: 47903
+<AlertQueue line 364, col 1 to line 364, col 10 of module Win32BarComposition>: 1962:10279
+  line 365, col 8 to line 365, col 26 of module Win32BarComposition: 82125
+  |line 365, col 8 to line 365, col 17 of module Win32BarComposition: 71846
+  line 366, col 8 to line 366, col 19 of module Win32BarComposition: 30822
+  |line 366, col 8 to line 366, col 15 of module Win32BarComposition: 20543
+  line 367, col 8 to line 367, col 29 of module Win32BarComposition: 10279
+  line 368, col 8 to line 368, col 35 of module Win32BarComposition: 10279
+  line 369, col 8 to line 369, col 72 of module Win32BarComposition: 10279
+<AlertShow line 371, col 1 to line 371, col 9 of module Win32BarComposition>: 4171:20523
+  line 372, col 8 to line 372, col 28 of module Win32BarComposition: 92369
+  |line 372, col 8 to line 372, col 17 of module Win32BarComposition: 71846
+  line 373, col 11 to line 373, col 57 of module Win32BarComposition: 20523
+  line 374, col 13 to line 374, col 35 of module Win32BarComposition: 10260
+  line 375, col 13 to line 375, col 33 of module Win32BarComposition: 10263
+  line 376, col 8 to line 376, col 90 of module Win32BarComposition: 20523
+<AlertCloseAll line 378, col 1 to line 378, col 13 of module Win32BarComposition>: 6582:30802
+  line 379, col 8 to line 379, col 19 of module Win32BarComposition: 102648
+  |line 379, col 8 to line 379, col 15 of module Win32BarComposition: 71846
+  line 380, col 8 to line 380, col 20 of module Win32BarComposition: 30802
+  line 381, col 8 to line 381, col 74 of module Win32BarComposition: 30802
+  |line 381, col 22 to line 381, col 74 of module Win32BarComposition: 30802
+  ||line 381, col 25 to line 381, col 44 of module Win32BarComposition: 30802
+  ||line 381, col 65 to line 381, col 74 of module Win32BarComposition: 20542
+  line 382, col 8 to line 382, col 80 of module Win32BarComposition: 30802
+<BdAttachW1 line 388, col 1 to line 388, col 10 of module Win32BarComposition>: 10861:11993
+  line 389, col 8 to line 389, col 27 of module Win32BarComposition: 83839
+  |line 389, col 8 to line 389, col 14 of module Win32BarComposition: 71846
+  line 390, col 8 to line 390, col 30 of module Win32BarComposition: 11993
+  line 391, col 8 to line 391, col 25 of module Win32BarComposition: 11993
+  line 392, col 8 to line 392, col 24 of module Win32BarComposition: 11993
+  line 393, col 8 to line 393, col 112 of module Win32BarComposition: 11993
+<BdAttachW2 line 395, col 1 to line 395, col 10 of module Win32BarComposition>: 11349:11973
+  line 396, col 8 to line 396, col 29 of module Win32BarComposition: 83819
+  |line 396, col 8 to line 396, col 14 of module Win32BarComposition: 71846
+  line 397, col 8 to line 397, col 30 of module Win32BarComposition: 11973
+  line 398, col 8 to line 398, col 25 of module Win32BarComposition: 11973
+  line 399, col 8 to line 399, col 24 of module Win32BarComposition: 11973
+  line 400, col 8 to line 400, col 46 of module Win32BarComposition: 11973
+  line 401, col 8 to line 401, col 101 of module Win32BarComposition: 11973
+<BdOldWindowHide line 403, col 1 to line 403, col 15 of module Win32BarComposition>: 11694:11970
+  line 405, col 8 to line 405, col 29 of module Win32BarComposition: 83816
+  |line 405, col 8 to line 405, col 14 of module Win32BarComposition: 71846
+  line 406, col 8 to line 406, col 19 of module Win32BarComposition: 35910
+  |line 406, col 9 to line 406, col 19 of module Win32BarComposition: 23940
+  line 407, col 8 to line 407, col 26 of module Win32BarComposition: 11970
+  line 408, col 11 to line 408, col 46 of module Win32BarComposition: 11970
+  line 409, col 16 to line 409, col 33 of module Win32BarComposition: 0
+  line 410, col 16 to line 410, col 34 of module Win32BarComposition: 0
+  line 411, col 13 to line 411, col 48 of module Win32BarComposition: 11970
+  line 412, col 8 to line 412, col 107 of module Win32BarComposition: 11970
+<BdDestroy line 414, col 1 to line 414, col 9 of module Win32BarComposition>: 22839:35913
+  line 415, col 8 to line 415, col 47 of module Win32BarComposition: 107759
+  |line 415, col 8 to line 415, col 14 of module Win32BarComposition: 71846
+  |line 415, col 20 to line 415, col 47 of module Win32BarComposition: 71846
+  line 416, col 8 to line 416, col 29 of module Win32BarComposition: 35913
+  line 417, col 11 to line 417, col 35 of module Win32BarComposition: 35913
+  line 418, col 16 to line 418, col 34 of module Win32BarComposition: 35913
+  line 419, col 16 to line 419, col 33 of module Win32BarComposition: 35913
+  line 420, col 16 to line 420, col 33 of module Win32BarComposition: 35913
+  line 421, col 16 to line 421, col 33 of module Win32BarComposition: 35913
+  line 422, col 16 to line 422, col 51 of module Win32BarComposition: 0
+  line 423, col 16 to line 423, col 61 of module Win32BarComposition: 0
+  line 424, col 8 to line 424, col 91 of module Win32BarComposition: 35913
+<DoneStutter line 436, col 1 to line 436, col 11 of module Win32BarComposition>: 0:36
+  line 427, col 8 to line 427, col 25 of module Win32BarComposition: 71882
+  |line 427, col 8 to line 427, col 14 of module Win32BarComposition: 71846
+  line 428, col 8 to line 428, col 27 of module Win32BarComposition: 22722
+  |line 428, col 8 to line 428, col 18 of module Win32BarComposition: 22686
+  line 429, col 8 to line 429, col 25 of module Win32BarComposition: 22722
+  |line 429, col 8 to line 429, col 14 of module Win32BarComposition: 22686
+  line 430, col 8 to line 430, col 29 of module Win32BarComposition: 4572
+  |line 430, col 8 to line 430, col 16 of module Win32BarComposition: 4536
+  line 431, col 8 to line 431, col 26 of module Win32BarComposition: 792
+  |line 431, col 8 to line 431, col 15 of module Win32BarComposition: 756
+  line 432, col 8 to line 432, col 19 of module Win32BarComposition: 288
+  |line 432, col 8 to line 432, col 15 of module Win32BarComposition: 252
+  line 433, col 8 to line 433, col 51 of module Win32BarComposition: 180
+  |line 433, col 8 to line 433, col 17 of module Win32BarComposition: 144
+  |line 433, col 23 to line 433, col 51 of module Win32BarComposition: 144
+  line 434, col 8 to line 434, col 28 of module Win32BarComposition: 144
+  |line 434, col 8 to line 434, col 14 of module Win32BarComposition: 108
+  line 438, col 8 to line 438, col 21 of module Win32BarComposition: 36
+<TypeOK line 137, col 1 to line 137, col 6 of module Win32BarComposition>
+  line 138, col 5 to line 173, col 27 of module Win32BarComposition: 71820
+<NoQuitToRecycledTid line 496, col 1 to line 496, col 19 of module Win32BarComposition>
+  line 496, col 24 to line 496, col 33 of module Win32BarComposition: 71820
+<UnregisterOnOwnerThread line 498, col 1 to line 498, col 23 of module Win32BarComposition>
+  line 498, col 28 to line 498, col 36 of module Win32BarComposition: 71820
+<NoStaleHotkeysAfterExit line 500, col 1 to line 500, col 23 of module Win32BarComposition>
+  line 501, col 5 to line 501, col 41 of module Win32BarComposition: 71820
+  |line 501, col 6 to line 501, col 23 of module Win32BarComposition: 71820
+  |line 501, col 29 to line 501, col 41 of module Win32BarComposition: 22680
+<NoEvQuitToRecycledTid line 503, col 1 to line 503, col 21 of module Win32BarComposition>
+  line 503, col 26 to line 503, col 35 of module Win32BarComposition: 71820
+<NoHooksAfterExit line 505, col 1 to line 505, col 16 of module Win32BarComposition>
+  line 506, col 5 to line 506, col 37 of module Win32BarComposition: 71820
+  |line 506, col 6 to line 506, col 23 of module Win32BarComposition: 71820
+  |line 506, col 29 to line 506, col 37 of module Win32BarComposition: 14364
+<CompTeardownOrderInv line 508, col 1 to line 508, col 20 of module Win32BarComposition>
+  line 509, col 5 to line 510, col 75 of module Win32BarComposition: 71820
+  |line 509, col 8 to line 509, col 25 of module Win32BarComposition: 71820
+  |line 510, col 9 to line 510, col 74 of module Win32BarComposition: 71820
+  ||line 510, col 10 to line 510, col 55 of module Win32BarComposition: 71820
+  |||line 510, col 10 to line 510, col 43 of module Win32BarComposition: 71820
+  ||||line 510, col 10 to line 510, col 23 of module Win32BarComposition: 71820
+  ||||line 510, col 28 to line 510, col 43 of module Win32BarComposition: 35910
+  |||line 510, col 48 to line 510, col 55 of module Win32BarComposition: 35910
+  ||line 510, col 61 to line 510, col 74 of module Win32BarComposition: 35910
+<NoAppBarLeakAfterClose line 512, col 1 to line 512, col 22 of module Win32BarComposition>
+  line 513, col 5 to line 513, col 60 of module Win32BarComposition: 71820
+  |line 513, col 6 to line 513, col 24 of module Win32BarComposition: 71820
+  |line 513, col 31 to line 513, col 59 of module Win32BarComposition: 23940
+<NoStaleAlertShownAfterClose line 515, col 1 to line 515, col 27 of module Win32BarComposition>
+  line 516, col 5 to line 516, col 43 of module Win32BarComposition: 71820
+  |line 516, col 7 to line 516, col 42 of module Win32BarComposition: 71820
+  ||line 516, col 7 to line 516, col 18 of module Win32BarComposition: 71820
+  ||line 516, col 23 to line 516, col 42 of module Win32BarComposition: 41040
+<NoBackdropCrossWindowClobber line 518, col 1 to line 518, col 28 of module Win32BarComposition>
+  line 519, col 5 to line 519, col 16 of module Win32BarComposition: 71820
+<NoBackdropLeakOnDestroy line 521, col 1 to line 521, col 23 of module Win32BarComposition>
+  line 522, col 5 to line 522, col 13 of module Win32BarComposition: 71820
+End of statistics.
+431407 states generated, 71820 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 22.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 11 and the 95th percentile is 3).
+Finished in 15s at (2026-12-23 18:00:33)

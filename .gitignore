@@ -29,3 +29,6 @@ build_x64/
 compile_commands.json
 # Generated QML type information (python -m core.qml_typegen)
 qmltypes/
+# TLC model-checker state dumps
+spec/**/states/
+

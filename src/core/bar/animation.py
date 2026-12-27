@@ -14,6 +14,7 @@ class BarAnimationManager(QObject):
         self._animation: QPropertyAnimation | None = None
         self._target: QRect | None = None
         self._pending: str | None = None
+        self._hiding = False
 
     @property
     def _enabled(self) -> bool:
@@ -22,9 +23,24 @@ class BarAnimationManager(QObject):
     def _running(self) -> bool:
         return self._animation is not None and self._animation.state() == QPropertyAnimation.State.Running
 
+    def is_hiding(self) -> bool:
+        return self._running() and self._hiding
+
+    def sync_target(self, rect: QRect) -> None:
+        if not self._running() or self._target is None:
+            return
+        self._target = QRect(rect)
+        if not self._hiding and self._animation is not None:
+            vertical = self.bar.config.vertical
+            self._animation.setEndValue(rect.x() if vertical else rect.y())
+
     def show_bar(self, initial: bool = False) -> None:
         if not self._enabled:
             self.bar.show()
+            autohide = self.bar.autohide_manager
+            if autohide is not None and autohide.is_enabled():
+                autohide.hide_zone()
+                autohide.restart_hide_timer()
             return
         if self._running():
             self._pending = "show"
@@ -52,9 +68,12 @@ class BarAnimationManager(QObject):
         if self._animation is not None and self._running():
             self._animation.stop()
         self._animation = None
+        self._hiding = False
 
     def _start_fade(self, show: bool) -> None:
         self._stop()
+        self._target = None
+        self._hiding = not show
         self._animation = QPropertyAnimation(self.bar, b"opacity", self)
         self._animation.setDuration(self.bar.config.animation.duration)
         self._animation.setStartValue(0.0 if show else 1.0)
@@ -97,6 +116,7 @@ class BarAnimationManager(QObject):
         start, end = (hidden, resting) if show else (resting, hidden)
         if show:
             self.bar.setPosition(hidden.topLeft())
+        self._hiding = not show
         self._animation = QPropertyAnimation(self.bar, b"x" if vertical else b"y", self)
         self._animation.setDuration(self.bar.config.animation.duration)
         self._animation.setStartValue(start.x() if vertical else start.y())
@@ -107,25 +127,33 @@ class BarAnimationManager(QObject):
         if show and not self.bar.isVisible():
             self.bar.show()
 
-    def _on_show_finished(self) -> None:
-        if self._target is not None:
-            self.bar.setGeometry(self._target)
-        self._animation = None
-        self._process_pending()
-
+    def _after_show(self) -> None:
         autohide = self.bar.autohide_manager
         if autohide is not None and autohide.is_enabled():
+            autohide.hide_zone()
             cursor = QCursor.pos()
             geometry = self.bar.geometry()
             if not geometry.contains(cursor) and not autohide.is_mouse_in_safe_zone(cursor, geometry):
                 autohide.restart_hide_timer()
 
+    def _on_show_finished(self) -> None:
+        target, self._target = self._target, None
+        self._animation = None
+        self._hiding = False
+        if target is not None:
+            self.bar.setGeometry(target)
+        self._process_pending()
+        if not self._hiding and self.bar.isVisible():
+            self._after_show()
+
     def _on_hide_finished(self) -> None:
+        target, self._target = self._target, None
+        self._animation = None
+        self._hiding = False
         self.bar.hide()
         self.bar.setOpacity(1.0)
-        if self._target is not None:
-            self.bar.setPosition(self._target.topLeft())
-        self._animation = None
+        if target is not None:
+            self.bar.setPosition(target.topLeft())
         self._process_pending()
 
     def _process_pending(self) -> None:
@@ -137,4 +165,5 @@ class BarAnimationManager(QObject):
 
     def cleanup(self) -> None:
         self._pending = None
+        self._target = None
         self._stop()

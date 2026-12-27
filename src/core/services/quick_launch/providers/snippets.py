@@ -2,6 +2,8 @@ import json
 import logging
 import os
 import re
+import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -83,18 +85,20 @@ def _send_unicode_string(text: str):
             inputs.append(up)
             continue
 
-        code = ord(char)
-        down = INPUT(type=INPUT_KEYBOARD)
-        down.ki.wVk = 0
-        down.ki.wScan = code
-        down.ki.dwFlags = KEYEVENTF_UNICODE
-        inputs.append(down)
+        encoded = char.encode("utf-16-le")
+        for i in range(0, len(encoded), 2):
+            code = int.from_bytes(encoded[i : i + 2], "little")
+            down = INPUT(type=INPUT_KEYBOARD)
+            down.ki.wVk = 0
+            down.ki.wScan = code
+            down.ki.dwFlags = KEYEVENTF_UNICODE
+            inputs.append(down)
 
-        up = INPUT(type=INPUT_KEYBOARD)
-        up.ki.wVk = 0
-        up.ki.wScan = code
-        up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
-        inputs.append(up)
+            up = INPUT(type=INPUT_KEYBOARD)
+            up.ki.wVk = 0
+            up.ki.wScan = code
+            up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+            inputs.append(up)
 
     if inputs:
         n = len(inputs)
@@ -111,9 +115,38 @@ class SnippetsProvider(BaseProvider):
 
     def __init__(self, config: dict[str, Any] | None = None):
         super().__init__(config)
+        self._lock = threading.Lock()
         self._snippets: list[dict[str, Any]] = self._load_snippets()
         self._type_delay: int = self.config.get("type_delay", 200)
         self._editing_id: str | None = None
+        self._type_timer: QTimer | None = None
+        self._shutdown = False
+        self._connect_about_to_quit()
+
+    def _stop_type_timer(self) -> None:
+        timer = self._type_timer
+        self._type_timer = None
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
+            timer.deleteLater()
+
+    def cancel_edit(self) -> None:
+        with self._lock:
+            self._editing_id = None
+
+    def on_deactivate(self) -> None:
+        with self._lock:
+            self._editing_id = None
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutdown = True
+            self._editing_id = None
+        self._stop_type_timer()
+        super().shutdown()
 
     def _load_snippets(self) -> list[dict[str, Any]]:
         try:
@@ -132,19 +165,47 @@ class SnippetsProvider(BaseProvider):
             logging.warning("Failed to load snippets: %s", e)
         return []
 
-    def _save_snippets(self):
+    def _write_snippets_atomic(self, snippets: list[dict[str, Any]]) -> None:
+        tmp_path: str | None = None
         try:
-            os.makedirs(os.path.dirname(_SNIPPETS_FILE), exist_ok=True)
-            with open(_SNIPPETS_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._snippets, f, ensure_ascii=False, indent=2)
+            parent = os.path.dirname(_SNIPPETS_FILE)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=parent or None,
+                prefix=".snippets.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = f.name
+                json.dump(snippets, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, _SNIPPETS_FILE)
+            tmp_path = None
         except Exception as e:
             logging.warning("Failed to save snippets: %s", e)
+            if tmp_path:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
-    def _find_snippet(self, snippet_id: str) -> dict[str, Any] | None:
+    def _save_snippets(self):
+        with self._lock:
+            snapshot = [dict(s) for s in self._snippets]
+        self._write_snippets_atomic(snapshot)
+
+    def _find_snippet_locked(self, snippet_id: str) -> dict[str, Any] | None:
         for s in self._snippets:
             if s.get("id") == snippet_id:
                 return s
         return None
+
+    def _find_snippet(self, snippet_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            found = self._find_snippet_locked(snippet_id)
+            return dict(found) if found is not None else None
 
     def _edit_preview(self, title: str = "", content: str = "") -> dict[str, Any]:
         """Return a preview dict that renders as an inline edit form."""
@@ -169,11 +230,18 @@ class SnippetsProvider(BaseProvider):
         return False
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
+        cancel_event = kwargs.get("cancel_event")
+        if cancel_event and cancel_event.is_set():
+            return []
+
         query = self.get_query_text(text).strip().lower()
 
+        with self._lock:
+            snippets = sorted((dict(s) for s in self._snippets), key=lambda s: s.get("last_used", 0), reverse=True)
+            editing_id = self._editing_id
+
         if not query:
-            snippets = self._sorted_snippets()
-            items = [self._snippet_to_result(s) for s in snippets]
+            items = [self._snippet_to_result(s, editing_id) for s in snippets]
             items.append(
                 ProviderResult(
                     title="Create new snippet",
@@ -187,23 +255,26 @@ class SnippetsProvider(BaseProvider):
             return items
 
         results: list[ProviderResult] = []
-        for s in self._sorted_snippets():
+        for s in snippets:
+            if cancel_event and cancel_event.is_set():
+                return []
             title = s.get("title", "").lower()
             content = s.get("content", "").lower()
             if query in title or query in content:
-                results.append(self._snippet_to_result(s))
+                results.append(self._snippet_to_result(s, editing_id))
         return results
 
     def _sorted_snippets(self) -> list[dict[str, Any]]:
-        return sorted(self._snippets, key=lambda s: s.get("last_used", 0), reverse=True)
+        with self._lock:
+            return sorted((dict(s) for s in self._snippets), key=lambda s: s.get("last_used", 0), reverse=True)
 
-    def _snippet_to_result(self, snippet: dict[str, Any]) -> ProviderResult:
+    def _snippet_to_result(self, snippet: dict[str, Any], editing_id: str | None = None) -> ProviderResult:
         title = snippet.get("title", "Untitled")
         content = snippet.get("content", "")
         snippet_id = snippet.get("id", "")
 
         # If this snippet is being edited, show the edit form instead
-        if self._editing_id == snippet_id:
+        if editing_id == snippet_id:
             return ProviderResult(
                 title=title,
                 description="Editing...",
@@ -237,26 +308,44 @@ class SnippetsProvider(BaseProvider):
             return None  # Edit form is already in the preview panel
 
         snippet_id = result.action_data.get("snippet_id", "")
-        snippet = self._find_snippet(snippet_id)
-        if not snippet:
-            return False
+        with self._lock:
+            if self._shutdown:
+                return None
+            snippet = self._find_snippet_locked(snippet_id)
+            if not snippet:
+                return False
 
-        # If this snippet is being edited, don't type - just keep form open
-        if self._editing_id == snippet_id:
-            return None
+            # If this snippet is being edited, don't type - just keep form open
+            if self._editing_id == snippet_id:
+                return None
 
-        content = snippet.get("content", "")
-        if not content:
-            return False
+            raw_content = snippet.get("content", "")
+            if not raw_content:
+                return False
 
-        content = _resolve_variables(content)
-        snippet["last_used"] = time.time()
-        snippet["use_count"] = snippet.get("use_count", 0) + 1
-        self._save_snippets()
+            snippet["last_used"] = time.time()
+            snippet["use_count"] = snippet.get("use_count", 0) + 1
+            snapshot = [dict(s) for s in self._snippets]
+            self._write_snippets_atomic(snapshot)
 
-        # Schedule typing after popup fade-out and OS focus restore
-        delay = self._type_delay
-        QTimer.singleShot(delay, lambda: _send_unicode_string(content))
+        content = _resolve_variables(raw_content)
+
+        # Schedule typing via owned cancellable timer after popup fade-out and OS focus restore
+        self._stop_type_timer()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.setInterval(self._type_delay)
+
+        def _type_now() -> None:
+            if self._type_timer is timer:
+                self._type_timer = None
+            timer.deleteLater()
+            if not self._shutdown:
+                _send_unicode_string(content)
+
+        timer.timeout.connect(_type_now)
+        self._type_timer = timer
+        timer.start()
         return True
 
     def get_context_menu_actions(self, result: ProviderResult) -> list[ProviderMenuAction]:
@@ -286,12 +375,17 @@ class SnippetsProvider(BaseProvider):
             return ProviderMenuActionResult()
 
         if action_id == "edit":
-            self._editing_id = snippet_id
+            with self._lock:
+                self._editing_id = snippet_id
             return ProviderMenuActionResult(refresh_results=True)
 
         if action_id == "delete":
-            self._snippets = [s for s in self._snippets if s.get("id") != snippet_id]
-            self._save_snippets()
+            with self._lock:
+                self._snippets = [s for s in self._snippets if s.get("id") != snippet_id]
+                if self._editing_id == snippet_id:
+                    self._editing_id = None
+                snapshot = [dict(s) for s in self._snippets]
+                self._write_snippets_atomic(snapshot)
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()
@@ -300,7 +394,8 @@ class SnippetsProvider(BaseProvider):
         self, action_id: str, result: ProviderResult, data: dict[str, Any]
     ) -> ProviderMenuActionResult:
         if action_id == "cancel":
-            self._editing_id = None
+            with self._lock:
+                self._editing_id = None
             return ProviderMenuActionResult(refresh_results=True)
 
         if action_id == "save_snippet":
@@ -312,27 +407,29 @@ class SnippetsProvider(BaseProvider):
             now = time.time()
             snippet_id = result.action_data.get("snippet_id", "")
 
-            if snippet_id:
-                # Editing existing
-                snippet = self._find_snippet(snippet_id)
-                if snippet:
-                    snippet["title"] = title
-                    snippet["content"] = content
-            else:
-                # Creating new
-                self._snippets.append(
-                    {
-                        "id": str(uuid.uuid4()),
-                        "title": title,
-                        "content": content,
-                        "created": now,
-                        "last_used": now,
-                        "use_count": 0,
-                    }
-                )
+            with self._lock:
+                if snippet_id:
+                    # Editing existing
+                    snippet = self._find_snippet_locked(snippet_id)
+                    if snippet:
+                        snippet["title"] = title
+                        snippet["content"] = content
+                else:
+                    # Creating new
+                    self._snippets.append(
+                        {
+                            "id": str(uuid.uuid4()),
+                            "title": title,
+                            "content": content,
+                            "created": now,
+                            "last_used": now,
+                            "use_count": 0,
+                        }
+                    )
 
-            self._editing_id = None
-            self._save_snippets()
+                self._editing_id = None
+                snapshot = [dict(s) for s in self._snippets]
+                self._write_snippets_atomic(snapshot)
             return ProviderMenuActionResult(refresh_results=True)
 
         return ProviderMenuActionResult()

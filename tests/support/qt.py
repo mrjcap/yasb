@@ -1,8 +1,24 @@
+from functools import cache
+
 from PyQt6.QtCore import QEventLoop, QObject, QTimer
-from PyQt6.QtQml import qmlRegisterSingletonType
+from PyQt6.QtQml import qmlRegisterSingletonType, qmlRegisterUncreatableType
 from PyQt6.QtQuick import QQuickItem
 
+from core.addons.window import Addons
+from core.cloud.ui.cloud import Cloud
 from core.qml_types import QML_URI, QML_VERSION
+
+
+@cache
+def register_addons_type() -> None:
+    """Register Addons once per pytest process so PyQt6's 60-type QML table never overflows."""
+    qmlRegisterUncreatableType(Addons, QML_URI, *QML_VERSION, "Addons is created by the Addons window", "Addons")
+
+
+@cache
+def register_cloud_type() -> None:
+    """Register Cloud once per pytest process so PyQt6's 60-type QML table never overflows."""
+    qmlRegisterUncreatableType(Cloud, QML_URI, *QML_VERSION, "Cloud is created by YASB Cloud", "Cloud")
 
 
 def wait(ms: int) -> None:

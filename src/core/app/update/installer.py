@@ -6,6 +6,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,9 +15,10 @@ from PyQt6.QtCore import QObject, pyqtBoundSignal, pyqtSignal, pyqtSlot
 from PyQt6.QtQml import QQmlEngine
 
 from core.app.controller import exit_application
-from core.app.update.service import ROLLING_CHANNELS, ReleaseInfo, get_update_service
+from core.app.update.service import INSTALLER_ASSET_NAME, ROLLING_CHANNELS, ReleaseInfo, get_update_service
 from core.app.windows.qml_window import show_window
 from core.utils.markdown import convert_img_tags, strip_commit_links
+from core.utils.process import is_process_running
 from core.utils.qml import qml_property
 from settings import APP_NAME, GITHUB_URL
 
@@ -48,6 +50,8 @@ def download_installer(
                 if total and received * 100 // total != percent:
                     percent = min(received * 100 // total, 100)
                     progress(percent)
+        if cancelled.is_set():
+            raise InterruptedError("Download cancelled")
         if received == 0:
             raise OSError("No data received from server.")
         if total and received < total:
@@ -58,12 +62,35 @@ def download_installer(
 
 
 def launch_installer(path: Path) -> None:
-    install = f'msiexec /i "{os.path.abspath(path)}" /passive /norestart'
-    subprocess.Popen(f"{install} && yasbc start", shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    resolved = Path(os.path.abspath(path))
+    if not INSTALLER_ASSET_NAME.fullmatch(resolved.name):
+        raise ValueError(f"Invalid installer filename: {resolved.name!r}")
+    for program in ("yasbc.exe", "yasb_addons.exe", "yasb_cloud.exe"):
+        if is_process_running(program):
+            try:
+                subprocess.run(
+                    ["taskkill", "/f", "/im", program],
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=10,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired, OSError:
+                logging.warning("Failed to stop %s before launching installer", program)
+    env = os.environ.copy()
+    env["YASB_MSI_PATH"] = str(resolved)
+    env["YASB_PID"] = str(os.getpid())
+    script = (
+        "Wait-Process -Id $env:YASB_PID -Timeout 15 -ErrorAction SilentlyContinue; "
+        "try { Start-Process -FilePath msiexec.exe "
+        "-ArgumentList @('/i', ('\"' + $env:YASB_MSI_PATH + '\"'), '/passive', '/norestart') -Wait } "
+        "finally { Start-Process -FilePath yasbc -ArgumentList @('start') -WindowStyle Hidden }"
+    )
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+        env=env,
+        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+    )
     exit_application("Exiting Application to start installer...")
-    # One command, because it closes the program that runs this
-    programs = "/im yasb.exe /im yasbc.exe /im yasb_addons.exe /im yasb_cloud.exe"
-    subprocess.run(f"taskkill /f {programs}", creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 class Updater(QObject):
@@ -152,7 +179,10 @@ class Updater(QObject):
         self._cancelled = threading.Event()
         cancelled = self._cancelled
         release = self._release
-        path = Path(tempfile.gettempdir()) / "yasb-updates" / release.asset_name
+        if not INSTALLER_ASSET_NAME.fullmatch(release.asset_name):
+            self._set("ready", "Download failed: Invalid installer filename.")
+            return
+        path = Path(tempfile.gettempdir()) / "yasb-updates" / uuid.uuid4().hex / release.asset_name
         self._set("downloading", "Downloading update...")
 
         def send(signal: pyqtBoundSignal, *args: object) -> None:
@@ -195,6 +225,10 @@ class Updater(QObject):
             self._set("downloading", self._status, percent)
 
     def _install(self, path: str, error: str) -> None:
+        if self._cancelled.is_set():
+            Path(path).unlink(missing_ok=True)
+            self._set("ready", "Download cancelled.")
+            return
         if error:
             self._set("ready", error)
             return

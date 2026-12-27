@@ -163,7 +163,7 @@ Item {
     property Gallery opened: null
 
     // A bar rebuild, such as for a new theme, replaces this widget; an open gallery would outlive it, stuck on screen
-    Component.onDestruction: opened?.destroy()
+    Component.onDestruction: opened?.close()
 
     implicitWidth: label.width
     implicitHeight: label.height
@@ -178,6 +178,8 @@ Item {
         }
         library.refresh()
         const screen = wallpapers.Screen
+        if (!screen)
+            return
         const height = Math.round(wallpapers.thumbnailHeight * wallpapers.settings.selectedScale) + 48
         opened = gallery.createObject(null, {
             screenName: screen.name,
@@ -256,6 +258,7 @@ Item {
 
         required property string screenName
         required property rect area
+        readonly property QtObject ownerBar: wallpapers.Window.window ?? null
         property real reveal: 0
         // 0 with every thumbnail behind the current wallpaper, 1 with them in their places
         property real spread: 0
@@ -269,6 +272,8 @@ Item {
         function openMenu(path: string, position: point) {
             menu?.close()
             const screen = carousel.Screen
+            if (!screen)
+                return
             menu = menuComponent.createObject(null, {
                 path: path,
                 screens: library.screenCount(),
@@ -296,11 +301,18 @@ Item {
                 dismiss()
         }
 
+        function enableSliding() {
+            if (visible && !fadeOut.running)
+                sliding = true
+        }
+
         function showCurrent() {
+            if (!visible || fadeOut.running)
+                return
             sliding = false
             carousel.target = Math.max(0, library.currentIndex(screenName))
             carousel.place()
-            Qt.callLater(() => sliding = true)
+            Qt.callLater(window.enableSliding)
             fanOutOnce()
         }
 
@@ -335,11 +347,21 @@ Item {
         onVisibleChanged: {
             if (visible)
                 return
-            wallpapers.opened = null
+            fadeIn.stop()
+            fanOut.stop()
+            fadeOut.stop()
+            menu?.close()
+            if (wallpapers && wallpapers.opened === window)
+                wallpapers.opened = null
             destroy()
         }
 
-        Component.onDestruction: menu?.destroy()
+        Component.onDestruction: {
+            fadeIn.stop()
+            fanOut.stop()
+            fadeOut.stop()
+            menu?.destroy()
+        }
 
         Connections {
             target: library
@@ -434,7 +456,7 @@ Item {
                 }
 
                 function selectedPath(): string {
-                    return selected >= 0 ? library.images[selected].path : ""
+                    return selected >= 0 ? (library.images[selected]?.path ?? "") : ""
                 }
 
                 // A held key stays at most one step ahead, so the carousel slides evenly and stops on key release
@@ -517,16 +539,22 @@ Item {
 
                 onDoubleClicked: mouse => {
                     const index = carousel.indexAt(mouse.x, mouse.y)
-                    if (mouse.button === Qt.LeftButton && index >= 0)
-                        window.apply(library.images[index].path, -1)
+                    if (mouse.button !== Qt.LeftButton || index < 0)
+                        return
+                    const entry = library.images[index]
+                    if (entry)
+                        window.apply(entry.path, -1)
                 }
                 onClicked: mouse => {
                     const index = carousel.indexAt(mouse.x, mouse.y)
                     if (mouse.button !== Qt.RightButton || index < 0)
                         return
+                    const entry = library.images[index]
+                    if (!entry)
+                        return
                     // The menu acts on the thumbnail where it is: sliding it to the centre while the menu's window
                     // opens makes the slide stutter
-                    window.openMenu(library.images[index].path, carousel.mapToGlobal(mouse.x, mouse.y))
+                    window.openMenu(entry.path, carousel.mapToGlobal(mouse.x, mouse.y))
                 }
                 onWheel: wheel => {
                     const delta = wheel.angleDelta.y || wheel.angleDelta.x
@@ -556,6 +584,7 @@ Item {
                 required property int screens
                 required property point position
                 required property rect area
+                readonly property QtObject ownerBar: wallpapers.Window.window ?? null
                 // Closing because the menu was used or closed with Escape, not for a click elsewhere
                 property bool done: false
 
@@ -590,7 +619,7 @@ Item {
                     if (window.menu === menuHost)
                         window.menu = null
                     // A click elsewhere closes the gallery as well, as it would without the menu
-                    if (!done && !window.active)
+                    if (!done && window.visible && !window.active)
                         window.dismiss()
                     destroy()
                 }

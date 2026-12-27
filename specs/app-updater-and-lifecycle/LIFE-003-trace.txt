@@ -1,0 +1,158 @@
+﻿TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 44 and seed 4948147405766267315 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 7716] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\app-updater-and-lifecycle\AppUpdaterLifecycle.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module AppUpdaterLifecycle
+Starting... (2026-12-22 19:35:07)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-22 19:35:08.
+Error: Invariant NoSkippedUpdateCallback is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Idle"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = FALSE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 2: <StartCallbackIter line 339, col 5 to line 347, col 54 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Iter1"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = FALSE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 3: <RemoveCb1DuringIter line 359, col 5 to line 365, col 68 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Iter1"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = TRUE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 4: <IterStep1 line 351, col 5 to line 356, col 71 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Iter2"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = TRUE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+State 5: <IterStep2 line 369, col 5 to line 375, col 60 of module AppUpdaterLifecycle>
+/\ cbAfterClose = FALSE
+/\ dlLaunched = FALSE
+/\ watchClosed = FALSE
+/\ addonState = "Idle"
+/\ trayMenuOpen = FALSE
+/\ cbState = "Done"
+/\ reloadLock = FALSE
+/\ dlTempOwner = 0
+/\ reloadQueued = FALSE
+/\ dlCancel = FALSE
+/\ watcherConnected = TRUE
+/\ cb2Called = FALSE
+/\ reloadAborted = FALSE
+/\ lateConfigSeen = FALSE
+/\ cb1Removed = TRUE
+/\ watcherStopped = FALSE
+/\ exitingEvt = FALSE
+/\ watchHandles = 1
+/\ dlState = "Ready"
+/\ dlOldTempClobber = FALSE
+/\ appState = "Running"
+/\ batchLeft = 0
+/\ cbUsingSnapshot = FALSE
+/\ newProc = "None"
+/\ timeoutEvt = FALSE
+
+733 states generated, 313 distinct states found, 195 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 7 and the 95th percentile is 5).
+Finished in 01s at (2026-12-22 19:35:08)
+

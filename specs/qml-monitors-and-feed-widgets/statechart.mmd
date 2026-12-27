@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> PopupOpen : Weather / ServerMonitor / Github widget init
+    PopupOpen --> ChoosingLocation : Weather chooseLocation() [choosing=true, Qt.callLater(focusField)]
+    ChoosingLocation --> PopupHidden : popup.hide() [choosing=false]
+    PopupHidden --> HiddenFieldFocusHazard:::breaks : queued forceActiveFocus runs while hidden [unfixed]
+    PopupOpen --> ConfigureQueued : ServerMonitor onCheckSettingsChanged [Qt.callLater(configureMonitor)]
+    ConfigureQueued --> Destroying : Component.onDestruction [_destroyed=true, popup.hide()]
+    Destroying --> ConfigureAfterTeardownHazard:::breaks : configureMonitor runs during teardown [unfixed]
+    Destroying --> [*]
+    PopupHidden --> [*]

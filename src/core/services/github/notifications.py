@@ -1,5 +1,5 @@
 import threading
-from typing import Any
+from typing import Any, cast
 
 from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
@@ -104,10 +104,12 @@ class GitHubNotifications(QObject):
             "showCommentCount": True,
         }
         self._from_sign_in = False
+        self._destroyed = False
         self._notifications: list[dict[str, Any]] = []
         self._unread_count = 0
         self._loading = False
         self._error = ""
+        self._auth_error = ""
         self._needs_sign_in = True
         self._auth_session: int = 0
         self._auth_busy = False
@@ -117,9 +119,23 @@ class GitHubNotifications(QObject):
         self._authEvent.connect(self._receive_auth)
 
         # The manager calls it on the thread that changed its data, which may be a fetch's
-        callback: NotificationsCallback = lambda _data: self._updated.emit()
+        def _on_manager_update(_data: list[dict[str, Any]]) -> None:
+            if self._destroyed:
+                return
+            try:
+                self._updated.emit()
+            except RuntimeError:
+                pass
+
+        callback: NotificationsCallback = _on_manager_update
         GitHubDataManager.register_callback(callback)
-        self.destroyed.connect(lambda: GitHubDataManager.unregister_callback(callback))
+
+        def _on_destroyed() -> None:
+            self._destroyed = True
+            self._auth_session += 1
+            GitHubDataManager.unregister_callback(callback)
+
+        self.destroyed.connect(_on_destroyed)
 
         # QML sets the settings after creating the object, so the first fetch waits for them
         self._fetch_timer = QTimer(self)
@@ -139,6 +155,10 @@ class GitHubNotifications(QObject):
         if value == self._settings[name]:
             return
         self._settings[name] = value
+        if name == "token" and isinstance(value, str) and value.strip():
+            self._auth_error = ""
+            if self._auth_busy:
+                self.cancelSignIn()
         self.settingsChanged.emit()
         if name == "updateInterval" or name in REFETCH_SETTINGS:
             self._fetch_timer.start()
@@ -188,8 +208,12 @@ class GitHubNotifications(QObject):
 
     def _apply(self) -> bool:
         """Gives the manager this widget's token and settings; True when that started a fetch."""
+        if self._destroyed:
+            return False
         self._fetch_timer.stop()
         token, self._from_sign_in = self._resolve_token()
+        if not token and GitHubDataManager.get_token():
+            GitHubDataManager.set_token("")
         started = GitHubDataManager.initialize(
             token,
             only_unread=False,
@@ -201,6 +225,8 @@ class GitHubNotifications(QObject):
         return started
 
     def _publish(self) -> None:
+        if self._destroyed:
+            return
         reasons = {reason.lower() for reason in self._settings["reasonFilters"] if reason}
         everything = GitHubDataManager.get_data()
         items = [item for item in everything if not reasons or item.get("reason", "").lower() in reasons]
@@ -225,6 +251,12 @@ class GitHubNotifications(QObject):
                 else "GitHub rejected the token. Update or remove it."
             )
         needs_sign_in = not GitHubDataManager.get_token() or (rejected and self._from_sign_in)
+        if self._needs_sign_in and not needs_sign_in:
+            self._auth_error = ""
+        if self._auth_busy:
+            error = ""
+        elif self._auth_error and (needs_sign_in or not error):
+            error = self._auth_error
         if (loading, error, needs_sign_in) != (self._loading, self._error, self._needs_sign_in):
             self._loading = loading
             self._error = error
@@ -264,13 +296,17 @@ class GitHubNotifications(QObject):
 
     @pyqtSlot()
     def signIn(self) -> None:
-        if self._auth_busy:
+        if self._destroyed or self._auth_busy:
             return
         self._auth_session += 1
         session = self._auth_session
+        self._auth_error = ""
         self._set_auth(True)
+        self._publish()
 
         def send(kind: str, value: object) -> None:
+            if self._destroyed:
+                return
             try:
                 self._authEvent.emit(session, kind, value)
             except RuntimeError:
@@ -279,46 +315,87 @@ class GitHubNotifications(QObject):
 
         def run() -> None:
             try:
-                code = auth.request_device_code()
-            except RuntimeError as e:
-                send("error", str(e))
-                return
-            if "device_code" not in code:
-                send("error", code.get("error_description") or "Could not start GitHub sign-in.")
-                return
-            send("code", code)
-            auth.poll_for_token(
-                code["device_code"],
-                int(code.get("interval", 5)),
-                lambda token: send("success", token),
-                lambda error: send("error", error),
-                lambda: session != self._auth_session,
-                # Saved on the GUI thread, where a cancelled session can still be told apart
-                save_fn=lambda _token: None,
-            )
+                raw_code = cast(object, auth.request_device_code())
+                if session != self._auth_session:
+                    return
+                if not isinstance(raw_code, dict):
+                    send("error", "Could not start GitHub sign-in.")
+                    return
+                code = cast(dict[str, Any], raw_code)
+                device_code = code.get("device_code")
+                if not isinstance(device_code, str) or not device_code:
+                    err_desc = code.get("error_description")
+                    send("error", str(err_desc) if err_desc else "Could not start GitHub sign-in.")
+                    return
+                raw_interval = code.get("interval", 5)
+                if isinstance(raw_interval, bool):
+                    raise ValueError("Invalid polling interval")
+                try:
+                    interval = int(raw_interval)
+                except ValueError, TypeError:
+                    interval = 5
+                raw_expires = code.get("expires_in")
+                expires_in: int | None = None
+                if raw_expires is not None and not isinstance(raw_expires, bool):
+                    try:
+                        parsed_expires = int(raw_expires)
+                        if parsed_expires > 0:
+                            expires_in = parsed_expires
+                    except ValueError, TypeError:
+                        expires_in = None
+                send("code", code)
+                auth.poll_for_token(
+                    device_code,
+                    interval,
+                    lambda token: send("success", token),
+                    lambda error: send("error", error),
+                    lambda: session != self._auth_session,
+                    # Saved on the GUI thread, where a cancelled session can still be told apart
+                    save_fn=lambda _token: None,
+                    expires_in=expires_in,
+                )
+            except Exception as e:
+                send("error", str(e) or "Could not start GitHub sign-in.")
 
         threading.Thread(target=run, daemon=True).start()
 
     @pyqtSlot(int, str, object)
     def _receive_auth(self, session: int, kind: str, value: Any) -> None:
-        if session != self._auth_session:
+        if self._destroyed or session != self._auth_session:
             return
         if kind == "code":
-            self._set_auth(True, value.get("user_code", ""), value.get("verification_uri", ""))
+            if isinstance(value, dict):
+                payload = cast(dict[str, Any], value)
+                self._set_auth(True, str(payload.get("user_code") or ""), str(payload.get("verification_uri") or ""))
             return
         self._auth_session += 1
+        next_session = self._auth_session
         self._set_auth(False)
+        if self._destroyed or self._auth_session != next_session:
+            return
         if kind == "success":
-            auth.save_token(value)
-            self.refresh()
+            if self._settings["token"].strip():
+                return
+            try:
+                saved = auth.save_token(str(value))
+            except Exception:
+                saved = False
+            if saved is False:
+                self._auth_error = "Could not save GitHub sign-in token."
+                self._publish()
+            else:
+                self._auth_error = ""
+                self.refresh()
         else:
-            self._error = str(value)
-            self.stateChanged.emit()
+            self._auth_error = str(value)
+            self._publish()
 
     @pyqtSlot()
     def cancelSignIn(self) -> None:
         self._auth_session += 1
+        self._auth_error = ""
         self._set_auth(False)
+        self._publish()
 
     @pyqtSlot()
     def openSignInPage(self) -> None:

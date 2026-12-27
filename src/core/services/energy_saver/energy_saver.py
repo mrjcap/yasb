@@ -10,7 +10,9 @@ from core.utils.win32.bindings.kernel32 import GetSystemPowerStatus, LocalFree
 from core.utils.win32.bindings.ntdll import NtQueryWnfStateData, RtlPublishWnfStateData
 from core.utils.win32.bindings.powrprof import PowerGetActiveScheme, PowerReadDCValueIndex
 from core.utils.win32.constants import (
+    AC_LINE_OFFLINE,
     AC_LINE_ONLINE,
+    BATTERY_PERCENTAGE_UNKNOWN,
     ERROR_SUCCESS,
     GUID_ENERGY_SAVER_BATTERY_THRESHOLD,
     GUID_ENERGY_SAVER_SUBGROUP,
@@ -76,10 +78,14 @@ class EnergySaver(QObject):
             return
 
         try:
-            on_battery = status.ACLineStatus != AC_LINE_ONLINE
-            automatic = on_battery and status.BatteryLifePercent <= self._threshold()
+            if status.ACLineStatus == AC_LINE_OFFLINE and status.BatteryLifePercent != BATTERY_PERCENTAGE_UNKNOWN:
+                automatic: bool | None = status.BatteryLifePercent <= self._threshold()
+            elif status.ACLineStatus == AC_LINE_ONLINE:
+                automatic = False
+            else:
+                automatic = None
             # Override Windows only when it would choose otherwise, or it would stop turning on at low charge
-            if on == automatic:
+            if automatic is not None and on == automatic:
                 override = ENERGY_SAVER_OVERRIDE_AUTOMATIC
             else:
                 override = ENERGY_SAVER_OVERRIDE_ON if on else ENERGY_SAVER_OVERRIDE_OFF
@@ -97,6 +103,8 @@ class EnergySaver(QObject):
         result = PowerGetActiveScheme(None, byref(scheme))
         if result != ERROR_SUCCESS:
             raise ctypes.WinError(result)
+        if not scheme:
+            raise OSError("PowerGetActiveScheme returned a null scheme pointer")
         try:
             threshold = DWORD()
             result = PowerReadDCValueIndex(
@@ -110,7 +118,8 @@ class EnergySaver(QObject):
                 raise ctypes.WinError(result)
             return threshold.value
         finally:
-            LocalFree(scheme)
+            if scheme:
+                LocalFree(scheme)
 
     @staticmethod
     def _read_wnf_state(state_name: int) -> int | None:
