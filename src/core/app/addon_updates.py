@@ -13,10 +13,12 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from core.addons import operations
 from core.addons import settings as addon_settings
-from core.app.windows.toast import ToastNotifier
+from core.app.windows.toast import ToastNotifier, on_toast
+from core.utils.shell_utils import shell_open
 from core.utils.system import app_data_path
-from settings import APP_ICON_TRANSPARENT
+from settings import APP_ICON_TRANSPARENT, SCRIPT_PATH
 
+ADDONS_EXE_PATH = os.path.join(SCRIPT_PATH, "yasb_addons.exe")
 ADDONS_TOAST_ACTION = "addons"
 STATE_FILE = "addons/update_check.json"
 FIRST_CHECK_MS = 60 * 1000
@@ -96,6 +98,13 @@ def _write_state(state: dict[str, Any]) -> None:
                 pass
 
 
+def _open_installed_addons() -> None:
+    if os.path.exists(ADDONS_EXE_PATH):
+        shell_open(ADDONS_EXE_PATH, parameters="--installed")
+    else:
+        logging.warning("YASB Addons is not at %s", ADDONS_EXE_PATH)
+
+
 class AddonUpdateChecker(QObject):
     """Checks on a thread, and shows the notification on the main thread."""
 
@@ -105,6 +114,7 @@ class AddonUpdateChecker(QObject):
         super().__init__(parent)
         self._checking = False
         self._found.connect(self._tell)
+        on_toast(ADDONS_TOAST_ACTION, _open_installed_addons)
         self._timer = QTimer(self)
         self._timer.setInterval(CHECK_EVERY_MS)
         self._timer.timeout.connect(self.check)

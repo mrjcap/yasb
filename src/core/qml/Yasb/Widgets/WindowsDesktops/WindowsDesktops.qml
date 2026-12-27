@@ -137,7 +137,7 @@ Item {
     function labelFor(desktop: var): string {
         const format = desktop.number === virtualDesktops.current ? settings.activeLabel
             : desktop.populated && settings.populatedLabel !== "" ? settings.populatedLabel : settings.label
-        return format.replace(/\{index\}/g, desktop.number).replace(/\{name\}/g, desktop.name || desktop.number)
+        return format.replace(/\{index\}/g, desktop.number).replace(/\{name\}/g, bar.vertical ? desktop.number : desktop.name || desktop.number)
     }
 
     // Runs an action for the button of desktop number, or for no button when number is 0
@@ -271,10 +271,13 @@ Item {
         }
     }
 
-    Row {
+    GridLayout {
         id: row
 
-        spacing: windowsDesktops.settings.spacing
+        width: parent.width
+        flow: windowsDesktops.bar.vertical ? GridLayout.TopToBottom : GridLayout.LeftToRight
+        columnSpacing: windowsDesktops.settings.spacing
+        rowSpacing: windowsDesktops.settings.spacing
 
         Repeater {
             id: desktopButtons
@@ -289,8 +292,9 @@ Item {
                 readonly property string caption: captionLabel.text
 
                 objectName: `desktop-${modelData.number}`
-                width: Math.ceil(captionLabel.implicitWidth) + 2 * windowsDesktops.settings.buttonPadding
-                height: Math.max(windowsDesktops.height, Math.ceil(captionLabel.implicitHeight) + 8)
+                Layout.alignment: Qt.AlignCenter
+                implicitWidth: Math.ceil(captionLabel.implicitWidth) + 2 * windowsDesktops.settings.buttonPadding
+                implicitHeight: Math.max(windowsDesktops.bar.vertical ? 0 : windowsDesktops.height, Math.ceil(captionLabel.implicitHeight) + 8)
                 Accessible.role: Accessible.Button
                 Accessible.name: `Desktop ${modelData.name || modelData.number}`
                 Accessible.onPressAction: windowsDesktops.run(windowsDesktops.settings.leftClick, modelData.number)
@@ -604,7 +608,8 @@ Item {
             border.color: windowsDesktops.settings.popupBorderColor
             opacity: renamePopup.reveal
             scale: 0.85 + renamePopup.reveal * 0.15
-            transformOrigin: windowsDesktops.edge === "bottom" ? Item.Bottom : Item.Top
+            transformOrigin: windowsDesktops.edge === "bottom" ? Item.Bottom : windowsDesktops.edge === "left" ? Item.Left
+                : windowsDesktops.edge === "right" ? Item.Right : Item.Top
 
             ColumnLayout {
                 id: popupContent

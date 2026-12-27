@@ -221,7 +221,7 @@ def test_launch_installer_clean_shutdown_no_self_kill_and_finally_restart(
     msi = Path(r"C:\Temp\yasb-updates\yasb-9.9.9-x64.msi")
     launch_installer(msi)
 
-    assert killed == ["yasbc.exe"]
+    assert killed == ["yasbc.exe", "yasb_addons.exe", "yasb_cloud.exe"]
     assert len(exited) == 1
     assert len(popen_calls) == 1
     cmd, kw = popen_calls[0]

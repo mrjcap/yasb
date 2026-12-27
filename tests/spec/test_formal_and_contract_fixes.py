@@ -72,12 +72,17 @@ def test_cloud_cross_origin_redirect_does_not_leak_bearer_token(
     seen: dict[str, str | None] = {"a": None, "b": None}
 
     class OriginB(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
             seen["b"] = self.headers.get("Authorization")
+            body = b'{"stolen":true}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b'{"stolen":true}')
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -85,10 +90,14 @@ def test_cloud_cross_origin_redirect_does_not_leak_bearer_token(
     srv_b, port_b = _serve(OriginB)
 
     class OriginA(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
             seen["a"] = self.headers.get("Authorization")
             self.send_response(302)
             self.send_header("Location", f"http://localhost:{port_b}/capture")
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
 
         def log_message(self, format: str, *args: object) -> None:
@@ -121,13 +130,18 @@ def test_cloud_stale_401_does_not_evict_newer_session(
     release = threading.Event()
 
     class Delayed401(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
             arrived.set()
             release.wait(timeout=3.0)
+            body = b'{"error":{"code":"session_expired","message":"Expired"}}'
             self.send_response(401)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b'{"error":{"code":"session_expired","message":"Expired"}}')
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -179,14 +193,21 @@ def test_cloud_corrupt_non_empty_200_fails_closed_while_empty_204_succeeds(
     qapp: QGuiApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class MixedHandler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
+            body = b"<html>Captive Portal</html>"
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b"<html>Captive Portal</html>")
+            self.wfile.write(body)
 
         def do_DELETE(self) -> None:
             self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
 
         def log_message(self, format: str, *args: object) -> None:
@@ -234,10 +255,16 @@ def test_cloud_download_401_triggers_fenced_signout(
     qapp: QGuiApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Reject401(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
+            body = b'{"error":{"code":"session_expired","message":"Revoked"}}'
             self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b'{"error":{"code":"session_expired","message":"Revoked"}}')
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -266,12 +293,17 @@ def test_cloud_backup_id_is_url_quoted(qapp: QGuiApplication, tmp_path: Path, mo
     paths: list[str] = []
 
     class CapturePath(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
             paths.append(self.path)
+            body = b"{}"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b"{}")
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: object) -> None:
             pass

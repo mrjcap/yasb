@@ -29,7 +29,6 @@ def _reset_controller_and_alerts(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     monkeypatch.setattr(ctrl_mod, "_reload_on_abort", None)
     monkeypatch.setattr(ctrl_mod, "_cli_pipe_handler", None)
     monkeypatch.setattr(alert_dialog, "user32", SimpleNamespace(MessageBeep=lambda _flag: None))
-    monkeypatch.setattr(alert_dialog, "enable_mica", lambda _hwnd: False)
     if ctrl_mod._reload_lock.locked():
         ctrl_mod._reload_lock.release()
     yield
