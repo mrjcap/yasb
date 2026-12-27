@@ -457,11 +457,16 @@ class BatteryWorker(QThread):
 
     def unsubscribe(self, subscriber_id: int) -> None:
         """Remove a subscriber and stop polling when none remain."""
+        should_wait = False
         with self._lock:
             self._subscribers.pop(subscriber_id, None)
             if self._subscribers:
                 self._update_interval = min(self._subscribers.values())
+            else:
+                should_wait = self._subscribers_managed and self.isRunning()
             self._wake_event.set()
+        if should_wait and QThread.currentThread() is not self:
+            self.wait(2000)
 
     def set_update_interval(self, update_interval: int) -> None:
         with self._lock:
