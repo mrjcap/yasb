@@ -157,6 +157,29 @@ def _read_overlapped(
         CloseHandle(ov_event)
 
 
+def _wait_client_close(
+    handle: int,
+    stop_win32_event: int | None,
+    stop_event: threading.Event,
+    timeout_ms: int = 500,
+) -> None:
+    """Wait briefly for the client to read our reply and close its pipe handle so
+    DisconnectNamedPipe does not discard unread reply bytes from the kernel buffer."""
+    if stop_event.is_set():
+        return
+    ov_event = CreateEvent(None, True, False, None)
+    if not ov_event:
+        return
+    try:
+        ov = OVERLAPPED()
+        ov.hEvent = ov_event
+        buf = create_string_buffer(1)
+        if not ReadFileOverlapped(handle, buf, byref(ov)) and GetLastError() == ERROR_IO_PENDING:
+            _wait_overlapped(handle, ov, ov_event, stop_win32_event, stop_event, timeout_ms=timeout_ms)
+    finally:
+        CloseHandle(ov_event)
+
+
 def _write_overlapped(
     handle: int,
     data: bytes,
@@ -501,7 +524,8 @@ class CliPipeHandler:
             full_command = data.decode("utf-8").strip()
         except UnicodeDecodeError:
             logger.warning("CLI server received non-UTF-8 command payload")
-            _write_overlapped(pipe, b"CLI Invalid Encoding", self._stop_win32_event, self.stop_event)
+            if _write_overlapped(pipe, b"CLI Invalid Encoding", self._stop_win32_event, self.stop_event):
+                _wait_client_close(pipe, self._stop_win32_event, self.stop_event)
             return None
 
         # Get just the base command for comparison
@@ -524,5 +548,7 @@ class CliPipeHandler:
                 self.cli_command(full_command)
             except Exception:
                 logger.exception("CLI command callback failed for %r", full_command)
+            _wait_client_close(pipe, self._stop_win32_event, self.stop_event)
         else:
-            _write_overlapped(pipe, b"CLI Unknown Command", self._stop_win32_event, self.stop_event)
+            if _write_overlapped(pipe, b"CLI Unknown Command", self._stop_win32_event, self.stop_event):
+                _wait_client_close(pipe, self._stop_win32_event, self.stop_event)
