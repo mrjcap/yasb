@@ -1089,17 +1089,19 @@ def test_b21_15_graphics_memory_cancels_on_rebind_and_is_idempotent(
     gm = GraphicsMemory()
     w1 = _FakeQuickWindow(visible=False)
     w2 = _FakeQuickWindow(visible=False)
+    wm1 = gm_mod.WindowMemory(w1, gm)  # type: ignore[arg-type]
+    wm2 = gm_mod.WindowMemory(w2, gm)  # type: ignore[arg-type]
+    gm._windows[w1] = wm1  # type: ignore[index]
+    gm._windows[w2] = wm2  # type: ignore[index]
     try:
-        gm._set_window(w1)  # type: ignore[arg-type]
-        # W1 hides -> arms member timer, then window rebounds to hidden W2 before tick fires
+        # W1 hides -> arms member timer, then wm1.stop() cancels pending release before tick fires
         w1.visibleChanged.emit(False)
-        assert gm._release_timer.isActive() is True
-        gm._set_window(w2)  # type: ignore[arg-type]
-        assert gm._release_timer.isActive() is False
+        assert wm1._release_timer.isActive() is True
+        wm1.stop()
+        assert wm1._release_timer.isActive() is False
         wait(20)
         assert w1.releases == 0
-        assert w2.releases == 0
-        assert gm._released is False
+        assert wm1._released is False
 
         # Rapid hide -> show -> hide executes releaseResources() exactly once
         w2.visibleChanged.emit(False)
@@ -1107,12 +1109,24 @@ def test_b21_15_graphics_memory_cancels_on_rebind_and_is_idempotent(
         w2.visibleChanged.emit(False)
         wait(20)
         assert w2.releases == 1
-        assert gm._released is True
+        assert wm2._released is True
 
         # Second _release() while already released is a no-op
-        gm._release()
+        wm2._release()
+        assert w2.releases == 1
+
+        # GraphicsMemory.stop() cancels pending timers, disconnects, unhooks, and clears tracked windows
+        w2.visibleChanged.emit(True)
+        w2.visibleChanged.emit(False)
+        assert wm2._release_timer.isActive() is True
+        gm.stop()
+        assert wm2._release_timer.isActive() is False
+        assert gm._hook == 0
+        assert gm._windows == {}
+        wait(20)
         assert w2.releases == 1
     finally:
+        gm.stop()
         sip.delete(gm)
 
 

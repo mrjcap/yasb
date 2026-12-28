@@ -589,15 +589,17 @@ def cmd_verify_code() -> dict[str, Any]:
     )
 
     addons_pop = _find_func_source("src/core/addons/operations.py", None, "popularity")
+    addons_kept = _find_func_source("src/core/addons/operations.py", None, "kept")
+    cache_src = addons_kept if "kept(" in addons_pop else addons_pop
     fresh_block = (
-        addons_pop.split("if fresh:", 1)[1].split("data = download", 1)[0] if "if fresh:" in addons_pop else ""
+        cache_src.split("if fresh:", 1)[1].split("data = download", 1)[0] if "if fresh:" in cache_src else ""
     )
     check(
         "G-ADDONS-02-POPULARITY-CORRUPT-FALLBACK",
         "AddonsCacheSwap",
         "src/core/addons/operations.py",
         "try:" in fresh_block and "except" in fresh_block,
-        "popularity() must wrap fresh summary.json parsing in try/except so corrupt caches fall back to download",
+        "popularity()/kept() must wrap fresh cache parsing in try/except so corrupt caches fall back to download",
     )
 
     addons_inst_rel = _find_func_source("src/core/addons/operations.py", None, "install_release")
@@ -735,12 +737,14 @@ def cmd_verify_code() -> dict[str, Any]:
 
     # --- BarReloadObsLifecycle guards ---
     bar_cfg_mod_src = _find_func_source("src/core/bar/manager.py", "BarManager", "on_config_modified")
+    bar_apply_src = _find_func_source("src/core/bar/window.py", "BarWindow", "apply_config")
     check(
         "G-BAR-01-REBUILD-ROLLBACK",
         "BarReloadObsLifecycle",
-        "src/core/bar/manager.py",
-        "if not bar.rebuild():" in bar_cfg_mod_src and "previous_config" in bar_cfg_mod_src,
-        "BarManager.on_config_modified must roll back bar.config if bar.rebuild() returns False",
+        "src/core/bar/window.py",
+        ("bar.apply_config(" in bar_cfg_mod_src and "if not self.rebuild():" in bar_apply_src and "self.config = old" in bar_apply_src)
+        or ("if not bar.rebuild():" in bar_cfg_mod_src and "previous_config" in bar_cfg_mod_src),
+        "BarManager.on_config_modified / BarWindow.apply_config must roll back bar.config if bar.rebuild() returns False",
     )
     obs_apply_src = _find_func_source("src/core/services/obs/studio.py", "ObsConnection", "_apply")
     obs_msg_src = _find_func_source("src/core/services/obs/studio.py", "ObsConnection", "_message")

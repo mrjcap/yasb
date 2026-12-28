@@ -1055,7 +1055,9 @@ def test_qlp18_apps_description_worker_com_shutdown_and_atomic_history(
     assert com_events == ["init", "uninit"]
     assert emitted == [{"CPL::id::name": "Desc"}]
 
-    # AppsProvider.shutdown stops active worker cleanly
+    # AppDescriptions.shutdown stops active worker cleanly and AppsProvider.shutdown disconnects
+    descriptions = apps_mod.AppDescriptions()
+    monkeypatch.setattr(apps_mod.AppDescriptions, "_instance", descriptions)
     provider = apps_mod.AppsProvider({})
     provider._history._recent_file = str(tmp_path / "recent.json")
     started = threading.Event()
@@ -1071,7 +1073,8 @@ def test_qlp18_apps_description_worker_com_shutdown_and_atomic_history(
     provider.start_description_resolution([("A", str(lnk), None), ("B", str(lnk), None)])
     assert started.wait(2.0)
     provider.shutdown()
-    assert provider._desc_worker is None
+    descriptions.shutdown()
+    assert descriptions._worker is None
     assert provider.request_refresh is None
 
     # LaunchHistory atomic save & thread safety

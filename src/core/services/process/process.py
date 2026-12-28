@@ -561,7 +561,7 @@ class Process(QObject):
             self._output = outcome.output
             if run_format == "json":
                 self._data = outcome.data
-        if outcome.error:
+        if outcome.error and outcome.error != "Stopped":
             logging.warning("Command %r: %s", self.settings["command"], outcome.error)
         self.changed.emit()
         if sip.isdeleted(self):

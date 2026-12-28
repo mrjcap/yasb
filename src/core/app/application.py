@@ -18,6 +18,7 @@ from core.app.update.service import get_update_service, start_update_checker
 from core.app.watcher import ConfigWatcher
 from core.app.windows.alert_dialog import close_alerts, show_alert
 from core.app.windows.qml_window import close_windows
+from core.bar.graphics_memory import GraphicsMemory
 from core.bar.manager import BarManager
 from core.config import ConfigError, load_config
 from core.events.service import EventService
@@ -60,6 +61,8 @@ class YASBApplication(QGuiApplication):
         self.aboutToQuit.connect(self._mark_about_to_quit_emitted)
         self.aboutToQuit.connect(mark_shutting_down)
         self.aboutToQuit.connect(self._stop_watching)
+        self._graphics_memory = GraphicsMemory(self)
+        self.aboutToQuit.connect(self._graphics_memory.stop)
 
     def _mark_about_to_quit_emitted(self) -> None:
         self._about_to_quit_emitted = True

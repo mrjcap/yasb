@@ -6,10 +6,10 @@ import threading
 import time
 from contextlib import suppress
 from functools import partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from PyQt6 import sip
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QThread, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 
 from core.services.quick_launch.base_provider import (
@@ -284,6 +284,102 @@ def _retire_desc_worker(worker: DescriptionResolverWorker) -> None:
         worker.deleteLater()
 
 
+class AppDescriptions(QObject):
+    """The apps' descriptions by path. One for all, as every settings change makes a new AppsProvider."""
+
+    changed = pyqtSignal()
+
+    _instance: ClassVar[AppDescriptions | None] = None
+
+    @classmethod
+    def instance(cls) -> AppDescriptions:
+        if cls._instance is None or _is_sip_deleted(cls._instance):
+            cls._instance = cls()
+        return cls._instance
+
+    def __init__(self):
+        super().__init__()
+        self._descriptions: dict[str, str] = {}
+        self._worker: DescriptionResolverWorker | None = None
+        self._apps: list[AppEntry] | None = None
+        self._pending_apps: list[AppEntry] | None = None
+        self._shutdown = False
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.shutdown)
+
+    def get(self, path: str) -> str:
+        return self._descriptions.get(path, "")
+
+    def resolve(self, apps: list[AppEntry]):
+        """Start background thread to resolve app descriptions."""
+        if self._shutdown:
+            return
+        if apps == self._apps:
+            self._pending_apps = None
+            return
+        if self._worker is not None:
+            self._pending_apps = list(apps)
+            return
+        self._apps = list(apps)
+        worker = DescriptionResolverWorker(self._apps)
+        _active_desc_workers.add(worker)
+        worker.descriptions_ready.connect(self._on_descriptions_ready)
+        worker.finished.connect(self._on_worker_finished)
+        worker.finished.connect(partial(_retire_desc_worker, worker))
+        self._worker = worker
+        try:
+            worker.start()
+        except BaseException:
+            self._worker = None
+            _retire_desc_worker(worker)
+            raise
+
+    def shutdown(self) -> None:
+        self._shutdown = True
+        self._pending_apps = None
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            with suppress(TypeError, RuntimeError):
+                worker.descriptions_ready.disconnect(self._on_descriptions_ready)
+            with suppress(TypeError, RuntimeError):
+                worker.finished.disconnect(self._on_worker_finished)
+            worker.requestInterruption()
+            if not worker.isRunning() or worker.wait(2000):
+                if worker in _active_desc_workers:
+                    _retire_desc_worker(worker)
+                elif not _is_sip_deleted(worker):
+                    worker.deleteLater()
+            else:
+                if worker not in _active_desc_workers:
+                    _active_desc_workers.add(worker)
+                    worker.finished.connect(partial(_retire_desc_worker, worker))
+                    if not worker.isRunning():
+                        _retire_desc_worker(worker)
+                logging.warning("DescriptionResolverWorker did not stop within 2000ms during shutdown")
+
+    def _on_descriptions_ready(self, descriptions: dict[str, str]):
+        if self._shutdown:
+            return
+        self._descriptions = descriptions
+        self.changed.emit()
+
+    def _on_worker_finished(self):
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            if worker in _active_desc_workers:
+                _retire_desc_worker(worker)
+            elif not _is_sip_deleted(worker):
+                worker.deleteLater()
+        if self._shutdown:
+            self._pending_apps = None
+            return
+        pending = self._pending_apps
+        self._pending_apps = None
+        if pending is not None:
+            self.resolve(pending)
+
+
 def _is_subfolder_app(path: str) -> bool:
     """Return True if the shortcut is inside a subfolder of Start Menu\\Programs."""
     marker = r"\start menu\programs"
@@ -306,35 +402,16 @@ class AppsProvider(BaseProvider):
         super().__init__(config)
         self._service: QuickLaunchService | None = None
         self._history = LaunchHistory()
-        self._desc_cache: dict[str, str] = {}
-        self._desc_worker: DescriptionResolverWorker | None = None
-        self._desc_apps: list[AppEntry] | None = None
-        self._pending_desc_apps: list[AppEntry] | None = None
+        self._descriptions = AppDescriptions.instance()
+        self._descriptions.changed.connect(self._on_descriptions_changed)
         self._shutdown = False
         self._connect_about_to_quit()
 
     def shutdown(self) -> None:
         self._shutdown = True
-        self._pending_desc_apps = None
-        worker, self._desc_worker = self._desc_worker, None
-        if worker is not None:
+        if not _is_sip_deleted(self._descriptions):
             with suppress(TypeError, RuntimeError):
-                worker.descriptions_ready.disconnect(self._on_descriptions_ready)
-            with suppress(TypeError, RuntimeError):
-                worker.finished.disconnect(self._on_description_worker_finished)
-            worker.requestInterruption()
-            if not worker.isRunning() or worker.wait(2000):
-                if worker in _active_desc_workers:
-                    _retire_desc_worker(worker)
-                elif not _is_sip_deleted(worker):
-                    worker.deleteLater()
-            else:
-                if worker not in _active_desc_workers:
-                    _active_desc_workers.add(worker)
-                    worker.finished.connect(partial(_retire_desc_worker, worker))
-                    if not worker.isRunning():
-                        _retire_desc_worker(worker)
-                logging.warning("DescriptionResolverWorker did not stop within 2000ms during shutdown")
+                self._descriptions.changed.disconnect(self._on_descriptions_changed)
         super().shutdown()
 
     @property
@@ -349,51 +426,15 @@ class AppsProvider(BaseProvider):
         return True
 
     def start_description_resolution(self, apps: list[AppEntry]):
-        """Start background thread to resolve app descriptions."""
         if self._shutdown:
             return
-        if apps == self._desc_apps:
-            self._pending_desc_apps = None
-            return
-        if self._desc_worker is not None:
-            self._pending_desc_apps = list(apps)
-            return
-        self._desc_apps = list(apps)
-        worker = DescriptionResolverWorker(self._desc_apps)
-        _active_desc_workers.add(worker)
-        worker.descriptions_ready.connect(self._on_descriptions_ready)
-        worker.finished.connect(self._on_description_worker_finished)
-        worker.finished.connect(partial(_retire_desc_worker, worker))
-        self._desc_worker = worker
-        try:
-            worker.start()
-        except BaseException:
-            self._desc_worker = None
-            _retire_desc_worker(worker)
-            raise
+        self._descriptions.resolve(apps)
 
-    def _on_descriptions_ready(self, cache: dict[str, str]):
+    def _on_descriptions_changed(self):
         if self._shutdown:
             return
-        self._desc_cache = cache
         if self.request_refresh:
             self.request_refresh()
-
-    def _on_description_worker_finished(self):
-        worker, self._desc_worker = self._desc_worker, None
-        if worker is not None:
-            if worker in _active_desc_workers:
-                _retire_desc_worker(worker)
-            elif not _is_sip_deleted(worker):
-                worker.deleteLater()
-        if self._shutdown:
-            self._pending_desc_apps = None
-            return
-        pending = self._pending_desc_apps
-        self._pending_desc_apps = None
-        if pending is not None:
-            self.start_description_resolution(pending)
-
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         cancel_event = kwargs.get("cancel_event")
         if cancel_event and cancel_event.is_set():
@@ -464,14 +505,13 @@ class AppsProvider(BaseProvider):
             apps = [(n, p) for _, n, p in scored_apps]
 
         show_description = self.config.get("show_description", False)
-        desc_cache = self._desc_cache
         results: list[ProviderResult] = []
         for name, path in apps:
             if cancel_event and cancel_event.is_set():
                 return []
             app_key = f"{name}::{path}"
             if show_description:
-                desc = desc_cache.get(path, "")
+                desc = self._descriptions.get(path)
             else:
                 desc = ""
             results.append(

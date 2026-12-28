@@ -304,6 +304,7 @@ def test_qlsys006_apps_provider_gc_while_desc_worker_running_no_crash(
         time.sleep(0.02)
 
     monkeypatch.setattr(apps_mod.DescriptionResolverWorker, "run", slow_run)
+    monkeypatch.setattr(apps_mod.AppDescriptions, "_instance", None)
 
     for _ in range(15):
         provider = apps_mod.AppsProvider({})
@@ -349,11 +350,16 @@ def test_qlsys006_apps_provider_shutdown_timeout_pins_worker_until_finished(
             assert not self.running, "deleteLater() must not be called while worker is still running"
             self.deleted_later = True
 
+    descriptions = apps_mod.AppDescriptions()
+    monkeypatch.setattr(apps_mod.AppDescriptions, "_instance", descriptions)
     provider = apps_mod.AppsProvider({})
     worker = _StubWorker()
-    provider._desc_worker = worker  # type: ignore[assignment]
+    descriptions._worker = worker  # type: ignore[assignment]
 
     provider.shutdown()
+    # Provider shutdown disconnects its listener without stopping the shared AppDescriptions worker
+    assert worker.interrupted is False
+    descriptions.shutdown()
     assert worker.interrupted is True
     assert worker.wait_calls == [2000]
     assert worker.deleted_later is False

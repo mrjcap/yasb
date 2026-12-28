@@ -125,16 +125,13 @@ class BarManager(QObject):
             return
         self._qml_timer.stop()
         self._changed_qml.clear()
-        only_widgets_changed = _same_except_widgets(self.config, config)
+        keep_windows = _can_keep_windows(self.config, config)
         self.config = config
         logging.info("Configuration updated, reloading the bars.")
-        if only_widgets_changed:
+        if keep_windows:
             for bar in self.bars:
                 if bar.name in config.bars and bar.config != config.bars[bar.name]:
-                    previous_config = bar.config
-                    bar.config = config.bars[bar.name]
-                    if not bar.rebuild():
-                        bar.config = previous_config
+                    bar.apply_config(config.bars[bar.name])
             self._finish_loading()
             return
         old_bars = self.bars
@@ -369,9 +366,9 @@ def _call_reload_application(msg: str, on_abort: Callable[[], None]) -> bool | N
     return func(msg)
 
 
-def _same_except_widgets(old: YasbConfig, new: YasbConfig) -> bool:
-    widgets = {"bars": {"__all__": {"widgets"}}}
-    return old.model_dump(exclude=widgets) == new.model_dump(exclude=widgets)
+def _can_keep_windows(old: YasbConfig, new: YasbConfig) -> bool:
+    live = {"bars": {"__all__": {"edge", "align", "length", "thickness", "margin", "animation", "widgets"}}}
+    return old.model_dump(exclude=live) == new.model_dump(exclude=live)
 
 
 def _page_out_idle_memory() -> None:

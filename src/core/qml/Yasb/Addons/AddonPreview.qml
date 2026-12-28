@@ -143,6 +143,7 @@ ItemDelegate {
 
     background: CardBackground {
         raised: preview.raised
+        color: Colors.dark ? "#2a2e39" : "#ffffff"
     }
 
     contentItem: Item {

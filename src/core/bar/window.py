@@ -373,6 +373,15 @@ class BarWindow(QQuickWindow):
             return False
         return self.rebuild()
 
+    def apply_config(self, config: BarConfig) -> bool:
+        old, self.config = self.config, config
+        if not self.rebuild():
+            self.config = old
+            return False
+        if (old.edge, old.thickness, old.margin) != (config.edge, config.thickness, config.margin):
+            self._on_screen_changed()
+        return True
+
     def rebuild(self) -> bool:
         path = self.bar_file
         item, context, errors = self._create(path)
@@ -500,7 +509,7 @@ class BarWindow(QQuickWindow):
         if self._closed:
             return
         self.reposition()
-        if not self._cli_hidden and not self.autohide_enabled:
+        if self.has_app_bar and not self._cli_hidden and not self.autohide_enabled:
             self.update_app_bar()
         if self.autohide_manager is not None and self.autohide_manager.is_enabled():
             self.autohide_manager.setup_detection_zone()
@@ -546,6 +555,10 @@ class BarWindow(QQuickWindow):
                 self.enable_autohide()
         elif not self._had_autohide_before:
             self.disable_autohide()
+
+    @property
+    def has_app_bar(self) -> bool:
+        return self._app_bar.app_bar_data is not None
 
     def update_app_bar(self) -> None:
         margin = self.config.margin
@@ -635,7 +648,7 @@ class BarWindow(QQuickWindow):
         if action == "show" or (action == "toggle" and (not self.isVisible() or self._animation.is_hiding())):
             self._cli_hidden = False
             self.show_bar()
-            if manages_app_bar:
+            if manages_app_bar and not self.has_app_bar:
                 self.update_app_bar()
         elif action in ("hide", "toggle"):
             self._cli_hidden = True

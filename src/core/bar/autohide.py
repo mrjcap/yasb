@@ -33,6 +33,14 @@ class AutoHideZone(QWindow):
         return super().event(a0)
 
 
+def _find_parent_window(popup: QWindow) -> QWindow | None:
+    """The window of the item a popup was made in, since popups have no transient parent."""
+    item = QObject.parent(popup)
+    while item is not None and not isinstance(item, QQuickItem):
+        item = item.parent()
+    return None if item is None else item.window()
+
+
 class AutoHideManager(QObject):
     def __init__(self, bar: BarWindow, parent: QObject | None = None):
         super().__init__(parent)
@@ -103,26 +111,30 @@ class AutoHideManager(QObject):
             self._zone.raise_()
 
     def _belongs_to_bar(self, window: QWindow) -> bool:
-        if (
-            window.property("ownerBar") is self.bar
-            or window.property("_placedOwnerBar") is self.bar
-            or window.property("barWindow") is self.bar
-        ):
-            return True
-        # QWindow.parent() shadows QObject.parent() and returns only a native QWindow parent;
-        # use QObject.parent() to walk QML QQuickItem ancestors.
-        parent_obj = QObject.parent(window)
-        while parent_obj is not None:
-            if parent_obj is self.bar:
+        seen: set[int] = set()
+        current: QWindow | None = window
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            if (
+                current.property("ownerBar") is self.bar
+                or current.property("_placedOwnerBar") is self.bar
+                or current.property("barWindow") is self.bar
+            ):
                 return True
-            if isinstance(parent_obj, QQuickItem) and parent_obj.window() is self.bar:
-                return True
-            parent_obj = QObject.parent(parent_obj)
-        parent = window.transientParent()
-        while parent is not None:
+            parent = current.transientParent() or _find_parent_window(current)
             if parent is self.bar:
                 return True
-            parent = parent.transientParent()
+            if parent is None:
+                # Fall back to QObject.parent() chain in case a window is parented directly to the bar
+                parent_obj = QObject.parent(current)
+                while parent_obj is not None:
+                    if parent_obj is self.bar:
+                        return True
+                    if isinstance(parent_obj, QQuickItem) and parent_obj.window() is self.bar:
+                        return True
+                    parent_obj = QObject.parent(parent_obj)
+                return False
+            current = parent
         return False
 
     def _should_stay_visible(self) -> bool:
@@ -180,11 +192,7 @@ class AutoHideManager(QObject):
             self.bar.removeEventFilter(self)
         self._enabled = False
 
-        if (
-            restore_app_bar
-            and not sip.isdeleted(self.bar)
-            and (self.bar.config.reserve_space or self.bar.hide_on_fullscreen)
-        ):
+        if restore_app_bar and not sip.isdeleted(self.bar):
             try:
                 self.bar.update_app_bar()
             except Exception as e:

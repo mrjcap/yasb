@@ -277,29 +277,39 @@ def _popular(data: bytes) -> dict[str, dict[str, int]]:
 
 def popularity() -> dict[str, dict[str, int]]:
     """Each addon's installs of the last 7 and 30 days, by id."""
-    saved = app_data_path(SUMMARY_FILE)
+    return kept(SUMMARY_URL, SUMMARY_FILE, SUMMARY_EVERY, _popular)
+
+
+def kept[T](url: str, file: str, seconds: int, read: Callable[[bytes], T]) -> T:
+    """Downloads url and parses it with read, the saved file is used until it's older than seconds."""
+    saved = app_data_path(file)
     try:
-        fresh = time.time() - saved.stat().st_mtime < SUMMARY_EVERY
+        fresh = time.time() - saved.stat().st_mtime < seconds
     except OSError:
         fresh = False
     if fresh:
         try:
-            return _popular(saved.read_bytes())
+            return read(saved.read_bytes())
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            logging.info("Cached %s is unreadable (%s), refreshing", SUMMARY_FILE, e)
+            logging.info("Cached %s is unreadable (%s), refreshing", file, e)
     try:
-        data = download(SUMMARY_URL)
-        found = _popular(data)
+        data = download(url)
+        found = read(data)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        logging.info("Could not read %s (%s), using the copy kept of it", SUMMARY_URL, e)
-        return _popular(saved.read_bytes())
+        logging.info("Could not read %s (%s), using the copy kept of it", url, e)
+        return read(saved.read_bytes())
     # Write to a unique temp file then rename, so concurrent refreshes never race on the same staging path
     with suppress(OSError):
         saved.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=f"{saved.name}.", suffix=".partial", dir=saved.parent)
         staging = Path(tmp_name)
         try:
-            with os.fdopen(fd, "wb") as handle:
+            try:
+                handle = os.fdopen(fd, "wb")
+            except BaseException:
+                os.close(fd)
+                raise
+            with handle:
                 handle.write(data)
             staging.replace(saved)
         except OSError:
@@ -584,14 +594,15 @@ def _backup_config(config: Path, old_config: Path) -> Path:
 
 def _replace_config(config: Path, new_config: Path, old_config: Path) -> Path:
     """Moves everything out of the config folder and the new config in, and returns where the old one is saved; or
-    leaves it as it was and raises OSError."""
+    leaves it as it was and raises the error."""
     moved: list[tuple[Path, Path]] = []
 
     def move_all(source: Path, target: Path) -> None:
         names = os.listdir(source)
         for name in set(names) - _KEPT_IN_CONFIG(str(source), names):
-            (source / name).rename(target / name)
+            # Noted first, as Ctrl+C can come right after the move
             moved.append((source / name, target / name))
+            (source / name).rename(target / name)
 
     try:
         move_all(config, old_config)
@@ -600,6 +611,8 @@ def _replace_config(config: Path, new_config: Path, old_config: Path) -> Path:
     except BaseException as e:
         rollback_error: OSError | None = None
         for source, target in reversed(moved):
+            if not target.exists():
+                continue
             try:
                 target.rename(source)
             except OSError as re_err:

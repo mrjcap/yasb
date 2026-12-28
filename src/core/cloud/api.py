@@ -245,7 +245,7 @@ class ApiClient(QObject):
         request = QNetworkRequest(QUrl(f"{API_BASE_URL}{API_PREFIX}{path}"))
         request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         request.setRawHeader(b"User-Agent", f"YASB-Cloud/{BUILD_VERSION}".encode())
-        # Never follow redirects automatically: Qt6 forwards raw Authorization headers across origins.
+        # Never follow redirects automatically: Qt6 forwards raw Authorization headers on redirects.
         request.setAttribute(
             QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy
         )

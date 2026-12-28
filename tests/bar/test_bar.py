@@ -4,6 +4,7 @@ import math
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from PyQt6 import sip
@@ -11,15 +12,18 @@ from PyQt6.QtCore import QCoreApplication, QEvent, QMetaObject, QPoint, QPointF,
 from PyQt6.QtGui import QColor, QContextMenuEvent, QGuiApplication, QWindow
 from PyQt6.QtQml import QQmlEngine
 from PyQt6.QtQuick import QQuickItem, QQuickWindow
-from PyQt6.QtTest import QTest
+from PyQt6.QtTest import QSignalSpy, QTest
 
 from core import widget_files
 from core.bar import window
+from core.bar.appbar import AppBarManager
 from core.bar.backdrop import Backdrop
+from core.bar.graphics_memory import GraphicsMemory
 from core.bar.hotkeys import WidgetHotkeys, widget_items
 from core.bar.window import BarWindow
 from core.qml_types import register_qml_types
 from core.utils.win32 import app_bar, composition
+from core.utils.win32.app_bar import AppBarMessage, Win32AppBar
 from core.utils.win32.structs import APPBARDATA
 from core.validation.bar import BarConfig
 from settings import QML_IMPORT_PATH
@@ -172,6 +176,104 @@ def test_app_bar_registration(make_bar: MakeBar, registered_bars: list[int], con
     assert (bar.hwnd in registered_bars) is registered
 
 
+class FakeShell:
+    """Keeps the space of the app bars that asked for it, as Windows does."""
+
+    def __init__(self) -> None:
+        self.reserved: set[int] = set()
+
+    def __call__(self, message: int, data: APPBARDATA) -> int:
+        if message == AppBarMessage.SetPos:
+            self.reserved.add(data.hWnd)
+        elif message == AppBarMessage.Remove:
+            self.reserved.discard(data.hWnd)
+        return 1
+
+
+@pytest.fixture
+def shell(fake_app_bar: None, monkeypatch: pytest.MonkeyPatch) -> FakeShell:
+    fake = FakeShell()
+    monkeypatch.setattr(app_bar, "Win32AppBar", Win32AppBar)
+    monkeypatch.setattr(app_bar, "SHAppBarMessage", fake)
+    monkeypatch.setattr(app_bar, "GetWindowLongPtr", Mock(return_value=0))
+    monkeypatch.setattr(app_bar, "SetWindowLongPtr", Mock(return_value=0))
+    return fake
+
+
+@pytest.mark.parametrize("state", ["shown", "hidden", "auto-hide"])
+@pytest.mark.parametrize("event", ["screen change", "explorer restart"])
+def test_only_a_bar_that_had_space_gets_it_again(
+    make_bar: MakeBar, shell: FakeShell, monkeypatch: pytest.MonkeyPatch, state: str, event: str
+):
+    bar = make_bar(reserve_space=True, animation={"type": "none"})
+    if state == "hidden":
+        bar.handle_cli("hide", "")
+    elif state == "auto-hide":
+        bar.enable_autohide()
+    assert (bar.hwnd in shell.reserved) == (state == "shown")
+
+    if event == "screen change":
+        bar.target_screen.geometryChanged.emit(bar.target_screen.geometry())
+        wait(10)
+    else:
+        shell.reserved.clear()
+        monkeypatch.setattr(AppBarManager, "_instance", None)
+        app_bars = AppBarManager()
+        app_bars._bars[bar.hwnd] = bar
+        app_bars._reregister()
+    assert (bar.hwnd in shell.reserved) == (state == "shown")
+
+    if state == "hidden":
+        bar.handle_cli("show", "")
+    elif state == "auto-hide":
+        bar.disable_autohide()
+    assert bar.hwnd in shell.reserved
+
+
+@pytest.mark.parametrize(
+    ("popup", "show"),
+    [
+        ("BackdropPopup { id: popup; x: 200; y: 200; theme: root.bar.theme }", "open"),
+        ("PopupWindow { id: popup; x: 200; y: 200 }", "show"),
+    ],
+    ids=["BackdropPopup", "PopupWindow"],
+)
+def test_an_auto_hide_bar_stays_while_its_popup_is_open(make_bar: MakeBar, widget_dir: Path, popup: str, show: str):
+    source = f"""
+import QtQuick
+import Yasb.Common
+
+Item {{
+    id: root
+    objectName: "opener"
+    property Item bar: null
+    property alias popup: popup
+
+    {popup}
+}}
+"""
+    write_widget(widget_dir, "opener", source)
+    bar = make_bar(auto_hide="always", animation={"type": "none"}, widgets={"left": ["opener"]})
+    assert bar.autohide_manager is not None and bar.item is not None
+    opener = find_item(bar.item, "opener")
+    assert opener is not None
+    QMetaObject.invokeMethod(opener.property("popup"), show)
+    bar.autohide_manager.hide_bar()
+    assert bar.isVisible()
+
+    QMetaObject.invokeMethod(opener.property("popup"), "hide")
+    bar.autohide_manager.hide_bar()
+    assert not bar.isVisible()
+
+
+def test_a_bar_hides_for_fullscreen_apps_again_after_auto_hide(make_bar: MakeBar):
+    bar = make_bar(hide_on_fullscreen=True, always_on_top=True)
+    bar.enable_autohide()
+    assert not bar.has_app_bar
+    bar.disable_autohide()
+    assert bar.has_app_bar
+
+
 @pytest.mark.parametrize(("animation_type", "edge"), [("slide", "top"), ("slide", "left"), ("fade", "top")])
 def test_animations_run_to_completion(make_bar: MakeBar, animation_type: str, edge: str):
     bar = make_bar(edge=edge, animation={"type": animation_type, "duration": 50})
@@ -187,6 +289,29 @@ def test_animations_run_to_completion(make_bar: MakeBar, animation_type: str, ed
     assert bar.isVisible()
     assert bar.opacity() == 1.0
     assert bar.geometry() == resting
+
+
+@pytest.mark.parametrize("animation_type", ["slide", "fade"])
+def test_showing_a_visible_bar_does_not_animate_it(make_bar: MakeBar, animation_type: str):
+    bar = make_bar(animation={"type": animation_type, "duration": 20})
+    wait(80)
+    moves, fades = QSignalSpy(bar.yChanged), QSignalSpy(bar.opacityChanged)
+    bar.handle_cli("show", "")
+    wait(80)
+    assert len(moves) == len(fades) == 0
+
+    bar.handle_cli("hide", "")
+    bar.handle_cli("show", "")
+    wait(150)
+    assert bar.isVisible()
+
+
+def test_showing_a_visible_bar_does_not_reserve_its_space_again(make_bar: MakeBar, monkeypatch: pytest.MonkeyPatch):
+    bar = make_bar(reserve_space=True)
+    update = Mock()
+    monkeypatch.setattr(bar, "update_app_bar", update)
+    bar.handle_cli("show", "")
+    assert not update.called
 
 
 def test_cli_toggles_the_bar_on_its_own_screen(make_bar: MakeBar):
@@ -413,6 +538,13 @@ def _popup_window(make_bar: MakeBar, widget_dir: Path, body: str = "") -> Any:
     return _root(make_bar(layout=file)).property("popup")
 
 
+@pytest.fixture
+def graphics_memory(qapp: QGuiApplication) -> Iterator[GraphicsMemory]:
+    memory = GraphicsMemory()
+    yield memory
+    memory.stop()
+
+
 def _releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[bool, bool]]:
     """Each releaseResources() call, with whether the window kept its graphics and scene graph during it. The
     offscreen platform the tests run on never gives them back, so the call is what can be checked here."""
@@ -426,9 +558,10 @@ def _releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[bool, bool]]:
 
 
 def test_a_popup_window_gives_back_its_graphics_after_it_has_hidden(
-    make_bar: MakeBar, widget_dir: Path, monkeypatch: pytest.MonkeyPatch
+    make_bar: MakeBar, widget_dir: Path, graphics_memory: GraphicsMemory, monkeypatch: pytest.MonkeyPatch
 ):
     popup = _popup_window(make_bar, widget_dir)
+    graphics_memory.watch_windows()
     releases = _releases(monkeypatch)
     popup.setVisible(True)
     wait(50)
@@ -441,10 +574,27 @@ def test_a_popup_window_gives_back_its_graphics_after_it_has_hidden(
     assert popup.isPersistentGraphics() and popup.isPersistentSceneGraph()
 
 
+def test_a_plain_window_gives_back_its_graphics_but_a_bar_keeps_them(
+    make_bar: MakeBar, graphics_memory: GraphicsMemory, monkeypatch: pytest.MonkeyPatch
+):
+    bar, plain = make_bar(), QQuickWindow()
+    releases = _releases(monkeypatch)
+    for shown, expected in ((bar, 0), (plain, 1)):
+        shown.show()
+        graphics_memory.watch_windows()
+        wait(50)
+        shown.hide()
+        wait(50)
+        assert len(releases) == expected
+    sip.delete(plain)
+    graphics_memory.watch_windows()
+
+
 def test_a_popup_window_shown_again_at_once_keeps_its_graphics(
-    make_bar: MakeBar, widget_dir: Path, monkeypatch: pytest.MonkeyPatch
+    make_bar: MakeBar, widget_dir: Path, graphics_memory: GraphicsMemory, monkeypatch: pytest.MonkeyPatch
 ):
     popup = _popup_window(make_bar, widget_dir)
+    graphics_memory.watch_windows()
     releases = _releases(monkeypatch)
     popup.setVisible(True)
     wait(50)
@@ -455,9 +605,10 @@ def test_a_popup_window_shown_again_at_once_keeps_its_graphics(
 
 
 def test_a_popup_window_rebuilds_curve_renderer_shapes_after_giving_back_its_graphics(
-    make_bar: MakeBar, widget_dir: Path
+    make_bar: MakeBar, widget_dir: Path, graphics_memory: GraphicsMemory
 ):
     popup = _popup_window(make_bar, widget_dir, CURVE_SHAPE)
+    graphics_memory.watch_windows()
     for _ in range(2):
         popup.setVisible(True)
         wait(50)

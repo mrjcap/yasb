@@ -606,10 +606,11 @@ def test_saved_servers_and_cities_sanitize_and_persist_atomically(
 
 
 def test_bar_widget_only_reload_rolls_back_config_on_failed_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
+    from types import MethodType, SimpleNamespace
     from typing import cast
 
     from core.bar import manager as bar_mgr_mod
+    from core.bar.window import BarWindow
 
     cfg1 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock"]}}}})
     cfg2 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock", "Battery"]}}}})
@@ -624,7 +625,8 @@ def test_bar_widget_only_reload_rolls_back_config_on_failed_rebuild(monkeypatch:
         _ = show_error_dialog
         return cfg2
 
-    fake_bar = SimpleNamespace(name="top", config=cfg1.bars["top"], rebuild=_fail_rebuild)
+    fake_bar = SimpleNamespace(name="top", config=cfg1.bars["top"], rebuild=_fail_rebuild, _on_screen_changed=_noop)
+    fake_bar.apply_config = MethodType(BarWindow.apply_config, fake_bar)
     mgr = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
     mgr.config = cfg1
     mgr.bars = [cast(Any, fake_bar)]

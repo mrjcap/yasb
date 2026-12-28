@@ -113,9 +113,7 @@ class AppBarManager:
         bars = [
             bar
             for bar in self._bars.values()
-            if (bar.config.reserve_space or bar.hide_on_fullscreen)
-            and not bar.autohide_enabled
-            and not bar.is_cli_hidden
+            if bar.has_app_bar and not bar.autohide_enabled and not bar.is_cli_hidden
         ]
         if not bars:
             return

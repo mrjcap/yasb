@@ -216,9 +216,11 @@ def test_self_broadcast_taskbar_created_never_reregisters(make_bar: MakeBar, mon
 def test_reposition_mid_slide_animation_is_preserved(make_bar: MakeBar):
     bar = make_bar(reserve_space=False, animation={"type": "slide", "duration": 100})
     wait(150)
+    bar.hide()
     bar._animation.show_bar()
     wait(20)
-    old_target = QRect(bar._animation._target) if bar._animation._target is not None else QRect()
+    assert bar._animation._target is not None
+    old_target = QRect(bar._animation._target)
     new_rect = QRect(old_target.x(), old_target.y() + 40, old_target.width() - 100, old_target.height())
     bar.setGeometry(new_rect)
     wait(200)

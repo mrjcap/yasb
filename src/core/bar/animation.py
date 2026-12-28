@@ -45,6 +45,8 @@ class BarAnimationManager(QObject):
         if self._running():
             self._pending = "show"
             return
+        if self.bar.isVisible():
+            return
         self._pending = None
         if initial or self.bar.config.animation.type == "fade":
             self._start_fade(True)
@@ -142,6 +144,8 @@ class BarAnimationManager(QObject):
         self._hiding = False
         if target is not None:
             self.bar.setGeometry(target)
+        else:
+            self.bar.reposition()
         self._process_pending()
         if not self._hiding and self.bar.isVisible():
             self._after_show()
@@ -153,7 +157,9 @@ class BarAnimationManager(QObject):
         self.bar.hide()
         self.bar.setOpacity(1.0)
         if target is not None:
-            self.bar.setPosition(target.topLeft())
+            self.bar.setGeometry(target)
+        else:
+            self.bar.reposition()
         self._process_pending()
 
     def _process_pending(self) -> None:
