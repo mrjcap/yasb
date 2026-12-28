@@ -370,3 +370,24 @@ def test_qlsys006_apps_provider_shutdown_timeout_pins_worker_until_finished(
     worker.finished.emit()
     assert worker not in apps_mod._active_desc_workers
     assert worker.deleted_later is True
+
+
+def test_qlsys007_apps_provider_shutdown_disconnects_from_shared_descriptions(
+    qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QLSYS-007: Replaced AppsProvider disconnects from singleton AppDescriptions.changed on shutdown."""
+    descriptions = apps_mod.AppDescriptions()
+    monkeypatch.setattr(apps_mod.AppDescriptions, "_instance", descriptions)
+
+    p1 = apps_mod.AppsProvider({})
+    p2 = apps_mod.AppsProvider({})
+    refreshes: list[str] = []
+    p1.request_refresh = lambda: refreshes.append("p1")
+    p2.request_refresh = lambda: refreshes.append("p2")
+
+    p1.shutdown()
+    descriptions.changed.emit()
+    assert refreshes == ["p2"]
+    p2.shutdown()
+    descriptions.changed.emit()
+    assert refreshes == ["p2"]

@@ -1447,16 +1447,20 @@ def cmd_replay_bug() -> dict[str, Any]:
     except Exception as exc:
         record("REPLAY-CLK-01-CITIES-SHOWN-INVARIANT", "ServerMonitorFeedHandoff", False, f"exception: {exc}")
 
-    # REPLAY-BAR-01: BarManager widget-only reload rolls back bar.config when bar.rebuild() returns False
+    # REPLAY-BAR-01: BarManager live reload rolls back bar.config when bar.rebuild() returns False
     try:
-        from types import SimpleNamespace
+        from types import MethodType, SimpleNamespace
 
         from core.bar import manager as bar_mgr_mod
+        from core.bar.window import BarWindow
         from core.validation.config import YasbConfig
 
         cfg1 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock"]}}}})
         cfg2 = YasbConfig.model_validate({"bars": {"top": {"widgets": {"left": ["Clock", "Battery"]}}}})
-        fake_bar = SimpleNamespace(name="top", config=cfg1.bars["top"], rebuild=lambda: False)
+        fake_bar = SimpleNamespace(
+            name="top", config=cfg1.bars["top"], rebuild=lambda: False, _on_screen_changed=lambda: None
+        )
+        fake_bar.apply_config = MethodType(BarWindow.apply_config, fake_bar)
         mgr = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
         mgr.config = cfg1
         mgr.bars = [cast(Any, fake_bar)]
@@ -1794,21 +1798,33 @@ def cmd_e2e(evidence_dir: Path | None = None) -> dict[str, Any]:
                     }
                 }
             )
-            c_thick = YasbConfig.model_validate(
+            from types import MethodType
+
+            from core.bar.window import BarWindow
+
+            c_recreate = YasbConfig.model_validate(
                 {
                     "bars": {
-                        "top": {"thickness": 42, "widgets": {"left": ["Clock", "Obs"]}},
+                        "top": {"always_on_top": True, "widgets": {"left": ["Clock", "Obs"]}},
                         "side": {"edge": "left", "widgets": {"left": ["Battery"]}},
                     }
                 }
             )
             rebuilt_names: list[str] = []
             b_top = SimpleNamespace(
-                name="top", config=c_base.bars["top"], rebuild=lambda: (rebuilt_names.append("top"), True)[1]
+                name="top",
+                config=c_base.bars["top"],
+                rebuild=lambda: (rebuilt_names.append("top"), True)[1],
+                _on_screen_changed=lambda: None,
             )
+            b_top.apply_config = MethodType(BarWindow.apply_config, b_top)
             b_side = SimpleNamespace(
-                name="side", config=c_base.bars["side"], rebuild=lambda: (rebuilt_names.append("side"), True)[1]
+                name="side",
+                config=c_base.bars["side"],
+                rebuild=lambda: (rebuilt_names.append("side"), True)[1],
+                _on_screen_changed=lambda: None,
             )
+            b_side.apply_config = MethodType(BarWindow.apply_config, b_side)
             bm = bar_mgr_mod.BarManager.__new__(bar_mgr_mod.BarManager)
             bm.config = c_base
             bm.bars = [cast(Any, b_top), cast(Any, b_side)]
@@ -1821,12 +1837,12 @@ def cmd_e2e(evidence_dir: Path | None = None) -> dict[str, Any]:
                 bm.on_config_modified()
             finally:
                 bar_mgr_mod.get_config = orig_gc
-            same_w = bar_mgr_mod._same_except_widgets(c_base, c_widgets)  # pyright: ignore[reportPrivateUsage]
-            diff_t = not bar_mgr_mod._same_except_widgets(c_widgets, c_thick)  # pyright: ignore[reportPrivateUsage]
+            same_w = bar_mgr_mod._can_keep_windows(c_base, c_widgets)  # pyright: ignore[reportPrivateUsage]
+            diff_r = not bar_mgr_mod._can_keep_windows(c_widgets, c_recreate)  # pyright: ignore[reportPrivateUsage]
             rec(
                 "bar-widget-only-hot-reload",
-                same_w and diff_t and rebuilt_names == ["top"],
-                f"same_except_widgets={same_w}, thickness_triggers_full={diff_t}, rebuilt={rebuilt_names}",
+                same_w and diff_r and rebuilt_names == ["top"],
+                f"can_keep_windows={same_w}, always_on_top_triggers_full={diff_r}, rebuilt={rebuilt_names}",
             )
         finally:
             sip.delete(engine)

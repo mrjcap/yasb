@@ -142,3 +142,104 @@ def test_win32_bar_001_zero_registered_hotkeys_clears_tid_and_prevents_stale_qui
         listener.stop()
 
     assert posted == []
+
+
+def test_win32_bar_005_graphics_memory_stops_window_timers_on_stop_and_prune(qapp: QGuiApplication) -> None:
+    """WIN32-BAR-005: GraphicsMemory.stop() and WindowMemory.stop() cancel pending release timers."""
+    from PyQt6 import sip
+    from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+
+    from core.bar.graphics_memory import GraphicsMemory, WindowMemory
+
+    class _StubWindow(QObject):
+        visibleChanged = pyqtSignal(bool)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.releases = 0
+
+        def isVisible(self) -> bool:
+            return False
+
+        def setPersistentGraphics(self, _v: bool) -> None:
+            pass
+
+        def setPersistentSceneGraph(self, _v: bool) -> None:
+            pass
+
+        def releaseResources(self) -> None:
+            self.releases += 1
+
+        def contentItem(self) -> None:
+            return None
+
+    gm = GraphicsMemory()
+    win = _StubWindow()
+    wm = WindowMemory(win, gm)  # type: ignore[arg-type]
+    gm._windows[win] = wm  # type: ignore[index]
+    try:
+        win.visibleChanged.emit(False)
+        assert wm._release_timer.isActive() is True
+        gm.stop()
+        assert wm._release_timer.isActive() is False
+        assert gm._hook == 0
+        QCoreApplication.processEvents()
+        assert win.releases == 0
+    finally:
+        gm.stop()
+        sip.delete(gm)
+
+
+def test_win32_bar_006_apply_config_rolls_back_and_disconnects_both_implicit_signals() -> None:
+    """WIN32-BAR-006: BarWindow.apply_config rolls back on failed rebuild and skips _on_screen_changed."""
+    from types import MethodType, SimpleNamespace
+
+    from core.bar.window import BarWindow
+    from core.validation.bar import BarConfig
+
+    old_cfg = BarConfig.model_validate({"edge": "top", "length": "auto", "thickness": 32})
+    new_cfg = BarConfig.model_validate({"edge": "left", "length": 300, "thickness": 48})
+    screen_changed_calls: list[int] = []
+    anim_cleaned: list[int] = []
+
+    stub = SimpleNamespace(
+        config=old_cfg,
+        _animation=SimpleNamespace(cleanup=lambda: anim_cleaned.append(1)),
+        rebuild=lambda: False,
+        _on_screen_changed=lambda: screen_changed_calls.append(1),
+    )
+    stub.apply_config = MethodType(BarWindow.apply_config, stub)
+    assert stub.apply_config(new_cfg) is False
+    assert stub.config == old_cfg
+    assert screen_changed_calls == []
+    assert anim_cleaned == [1]
+
+    # _disconnect_item_signals disconnects both implicitWidthChanged and implicitHeightChanged regardless of config
+    disconnected: list[str] = []
+
+    class _Sig:
+        def __init__(self, name: str) -> None:
+            self._name = name
+
+        def disconnect(self, _slot: object) -> None:
+            disconnected.append(self._name)
+
+    def _fake_prop(name: str) -> int | None:
+        return 4 if name == "edgeRadius" else None
+
+    fake_item = SimpleNamespace(
+        implicitHeightChanged=_Sig("height"),
+        implicitWidthChanged=_Sig("width"),
+        edgeRadiusChanged=_Sig("radius"),
+        backdropShapesChanged=_Sig("shapes"),
+        backdropPathChanged=_Sig("path"),
+        property=_fake_prop,
+    )
+    stub2 = SimpleNamespace(
+        config=new_cfg,
+        _fit_item=object(),
+        reposition=object(),
+        _fit_backdrop=object(),
+    )
+    BarWindow._disconnect_item_signals(stub2, fake_item)  # type: ignore[arg-type]
+    assert set(disconnected) == {"height", "width", "radius", "shapes", "path"}

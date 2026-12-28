@@ -52,3 +52,10 @@ stateDiagram-v2
         pipe_closed --> spawned : SpawnReopenProcess [GuardReopenTeardownFence]
         spawned --> re_done : ReopenComplete
     }
+
+    state "Author Page loadAuthor & avatar() (19f66518)" as Author {
+        [*] --> a_idle
+        a_idle --> a_fetching : AuthorStartLoad [GuardAuthorNameSafe]
+        a_fetching --> a_fetching : AuthorRefreshBump [epoch++]
+        a_fetching --> a_done : AuthorDeliverResult [GuardAuthorEpochFence]
+    }

@@ -24,6 +24,12 @@
     - bdPhase/bdOldConn/bdWinAlive/bdOpShown/bdOldHidden/bdLeaked
       -> Backdrop attach/detach/destroy signal lifecycle & BackdropWindow opacity
          (src/core/bar/backdrop.py:12-135)
+    - gmHookState/gmPhase/gmTimerPending/gmLastReleasePhase/gmReleaseCount
+      -> GraphicsMemory SetWinEventHook + WindowMemory coalescing _release_timer & stop()
+         (src/core/bar/graphics_memory.py:18-115)
+    - barCfgVer/barRenderedVer/barRebuildOutcome
+      -> BarWindow.apply_config() rollback on failed rebuild() & _disconnect_item_signals
+         (src/core/bar/window.py:264-276,369-377)
   Actions -> Source:
     - HkPublishQueue / HkRegister / HkBeginUnregister / HkFinishExit / HkStopBegin / HkPostQuit
       -> HotkeyListener.run() / stop() (src/core/utils/win32/hotkeys.py:224-272)
@@ -57,7 +63,10 @@ CONSTANTS
     APPBAR_CLEANUP_GUARD,
     \* FALSE in clean e01ca820; TRUE in patched fix
     ALERT_GEN_GUARD,
-    BACKDROP_DISCONNECT_GUARD
+    BACKDROP_DISCONNECT_GUARD,
+    \* FALSE in upstream 2c154a74/ef741693; TRUE in patched merge
+    FIX_GRAPHICS_MEM_TIMER_STOP,
+    FIX_APPLY_CONFIG_ROLLBACK
 
 VARIABLES
     \* --- HotkeyListener (src/core/utils/win32/hotkeys.py) ---
@@ -104,24 +113,38 @@ VARIABLES
     bdWinAlive,       \* BOOLEAN: self._backdrop_window still open
     bdOpShown,        \* BOOLEAN: active W2 backdrop opacity > 0
     bdOldHidden,      \* BOOLEAN: W1 emitted visibleChanged(False) after reattach
-    bdLeaked          \* BOOLEAN: Backdrop destroyed with _backdrop_window still open
+    bdLeaked,         \* BOOLEAN: Backdrop destroyed with _backdrop_window still open
+
+    \* --- GraphicsMemory & WindowMemory (src/core/bar/graphics_memory.py) ---
+    gmHookState,      \* "Active" | "Stopped"
+    gmPhase,          \* "Shown" | "Hidden" | "Stopped"
+    gmTimerPending,   \* BOOLEAN: WindowMemory._release_timer pending
+    gmLastReleasePhase, \* "None" | "Hidden" | "Shown" | "Stopped"
+    gmReleaseCount,   \* 0..2: releaseResources() calls during current hide/stop window
+
+    \* --- BarWindow.apply_config (src/core/bar/window.py) ---
+    barCfgVer,        \* 1..2: bar.config version
+    barRenderedVer,   \* 1..2: rendered QML item config version
+    barRebuildOutcome \* "Idle" | "Failed"
 
 hkVars == <<hkState, hkStopReq, hkQueueReady, hkTidLive, hkTidRecycled,
             hkRegistered, hkOwnerOk, hkQuitPending, hkMainPhase, hkMainSawTid, hkBadQuit>>
 evVars == <<evState, evStopReq, evTidLive, evHooked, evQuitPending>>
 compVars == <<compState, backdropAlive, graphicsAlive, compositorAlive, dqAlive, compOrderViolated>>
-barVars == <<barState, appBarReg, appBarReserved>>
+barVars == <<barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome>>
 alertVars == <<alertGen, alertState, alertCapturedGen>>
-bdVars == <<bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked>>
+bdVars == <<bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+            gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
 
 vars == <<
     hkState, hkStopReq, hkQueueReady, hkTidLive, hkTidRecycled,
     hkRegistered, hkOwnerOk, hkQuitPending, hkMainPhase, hkMainSawTid, hkBadQuit,
     evState, evStopReq, evTidLive, evHooked, evQuitPending,
     compState, backdropAlive, graphicsAlive, compositorAlive, dqAlive, compOrderViolated,
-    barState, appBarReg, appBarReserved,
+    barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
     alertGen, alertState, alertCapturedGen,
-    bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked
+    bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+    gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount
 >>
 
 Init ==
@@ -150,6 +173,9 @@ Init ==
     /\ barState = "Active"
     /\ appBarReg = TRUE
     /\ appBarReserved = TRUE
+    /\ barCfgVer = 1
+    /\ barRenderedVer = 1
+    /\ barRebuildOutcome = "Idle"
     /\ alertGen = 0
     /\ alertState = "Idle"
     /\ alertCapturedGen = 0
@@ -159,6 +185,11 @@ Init ==
     /\ bdOpShown = FALSE
     /\ bdOldHidden = FALSE
     /\ bdLeaked = FALSE
+    /\ gmHookState = "Active"
+    /\ gmPhase = "Shown"
+    /\ gmTimerPending = FALSE
+    /\ gmLastReleasePhase = "None"
+    /\ gmReleaseCount = 0
 
 TypeOK ==
     /\ hkState \in {"Init", "QueueReady", "Registered", "Unregistering", "Exited"}
@@ -186,6 +217,9 @@ TypeOK ==
     /\ barState \in {"Active", "Hidden", "Closed"}
     /\ appBarReg \in BOOLEAN
     /\ appBarReserved \in BOOLEAN
+    /\ barCfgVer \in 1..2
+    /\ barRenderedVer \in 1..2
+    /\ barRebuildOutcome \in {"Idle", "Failed"}
     /\ alertGen \in 0..1
     /\ alertState \in {"Idle", "Queued", "Shown", "Dropped", "Closed"}
     /\ alertCapturedGen \in 0..1
@@ -195,6 +229,11 @@ TypeOK ==
     /\ bdOpShown \in BOOLEAN
     /\ bdOldHidden \in BOOLEAN
     /\ bdLeaked \in BOOLEAN
+    /\ gmHookState \in {"Active", "Stopped"}
+    /\ gmPhase \in {"Shown", "Hidden", "Stopped"}
+    /\ gmTimerPending \in BOOLEAN
+    /\ gmLastReleasePhase \in {"None", "Hidden", "Shown", "Stopped"}
+    /\ gmReleaseCount \in 0..2
 
 \* True while main thread holds _state_lock during PostThreadMessageW (only when patched)
 HkLockHeldByMain == FIX_HOTKEY_LOCKED_POST /\ hkMainPhase = "Posting"
@@ -365,7 +404,15 @@ CompCloseDQ ==
 BarHide ==
     /\ barState = "Active"
     /\ barState' = "Hidden"
-    /\ UNCHANGED <<hkVars, evVars, compVars, appBarReg, appBarReserved, alertVars, bdVars>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome, alertVars, bdVars>>
+
+BarApplyConfigFail ==
+    /\ hkState = "Exited" /\ evState = "Exited" /\ compState = "ShutDown" /\ alertGen = 1
+    /\ barState = "Active"
+    /\ barRebuildOutcome = "Idle"
+    /\ barRebuildOutcome' = "Failed"
+    /\ barCfgVer' = IF FIX_APPLY_CONFIG_ROLLBACK THEN barRenderedVer ELSE 2
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barRenderedVer, alertVars, bdVars>>
 
 BarClose ==
     /\ barState \in {"Active", "Hidden"}
@@ -374,7 +421,7 @@ BarClose ==
        THEN /\ appBarReg' = FALSE
             /\ appBarReserved' = FALSE
        ELSE UNCHANGED <<appBarReg, appBarReserved>>
-    /\ UNCHANGED <<hkVars, evVars, compVars, alertVars, bdVars>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barCfgVer, barRenderedVer, barRebuildOutcome, alertVars, bdVars>>
 
 (* -------------------------------------------------------------------------
    5. AlertDialog Generation Fencing (src/core/app/windows/alert_dialog.py:20-68)
@@ -409,7 +456,8 @@ BdAttachW1 ==
     /\ bdPhase' = "AttachedW1"
     /\ bdWinAlive' = TRUE
     /\ bdOpShown' = TRUE
-    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldConn, bdOldHidden, bdLeaked>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldConn, bdOldHidden, bdLeaked,
+                   gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
 
 BdAttachW2 ==
     /\ bdPhase = "AttachedW1"
@@ -417,7 +465,8 @@ BdAttachW2 ==
     /\ bdWinAlive' = TRUE
     /\ bdOpShown' = TRUE
     /\ bdOldConn' = ~BACKDROP_DISCONNECT_GUARD
-    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldHidden, bdLeaked>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldHidden, bdLeaked,
+                   gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
 
 BdOldWindowHide ==
     \* Old popup window W1 emits visibleChanged(False) after Backdrop reattached to W2
@@ -427,7 +476,8 @@ BdOldWindowHide ==
     /\ IF bdOldConn /\ bdWinAlive /\ bdOpShown
        THEN bdOpShown' = FALSE
        ELSE UNCHANGED bdOpShown
-    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdPhase, bdOldConn, bdWinAlive, bdLeaked>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdPhase, bdOldConn, bdWinAlive, bdLeaked,
+                   gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
 
 BdDestroy ==
     /\ bdPhase \in {"AttachedW1", "AttachedW2"}
@@ -439,7 +489,68 @@ BdDestroy ==
             /\ UNCHANGED bdLeaked
        ELSE /\ bdLeaked' = (bdLeaked \/ bdWinAlive)
             /\ UNCHANGED <<bdWinAlive, bdOldConn, bdOpShown>>
-    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldHidden>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars, bdOldHidden,
+                   gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
+
+(* -------------------------------------------------------------------------
+   7. GraphicsMemory & WindowMemory Release Lifecycle (graphics_memory.py)
+   Phased after unrelated Win32 hotkey/event/composition slices settle so
+   BFS explores full hide/reshow/stop/timer interleavings without Cartesian blowup.
+   ------------------------------------------------------------------------- *)
+
+GmSliceReady ==
+    /\ hkState = "Exited"
+    /\ hkMainPhase = "Idle"
+    /\ evState = "Exited"
+    /\ compState = "ShutDown"
+    /\ alertGen = 1
+    /\ alertState \in {"Idle", "Dropped", "Closed"}
+    /\ bdPhase = "Destroyed"
+
+GmPopupHide ==
+    /\ GmSliceReady
+    /\ gmHookState = "Active"
+    /\ gmPhase = "Shown"
+    /\ gmPhase' = "Hidden"
+    /\ gmTimerPending' = (gmReleaseCount = 0 \/ ~FIX_GRAPHICS_MEM_TIMER_STOP)
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars,
+                   bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+                   gmHookState, gmLastReleasePhase, gmReleaseCount>>
+
+GmPopupReshow ==
+    /\ GmSliceReady
+    /\ gmHookState = "Active"
+    /\ gmPhase = "Hidden"
+    /\ gmPhase' = "Shown"
+    /\ gmTimerPending' = IF FIX_GRAPHICS_MEM_TIMER_STOP THEN FALSE ELSE gmTimerPending
+    /\ gmReleaseCount' = IF gmReleaseCount > 0 THEN 0 ELSE gmReleaseCount
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars,
+                   bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+                   gmHookState, gmLastReleasePhase>>
+
+GmStop ==
+    /\ GmSliceReady
+    /\ gmHookState = "Active"
+    /\ gmHookState' = "Stopped"
+    /\ gmPhase' = "Stopped"
+    /\ gmTimerPending' = IF FIX_GRAPHICS_MEM_TIMER_STOP THEN FALSE ELSE gmTimerPending
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars,
+                   bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+                   gmLastReleasePhase, gmReleaseCount>>
+
+GmTimerFire ==
+    /\ gmTimerPending
+    /\ gmTimerPending' = FALSE
+    /\ IF gmPhase = "Hidden" /\ gmReleaseCount = 0
+       THEN /\ gmLastReleasePhase' = "Hidden"
+            /\ gmReleaseCount' = 1
+       ELSE IF ~FIX_GRAPHICS_MEM_TIMER_STOP
+            THEN /\ gmLastReleasePhase' = gmPhase
+                 /\ gmReleaseCount' = IF gmReleaseCount < 2 THEN gmReleaseCount + 1 ELSE gmReleaseCount
+            ELSE UNCHANGED <<gmLastReleasePhase, gmReleaseCount>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertVars,
+                   bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
+                   gmHookState, gmPhase>>
 
 AllTerminal ==
     /\ hkState = "Exited"
@@ -450,6 +561,8 @@ AllTerminal ==
     /\ alertGen = 1
     /\ alertState \in {"Idle", "Dropped", "Closed"}
     /\ bdPhase = "Destroyed"
+    /\ gmHookState = "Stopped"
+    /\ ~gmTimerPending
 
 DoneStutter ==
     /\ AllTerminal
@@ -472,6 +585,7 @@ Next ==
     \/ CompCloseCompositor
     \/ CompCloseDQ
     \/ BarHide
+    \/ BarApplyConfigFail
     \/ BarClose
     \/ AlertQueue
     \/ AlertShow
@@ -480,6 +594,10 @@ Next ==
     \/ BdAttachW2
     \/ BdOldWindowHide
     \/ BdDestroy
+    \/ GmPopupHide
+    \/ GmPopupReshow
+    \/ GmStop
+    \/ GmTimerFire
     \/ DoneStutter
 
 Spec ==
@@ -506,6 +624,8 @@ Spec ==
     /\ WF_vars(BdAttachW2)
     /\ WF_vars(BdOldWindowHide)
     /\ WF_vars(BdDestroy)
+    /\ WF_vars(GmStop)
+    /\ WF_vars(GmTimerFire)
 
 (* -------------------------------------------------------------------------
    Safety Invariants
@@ -538,6 +658,13 @@ NoBackdropCrossWindowClobber ==
 
 NoBackdropLeakOnDestroy ==
     ~bdLeaked
+
+NoGraphicsReleaseAfterStopOrReshow ==
+    /\ gmLastReleasePhase \in {"None", "Hidden"}
+    /\ gmReleaseCount <= 1
+
+BarConfigMatchesRendered ==
+    barCfgVer = barRenderedVer
 
 (* -------------------------------------------------------------------------
    Temporal Liveness Property

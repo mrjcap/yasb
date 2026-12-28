@@ -140,9 +140,10 @@ class Addons(QObject):
         self._writes: set[threading.Thread] = set()
         # Counts checkLink calls, as only the last one's answer is sent
         self._checks = 0
-        # Monotonic epoch (per refresh) and per-addon request counters so stale loadReadme replies are dropped
+        # Monotonic epoch (per refresh) and per-addon/per-author request counters so stale replies are dropped
         self._readme_epoch = 0
         self._readme_reqs: dict[str, int] = {}
+        self._author_reqs: dict[str, int] = {}
         # Monotonic token for installed() scans so slower threads never overwrite newer state
         self._scan_lock = threading.Lock()
         self._scan_seq = 0
@@ -279,6 +280,7 @@ class Addons(QObject):
         self._readme_epoch += 1
         epoch = self._readme_epoch
         self._readme_reqs.clear()
+        self._author_reqs.clear()
         self._pending_updates.clear()
         operations.forget_index()
 
@@ -582,30 +584,65 @@ class Addons(QObject):
 
     @pyqtSlot(str)
     def loadAuthor(self, author: str) -> None:
-        self._emit_placeholder(author, "loading")
-        self._run(partial(self._read_statistics, author), lambda _error: self._emit_placeholder(author, "missing"))
-        self._run(partial(self._read_avatar, author), lambda _error: self.avatarLoaded.emit(author, ""))
+        req = self._author_reqs.get(author, 0) + 1
+        self._author_reqs[author] = req
+        epoch = self._readme_epoch
+        addons_snapshot = list(self._addons)
 
-    def _read_statistics(self, author: str) -> Callable[[], None]:
+        def is_current() -> bool:
+            return epoch == self._readme_epoch and self._author_reqs.get(author) == req
+
+        def emit_stats(payload: dict[str, Any]) -> None:
+            if is_current():
+                self.statisticsLoaded.emit(author, payload)
+
+        def emit_avatar(uri: str) -> None:
+            if is_current():
+                self.avatarLoaded.emit(author, uri)
+
+        self._emit_placeholder(author, "loading", addons_snapshot, emit_stats)
+        self._run(
+            partial(self._read_statistics, author, addons_snapshot, emit_stats),
+            lambda _error: self._emit_placeholder(author, "missing", addons_snapshot, emit_stats),
+        )
+        self._run(partial(self._read_avatar, author, emit_avatar), lambda _error: emit_avatar(""))
+
+    def _read_statistics(
+        self,
+        author: str,
+        addons_snapshot: list[dict[str, Any]],
+        emit_stats: Callable[[dict[str, Any]], None],
+    ) -> Callable[[], None]:
         try:
-            found = author_statistics(author, self._addons, statistics())
+            found = author_statistics(author, addons_snapshot, statistics())
         except _FAILED as e:
             logging.warning("Could not read the installs of %s's addons: %s", author, e)
-            return partial(self._emit_placeholder, author, "missing")
-        return partial(self.statisticsLoaded.emit, author, {**found, "status": "ready"})
+            return partial(self._emit_placeholder, author, "missing", addons_snapshot, emit_stats)
+        return partial(emit_stats, {**found, "status": "ready"})
 
-    def _emit_placeholder(self, author: str, status: str) -> None:
-        addons = [addon for addon in self._addons if addon["author"] == author]
+    def _emit_placeholder(
+        self,
+        author: str,
+        status: str,
+        addons_snapshot: list[dict[str, Any]] | None = None,
+        emit_stats: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        source_addons = self._addons if addons_snapshot is None else addons_snapshot
+        addons = [addon for addon in source_addons if addon["author"] == author]
         found = author_statistics(author, addons, {"updated": str(date.today()), "addons": {}})
-        self.statisticsLoaded.emit(author, {**found, "status": status})
+        payload = {**found, "status": status}
+        if emit_stats is not None:
+            emit_stats(payload)
+        else:
+            self.statisticsLoaded.emit(author, payload)
 
-    def _read_avatar(self, author: str) -> Callable[[], None]:
+    def _read_avatar(self, author: str, emit_avatar: Callable[[str], None]) -> Callable[[], None]:
         try:
             found = avatar(author).as_uri()
-        except OSError as e:
+        except (OSError, ValueError) as e:
             logging.info("Could not read the picture of %s: %s", author, e)
             found = ""
-        return partial(self.avatarLoaded.emit, author, found)
+        return partial(emit_avatar, found)
 
     @pyqtSlot(str)
     def openFolder(self, folder: str) -> None:

@@ -199,7 +199,7 @@ class GitHubDataManager:
     @classmethod
     def get_profile(cls) -> dict[str, Any]:
         with cls._lock:
-            return cls._profile
+            return cls._profile.copy()
 
     @classmethod
     def get_state(cls) -> tuple[bool, str, bool]:
@@ -303,20 +303,35 @@ class GitHubDataManager:
     def fetch_profile(cls) -> None:
         with cls._lock:
             token = cls._token
-            if not token or cls._profile_request == cls._request:
+            if not token or cls._rejected or cls._profile_request == cls._request:
                 return
-            cls._profile_request = cls._request
-        threading.Thread(target=cls._fetch_profile, args=(token,), daemon=True).start()
+            session = cls._token_session
+            req = cls._request
+            cls._profile_request = req
+        try:
+            threading.Thread(target=cls._fetch_profile, args=(token, session, req), daemon=True).start()
+        except BaseException:
+            with cls._lock:
+                if session == cls._token_session and cls._profile_request == req:
+                    cls._profile_request = 0
+            raise
 
     @classmethod
-    def _fetch_profile(cls, token: str) -> None:
+    def _fetch_profile(cls, token: str, session: int | None = None, req: int | None = None) -> None:
         try:
             profile = cls._get_profile(token)
         except Exception as e:
             logging.error("GitHubDataManager error fetching the profile: %s", e)
+            with cls._lock:
+                if (session is None or session == cls._token_session) and (req is None or cls._profile_request == req):
+                    cls._profile_request = 0
             return
         with cls._lock:
-            if token != cls._token:
+            if (
+                token != cls._token
+                or cls._rejected
+                or (session is not None and session != cls._token_session)
+            ):
                 return
             cls._profile = profile
         cls._notify()

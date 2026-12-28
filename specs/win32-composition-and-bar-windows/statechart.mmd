@@ -36,3 +36,11 @@ stateDiagram-v2
         AttachedW1 --> Destroyed : BdDestroy
         AttachedW2 --> Destroyed : BdDestroy
     }
+    state "GraphicsMemory & WindowMemory (graphics_memory.py)" as GM {
+        [*] --> GmShown
+        GmShown --> GmHidden : GmPopupHide [arm _release_timer]
+        GmHidden --> GmShown : GmPopupReshow [stop _release_timer]
+        GmHidden --> GmHidden : GmTimerFire [release once]
+        GmShown --> GmStopped : GmStop [unhook & stop timers]
+        GmHidden --> GmStopped : GmStop [unhook & stop timers]
+    }

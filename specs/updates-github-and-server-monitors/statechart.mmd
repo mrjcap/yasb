@@ -31,6 +31,10 @@ stateDiagram-v2
             GHSyncingRead --> GHIdle: _sync finally [session == _token_session]
             GHSyncingRead --> GHWedged: Thread.start() error [FORBIDDEN: RollbackOnThreadStartError=FALSE]
             GHIdle --> GHIdle: set_token(new) [bump _request & _token_session, reset state]
+            GHIdle --> GHFetchingProfile: fetch_profile() [!_rejected]
+            GHFetchingProfile --> GHIdle: _fetch_profile ok [session matches && !_rejected]
+            GHFetchingProfile --> GHIdle: _fetch_profile err [clear _profile_request for retry]
+            GHFetching --> GHRejected: HTTP 401 [clear _profile & _profile_request]
 
             OAuthIdle --> OAuthPolling: signIn() [bump _auth_session]
             OAuthPolling --> OAuthIdle: cancelSignIn() / destroy [bump _auth_session]

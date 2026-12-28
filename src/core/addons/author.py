@@ -1,6 +1,7 @@
 """Statistics and avatar for the author page."""
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import date, timedelta
 from itertools import batched
@@ -13,6 +14,17 @@ from settings import YASB_ADDONS_MIRROR
 
 STATS_URL = f"{YASB_ADDONS_MIRROR}/stats.json"
 AVATAR_EVERY = 7 * 24 * 60 * 60
+_AUTHOR_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_RESERVED_NAMES: frozenset[str] = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{n}" for n in range(1, 10)}
+    | {f"LPT{n}" for n in range(1, 10)}
+)
+
+
+def is_valid_author(author: str) -> bool:
+    """Return True when author is a valid single-segment GitHub login safe for cache file paths."""
+    return bool(_AUTHOR_NAME.fullmatch(author)) and author.upper() not in _RESERVED_NAMES
 
 
 def _stats(data: bytes) -> dict[str, Any]:
@@ -25,6 +37,8 @@ def statistics() -> dict[str, Any]:
 
 
 def avatar(author: str) -> Path:
+    if not is_valid_author(author):
+        raise ValueError(f"invalid author name: {author!r}")
     file = f"addons/avatars/{author}.png"
     kept(f"{GITHUB}{author}.png?size=168", file, AVATAR_EVERY, bytes)
     return app_data_path(file)

@@ -63,6 +63,7 @@ stateDiagram-v2
         DescRunning --> DescIdle : "finished [_retire_desc_worker() + deleteLater()]"
         DescRunning --> DescShutdownPinned : "shutdown() wait(2000) timeout [keep pinned until finished]"
         DescShutdownPinned --> DescIdle : "finished [_retire_desc_worker() + deleteLater()]"
+        DescIdle --> DescIdle : "AppsProvider.shutdown() [disconnect AppDescriptions.changed (QLSYS-007)]"
         note right of DescShutdownPinned
             Forbidden - dropping last QThread ref while
             running causing 0xC0000409 fatal abort (QLSYS-006).

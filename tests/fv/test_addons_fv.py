@@ -253,3 +253,85 @@ def test_addons_003_update_all_deduplicates_case_variant_ids(
 
     addons.updateAll()
     assert started == ["author.other"]
+
+
+def test_addons_009_stale_load_author_dropped_after_newer_load_or_refresh(
+    qapp: QGuiApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADDONS-009: Stale loadAuthor() worker responses are dropped after a newer loadAuthor or refresh."""
+    from core.addons import window as addons_win
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    call_count = 0
+    call_lock = threading.Lock()
+
+    def fake_statistics() -> dict[str, Any]:
+        nonlocal call_count
+        with call_lock:
+            call_count += 1
+            n = call_count
+        if n == 1:
+            first_entered.set()
+            release_first.wait(timeout=3.0)
+            return {
+                "updated": "2026-12-17",
+                "addons": {"alice.w": {"installs": 1, "updates": 0, "days": {}}},
+            }
+        return {
+            "updated": "2026-12-17",
+            "addons": {"alice.w": {"installs": 99, "updates": 0, "days": {}}},
+        }
+
+    def fake_avatar(author: str) -> Path:
+        p = tmp_path / f"{author}.png"
+        p.write_bytes(b"png")
+        return p
+
+    monkeypatch.setattr(addons_win, "statistics", fake_statistics)
+    monkeypatch.setattr(addons_win, "avatar", fake_avatar)
+
+    addons = Addons()
+    addons._addons = [{"id": "alice.w", "author": "alice", "released": "2026-12-01"}]
+    seen_ready: list[int] = []
+    addons.statisticsLoaded.connect(
+        lambda _author, payload: seen_ready.append(payload["installs"]) if payload.get("status") == "ready" else None
+    )
+
+    addons.loadAuthor("alice")
+    assert first_entered.wait(timeout=2.0)
+
+    # Trigger second loadAuthor("alice") while the first is still blocked
+    addons.loadAuthor("alice")
+    for _ in range(100):
+        if seen_ready:
+            break
+        wait(20)
+    assert seen_ready == [99]
+
+    # Release stale first worker -> must be fenced and NOT overwrite with installs=1
+    release_first.set()
+    wait(100)
+    assert seen_ready == [99]
+
+
+@pytest.mark.parametrize("bad_author", ["../evil", "..\\evil", "a/b", "CON", "nul", "COM1", "", "john.doe"])
+def test_addons_010_avatar_rejects_traversal_and_reserved_windows_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_author: str
+) -> None:
+    """ADDONS-010: author.avatar() rejects path traversal, nested paths, and Windows device names."""
+    from core.addons.author import avatar
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    called = False
+
+    def fail_download(_url: str) -> bytes:
+        nonlocal called
+        called = True
+        return b"should not download"
+
+    monkeypatch.setattr(operations, "download", fail_download)
+    with pytest.raises(ValueError, match="invalid author name"):
+        avatar(bad_author)
+    assert called is False

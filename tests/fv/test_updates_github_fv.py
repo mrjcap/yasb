@@ -368,3 +368,87 @@ def test_ugs006_server_check_feed_stops_after_emit_and_rolls_back_worker_error(
         assert feed2._timer.isActive()
     finally:
         feed2.leave(user2)
+
+
+# ---------------------------------------------------------------------------
+# UGS-007: GitHubDataManager.fetch_profile() session/rejected fence & retry rollback
+# ---------------------------------------------------------------------------
+
+
+def test_ugs007_github_fetch_profile_fenced_on_reject_switch_and_recovers_after_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.services.github.api import GitHubDataManager
+
+    # Save & restore manager class state
+    saved = (
+        GitHubDataManager._token,
+        GitHubDataManager._token_session,
+        GitHubDataManager._request,
+        GitHubDataManager._rejected,
+        GitHubDataManager._profile,
+        GitHubDataManager._profile_request,
+    )
+    try:
+        GitHubDataManager._token = "tok_a"
+        GitHubDataManager._token_session = 10
+        GitHubDataManager._request = 5
+        GitHubDataManager._rejected = False
+        GitHubDataManager._profile = {}
+        GitHubDataManager._profile_request = 0
+
+        # 1. Transient _get_profile error unlocks _profile_request so retry succeeds
+        calls = 0
+
+        def flaky_get_profile(token: str) -> dict[str, Any]:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError("temporary network glitch")
+            return {"login": f"user_{token}"}
+
+        monkeypatch.setattr(GitHubDataManager, "_get_profile", classmethod(lambda cls, tok: flaky_get_profile(tok)))
+        GitHubDataManager._fetch_profile("tok_a", session=10, req=5)
+        assert GitHubDataManager._profile_request == 0
+        assert GitHubDataManager.get_profile() == {}
+
+        # 2. Rejected token prevents stale in-flight _fetch_profile from resurrecting _profile
+        GitHubDataManager._rejected = True
+        GitHubDataManager._fetch_profile("tok_a", session=10, req=5)
+        assert GitHubDataManager.get_profile() == {}
+
+        # 3. ABA token switch (tok_a session 10 -> tok_b -> tok_a session 12) drops stale session 10 response
+        GitHubDataManager._rejected = False
+        GitHubDataManager._token_session = 12
+        GitHubDataManager._fetch_profile("tok_a", session=10, req=5)
+        assert GitHubDataManager.get_profile() == {}
+
+        # 4. Matching session & non-rejected commits profile and get_profile returns a shallow copy
+        GitHubDataManager._fetch_profile("tok_a", session=12, req=5)
+        prof = GitHubDataManager.get_profile()
+        assert prof == {"login": "user_tok_a"}
+        prof["login"] = "mutated_locally"
+        assert GitHubDataManager.get_profile() == {"login": "user_tok_a"}
+
+        # 5. Thread.start failure rolls back _profile_request so retries are not wedged
+        class _FailThread:
+            def __init__(self, *_a: Any, **_kw: Any) -> None:
+                pass
+
+            def start(self) -> None:
+                raise RuntimeError("cannot spawn thread")
+
+        monkeypatch.setattr("core.services.github.api.threading.Thread", _FailThread)
+        GitHubDataManager._profile_request = 0
+        with pytest.raises(RuntimeError, match="cannot spawn thread"):
+            GitHubDataManager.fetch_profile()
+        assert GitHubDataManager._profile_request == 0
+    finally:
+        (
+            GitHubDataManager._token,
+            GitHubDataManager._token_session,
+            GitHubDataManager._request,
+            GitHubDataManager._rejected,
+            GitHubDataManager._profile,
+            GitHubDataManager._profile_request,
+        ) = saved

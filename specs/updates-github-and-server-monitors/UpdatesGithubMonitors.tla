@@ -14,6 +14,7 @@
     - RollbackOnThreadStartError  (UGS-004: github/api.py:260,313,389)
     - ReCheckAuthSessionAfterEmit (UGS-005: github/notifications.py:363)
     - ServerCheckStopAndRollback  (UGS-006: server_monitor/service.py:85)
+    - GuardProfileSessionFence    (UGS-007: github/api.py:290-335 fetch_profile/_fetch_profile session+rejected fence & retry rollback)
 
   REFINEMENT MAPPING:
     Variables -> Source state (verified against repo HEAD):
@@ -23,10 +24,11 @@
       - updLeakedResource, updErrInjected :
                                    Win32 Job Object / ConPTY handle cleanup witness & fault budget
                                    (scoop.py:41-120; winget.py:50-165)
-      - ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen :
+      - ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen,
+        ghRejected, ghProfileOwner, ghProfileWorker, ghProfileReqGen, ghProfileReqLocked :
                                    GitHubDataManager._token_session, _fetch_running, _request,
-                                   _syncing_read_counts, _syncing_mark_all_count
-                                   (src/core/services/github/api.py:140-412)
+                                   _syncing_read_counts, _syncing_mark_all_count, _rejected,
+                                   _profile, _profile_request (src/core/services/github/api.py:55-345)
       - ghReadPreserved, ghErrInjected :
                                    Optimistic-read preservation flag & thread-start fault budget
       - oauthState, oauthStaleSave :
@@ -59,7 +61,8 @@ CONSTANTS
     CleanupResourcesOnError,
     RollbackOnThreadStartError,
     ReCheckAuthSessionAfterEmit,
-    ServerCheckStopAndRollback
+    ServerCheckStopAndRollback,
+    GuardProfileSessionFence
 
 Feeds == {"f1", "f2"}
 CheckGens == {1, 2}
@@ -85,6 +88,11 @@ VARIABLES
     ghSyncGen,            \* 0 (none) or 1..2 (token gen of in-flight sync)
     ghReadPreserved,      \* BOOLEAN (TRUE unless stale fetch overwrites optimistic read)
     ghErrInjected,        \* BOOLEAN (bounds thread-start fault injection)
+    ghRejected,           \* BOOLEAN (GitHubDataManager._rejected after HTTP 401)
+    ghProfileOwner,       \* 0 (empty) or 1..2 (token_session whose profile is cached in _profile)
+    ghProfileWorker,      \* BOOLEAN (_fetch_profile daemon thread in flight)
+    ghProfileReqGen,      \* 0 (none) or 1..2 (token_session captured by in-flight _fetch_profile)
+    ghProfileReqLocked,   \* BOOLEAN (_profile_request == _request, gating retries)
     oauthState,           \* "Idle" | "Polling" | "Done"
     oauthStaleSave,       \* BOOLEAN (re-entrant authChanged saved stale token)
 
@@ -100,12 +108,14 @@ vars == <<
     updInstalling, updLeakedResource, updErrInjected,
     ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen,
     ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected,
+    ghRejected, ghProfileOwner, ghProfileWorker, ghProfileReqGen, ghProfileReqLocked,
     oauthState, oauthStaleSave,
     smState, smLoading, smWorkerRunning, smPostStopSpawn, smErrInjected
 >>
 
 updVars == <<updPhase, updAlive, updActiveCheckGen, updWorkers, updWaiters, updInstalling, updLeakedResource, updErrInjected>>
-ghVars == <<ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave>>
+ghVars == <<ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghRejected, ghProfileOwner, ghProfileWorker, ghProfileReqGen, ghProfileReqLocked, oauthState, oauthStaleSave>>
+ghProfVars == <<ghRejected, ghProfileOwner, ghProfileWorker, ghProfileReqGen, ghProfileReqLocked>>
 smVars == <<smState, smLoading, smWorkerRunning, smPostStopSpawn, smErrInjected>>
 
 (* -------------------------------------------------------------------------
@@ -130,6 +140,11 @@ Init ==
     /\ ghSyncGen = 0
     /\ ghReadPreserved = TRUE
     /\ ghErrInjected = FALSE
+    /\ ghRejected = FALSE
+    /\ ghProfileOwner = 0
+    /\ ghProfileWorker = FALSE
+    /\ ghProfileReqGen = 0
+    /\ ghProfileReqLocked = FALSE
     /\ oauthState = "Idle"
     /\ oauthStaleSave = FALSE
     /\ smState = "Idle"
@@ -230,7 +245,7 @@ GhStartFetch ==
     /\ ghFetchRunning' = TRUE
     /\ ghFetchWorker' = TRUE
     /\ ghFetchReqGen' = ghTokenGen
-    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthState, oauthStaleSave, smVars>>
 
 GhFinishFetch ==
     /\ ghFetchWorker
@@ -239,7 +254,22 @@ GhFinishFetch ==
        THEN /\ ghFetchRunning' = FALSE
             /\ ghFetchReqGen' = 0
        ELSE UNCHANGED <<ghFetchRunning, ghFetchReqGen>>
-    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthState, oauthStaleSave, smVars>>
+
+(* Notification fetch gets HTTP 401: sets _rejected and clears _profile + _profile_request. *)
+GhRejectToken ==
+    /\ updPhase = "Done"
+    /\ smState = "Stopped"
+    /\ ghFetchWorker
+    /\ ghFetchReqGen = ghTokenGen
+    /\ ~ghRejected
+    /\ ghFetchWorker' = FALSE
+    /\ ghFetchRunning' = FALSE
+    /\ ghFetchReqGen' = 0
+    /\ ghRejected' = TRUE
+    /\ ghProfileOwner' = 0
+    /\ ghProfileReqLocked' = FALSE
+    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfileWorker, ghProfileReqGen, oauthState, oauthStaleSave, smVars>>
 
 (* Thread.start() failure during fetch_notifications(). *)
 GhFetchStartError ==
@@ -249,14 +279,44 @@ GhFetchStartError ==
     /\ ghFetchRunning' = IF RollbackOnThreadStartError THEN FALSE ELSE TRUE
     /\ ghFetchWorker' = FALSE
     /\ ghFetchReqGen' = 0
-    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghProfVars, oauthState, oauthStaleSave, smVars>>
+
+(* Profile fetch lifecycle (upstream 7c51cbc2 + UGS-007 session/rejected fence & retry rollback).
+   Phased after unrelated updates/server_monitor slices finish so BFS stays compact while
+   preserving full interleaving with GitHub notification fetch, 401 reject, and token switch. *)
+GhStartProfile ==
+    /\ updPhase = "Done"
+    /\ smState = "Stopped"
+    /\ ~ghProfileWorker
+    /\ ~ghProfileReqLocked
+    /\ (GuardProfileSessionFence => ~ghRejected)
+    /\ ghProfileWorker' = TRUE
+    /\ ghProfileReqGen' = ghTokenGen
+    /\ ghProfileReqLocked' = TRUE
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghRejected, ghProfileOwner, oauthState, oauthStaleSave, smVars>>
+
+GhProfileFinish ==
+    /\ ghProfileWorker
+    /\ ghProfileWorker' = FALSE
+    /\ ghProfileReqGen' = 0
+    /\ IF (~GuardProfileSessionFence \/ (ghProfileReqGen = ghTokenGen /\ ~ghRejected))
+       THEN ghProfileOwner' = ghProfileReqGen
+       ELSE UNCHANGED ghProfileOwner
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghRejected, ghProfileReqLocked, oauthState, oauthStaleSave, smVars>>
+
+GhProfileFail ==
+    /\ ghProfileWorker
+    /\ ghProfileWorker' = FALSE
+    /\ ghProfileReqGen' = 0
+    /\ ghProfileReqLocked' = IF GuardProfileSessionFence THEN FALSE ELSE ghProfileReqLocked
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghRejected, ghProfileOwner, oauthState, oauthStaleSave, smVars>>
 
 GhStartSync ==
     /\ ~ghSyncActive
     /\ ghSyncActive' = TRUE
     /\ ghSyncWorker' = TRUE
     /\ ghSyncGen' = ghTokenGen
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthState, oauthStaleSave, smVars>>
 
 GhFinishSync ==
     /\ ghSyncWorker
@@ -265,7 +325,7 @@ GhFinishSync ==
        THEN /\ ghSyncActive' = FALSE
             /\ ghSyncGen' = 0
        ELSE UNCHANGED <<ghSyncActive, ghSyncGen>>
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthState, oauthStaleSave, smVars>>
 
 (* Thread.start() failure during mark_as_read() / mark_all_as_read(). *)
 GhSyncStartError ==
@@ -275,7 +335,7 @@ GhSyncStartError ==
     /\ ghSyncActive' = IF RollbackOnThreadStartError THEN FALSE ELSE TRUE
     /\ ghSyncWorker' = FALSE
     /\ ghSyncGen' = 0
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, oauthState, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghReadPreserved, ghProfVars, oauthState, oauthStaleSave, smVars>>
 
 (* Token switch resets state and bumps monotonic session generation (ABA-safe). *)
 GhSwitchToken ==
@@ -285,25 +345,28 @@ GhSwitchToken ==
     /\ ghFetchReqGen' = 0
     /\ ghSyncActive' = FALSE
     /\ ghSyncGen' = 0
-    /\ UNCHANGED <<updVars, ghFetchWorker, ghSyncWorker, ghReadPreserved, ghErrInjected, oauthState, oauthStaleSave, smVars>>
+    /\ ghRejected' = FALSE
+    /\ ghProfileOwner' = 0
+    /\ ghProfileReqLocked' = FALSE
+    /\ UNCHANGED <<updVars, ghFetchWorker, ghSyncWorker, ghReadPreserved, ghErrInjected, ghProfileWorker, ghProfileReqGen, oauthState, oauthStaleSave, smVars>>
 
 (* OAuth Device Flow: signIn -> _receive_auth(success) with re-entrant authChanged. *)
 OAuthStart ==
     /\ oauthState = "Idle"
     /\ oauthState' = "Polling"
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthStaleSave, smVars>>
 
 OAuthReceiveSuccessNormal ==
     /\ oauthState = "Polling"
     /\ oauthState' = "Done"
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, oauthStaleSave, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfVars, oauthStaleSave, smVars>>
 
 (* Re-entrant cancelSignIn / token change / destroy during authChanged emit. *)
 OAuthReceiveSuccessReentrant ==
     /\ oauthState = "Polling"
     /\ oauthState' = "Done"
     /\ oauthStaleSave' = IF ReCheckAuthSessionAfterEmit THEN oauthStaleSave ELSE TRUE
-    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, smVars>>
+    /\ UNCHANGED <<updVars, ghTokenGen, ghFetchRunning, ghFetchWorker, ghFetchReqGen, ghSyncActive, ghSyncWorker, ghSyncGen, ghReadPreserved, ghErrInjected, ghProfVars, smVars>>
 
 (* -------------------------------------------------------------------------
    3. Server Monitor Subsystem Actions (ServerCheckFeed)
@@ -361,6 +424,7 @@ AllDone ==
     /\ ~updInstalling
     /\ ~ghFetchWorker
     /\ ~ghSyncWorker
+    /\ ~ghProfileWorker
     /\ oauthState = "Done"
     /\ smState = "Stopped"
     /\ ~smWorkerRunning
@@ -384,7 +448,11 @@ Next ==
     \/ UpdShutdown
     \/ GhStartFetch
     \/ GhFinishFetch
+    \/ GhRejectToken
     \/ GhFetchStartError
+    \/ GhStartProfile
+    \/ GhProfileFinish
+    \/ GhProfileFail
     \/ GhStartSync
     \/ GhFinishSync
     \/ GhSyncStartError
@@ -403,6 +471,7 @@ Fairness ==
     /\ (\A g \in CheckGens : WF_vars(UpdFinishCheck(g)))
     /\ WF_vars(UpdFinishInstall)
     /\ WF_vars(GhFinishFetch)
+    /\ WF_vars(GhProfileFinish)
     /\ WF_vars(GhFinishSync)
     /\ WF_vars(SmFinishFetch)
 
@@ -430,6 +499,11 @@ TypeOK ==
     /\ ghSyncGen \in 0..2
     /\ ghReadPreserved \in BOOLEAN
     /\ ghErrInjected \in BOOLEAN
+    /\ ghRejected \in BOOLEAN
+    /\ ghProfileOwner \in 0..2
+    /\ ghProfileWorker \in BOOLEAN
+    /\ ghProfileReqGen \in 0..2
+    /\ ghProfileReqLocked \in BOOLEAN
     /\ oauthState \in {"Idle", "Polling", "Done"}
     /\ oauthStaleSave \in BOOLEAN
     /\ smState \in {"Idle", "Checking", "Stopped"}
@@ -462,11 +536,19 @@ NoPostStopSpawnInv ==
 NoWedgedServerMonitorInv ==
     smLoading => smWorkerRunning
 
+(* UGS-007: Rejected or switched token never keeps/resurrects stale profile, and failed fetch unlocks retries. *)
+NoStaleOrRejectedProfileInv ==
+    (ghProfileOwner /= 0) => (~ghRejected /\ ghProfileOwner = ghTokenGen)
+
+NoWedgedProfileRetryInv ==
+    (ghProfileReqLocked /\ ~ghProfileWorker) => (ghProfileOwner = ghTokenGen /\ ~ghRejected)
+
 (* Every started worker/install eventually finishes and drains cleanly. *)
 WorkersEventuallyDrain ==
     /\ (updWorkers /= {} ~> updWorkers = {})
     /\ (updInstalling ~> ~updInstalling)
     /\ (ghFetchWorker ~> ~ghFetchWorker)
+    /\ (ghProfileWorker ~> ~ghProfileWorker)
     /\ (ghSyncWorker ~> ~ghSyncWorker)
     /\ (smWorkerRunning ~> ~smWorkerRunning)
 

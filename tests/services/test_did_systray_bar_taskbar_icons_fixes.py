@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock
 
 import pytest
 from PyQt6 import sip
@@ -791,8 +791,16 @@ def test_did22_icon_service_cached_snapshot_no_enumwindows_and_dead_pid_skip(
     # get_icon() for a dead ProcessIcon returns None without enqueuing a doomed background load
     monkeypatch.setattr(icon_service_mod, "CoInitialize", _const(0))
     monkeypatch.setattr(icon_service_mod, "CoUninitialize", _const(None))
-    load_mock = Mock(side_effect=AssertionError("_load must not be called for dead PID"))
-    monkeypatch.setattr(icon_service_mod, "_load", load_mock)
+    dead_pid_loads: list[Any] = []
+    orig_load: Any = icon_service_mod._load
+
+    def guarded_load(key: Any) -> Any:
+        if isinstance(key, ProcessIcon) and key.pid == 7002:
+            dead_pid_loads.append(key)
+            raise AssertionError("_load must not be called for dead PID")
+        return orig_load(key)
+
+    monkeypatch.setattr(icon_service_mod, "_load", guarded_load)
 
     svc = IconService()
     try:
@@ -802,6 +810,6 @@ def test_did22_icon_service_cached_snapshot_no_enumwindows_and_dead_pid_skip(
             assert svc._waiting == {}
             assert svc._shown == set()
         wait(30)
-        assert not load_mock.called
+        assert dead_pid_loads == []
     finally:
         svc._stop()

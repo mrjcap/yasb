@@ -22,6 +22,8 @@
     - GuardAtomicFilesList:              operations.py:120-158 (ADDONS-006, new_e01ca820)
     - GuardRecheckChangedOnUpdate:       window.py:470-508, operations.py:382-415,487-500,661-664 (ADDONS-007, new_e01ca820)
     - GuardReopenTeardownFence:          app.py:40-89,165-195  (ADDONS-008, new_e01ca820)
+    - GuardAuthorEpochFence:             window.py:590-630     (ADDONS-009, upstream 19f66518 loadAuthor epoch/req fence & snapshot)
+    - GuardAuthorNameSafe:               author.py:16-36       (ADDONS-010, upstream 19f66518 avatar(author) path-traversal & device-name validation)
 
   REFINEMENT MAPPING (verified against current workspace source & regression tests)
 
@@ -39,6 +41,7 @@
      - wroteFilesList, filesListState -> src/core/addons/operations.py:120-158 (.install.json atomic write & fail-closed changed())
      - userEdited, updPc, silentOverwrite -> src/core/addons/window.py:470-514 & operations.py:382-385,661-664 & AddonsWindow.qml:102-104,509-543
      - reopenPc, reopenLinkDropped, reopenLost -> src/core/addons/app.py:51-89,165-195 (single_instance_lock, _send_to_open_window, _start_reopen)
+     - authorEpoch, authorReqState, authorReqEpoch, authorShownEpoch, authorAvatarPath -> src/core/addons/window.py:590-630 & author.py:16-36 (loadAuthor fencing & avatar path safety)
 
   2. Actions -> source line ranges & atomicity justification:
      - StartInstall/BeginSwap/CommitSwap/SwapFailRollback* -> window.py:354-413 & operations.py:343-379 (GUI admission serialized on Qt thread; swap on worker)
@@ -69,7 +72,9 @@ CONSTANTS
     GuardUniqueSettingsTemp,
     GuardAtomicFilesList,
     GuardRecheckChangedOnUpdate,
-    GuardReopenTeardownFence
+    GuardReopenTeardownFence,
+    GuardAuthorEpochFence,
+    GuardAuthorNameSafe
 
 ReqIds == {"w_low", "w_up", "cfg"}
 WidgetIds == {"w_low", "w_up"}
@@ -116,7 +121,15 @@ VARIABLES
     \* reopen() teardown race (db160cdb)
     reopenPc,
     reopenLinkDropped,
-    reopenLost
+    reopenLost,
+    \* author page loadAuthor() epoch/req fence & avatar(author) path validation (19f66518)
+    authorEpoch,
+    authorReqState,
+    authorReqEpoch,
+    authorShownEpoch,
+    authorAvatarPath
+
+authorVars == <<authorEpoch, authorReqState, authorReqEpoch, authorShownEpoch, authorAvatarPath>>
 
 vars == <<
     busy, configBusy, reqPc, diskState, backupLost, backupPreserved, folderRace, configRace,
@@ -126,7 +139,8 @@ vars == <<
     linkState, linkDropped,
     settingsPc, settingsCollision,
     wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-    reopenPc, reopenLinkDropped, reopenLost
+    reopenPc, reopenLinkDropped, reopenLost,
+    authorEpoch, authorReqState, authorReqEpoch, authorShownEpoch, authorAvatarPath
 >>
 
 TypeOK ==
@@ -162,6 +176,11 @@ TypeOK ==
     /\ reopenPc \in {"running", "quitting", "pipe_closed", "spawned", "done"}
     /\ reopenLinkDropped \in BOOLEAN
     /\ reopenLost \in BOOLEAN
+    /\ authorEpoch \in 1..2
+    /\ authorReqState \in {"idle", "fetching", "done"}
+    /\ authorReqEpoch \in 0..2
+    /\ authorShownEpoch \in 0..2
+    /\ authorAvatarPath \in {"none", "safe", "escaped"}
 
 Init ==
     /\ busy = {}
@@ -196,6 +215,11 @@ Init ==
     /\ reopenPc = "running"
     /\ reopenLinkDropped = FALSE
     /\ reopenLost = FALSE
+    /\ authorEpoch = 1
+    /\ authorReqState = "idle"
+    /\ authorReqEpoch = 0
+    /\ authorShownEpoch = 0
+    /\ authorAvatarPath = "none"
 
 -----------------------------------------------------------------------------
 (* 1. Install / Update Concurrency & Staged Swap (window.py, operations.py) *)
@@ -229,7 +253,8 @@ StartInstall(r) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 BeginSwap(r) ==
@@ -244,7 +269,8 @@ BeginSwap(r) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 CommitSwap(r) ==
@@ -261,7 +287,8 @@ CommitSwap(r) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 SwapFailRollbackOk(r) ==
@@ -278,7 +305,8 @@ SwapFailRollbackOk(r) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 SwapFailRollbackFail(r) ==
@@ -297,7 +325,8 @@ SwapFailRollbackFail(r) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 -----------------------------------------------------------------------------
@@ -321,7 +350,8 @@ StartRefresh(i) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 RefreshScan(i) ==
@@ -339,7 +369,8 @@ RefreshScan(i) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 RefreshDeliver(i, outcome) ==
@@ -365,7 +396,8 @@ RefreshDeliver(i, outcome) ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 -----------------------------------------------------------------------------
@@ -383,7 +415,8 @@ ReceiveLinkBeforeAttach ==
         addonsState, addonsEpoch, catalogRegressed,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 AttachWindow ==
@@ -397,7 +430,8 @@ AttachWindow ==
         linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 ReceiveLinkAfterAttach ==
@@ -411,7 +445,8 @@ ReceiveLinkAfterAttach ==
         linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 CloseLinkServer ==
@@ -422,6 +457,7 @@ CloseLinkServer ==
     /\ \A s \in SetIds : settingsPc[s] = "done"
     /\ updPc = "updated"
     /\ reopenPc = "done"
+    /\ authorReqState = "done"
     /\ linkState' = "closed"
     /\ UNCHANGED <<
         busy, configBusy, reqPc, diskState, backupLost, backupPreserved, folderRace, configRace,
@@ -431,7 +467,8 @@ CloseLinkServer ==
         linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 -----------------------------------------------------------------------------
@@ -453,7 +490,8 @@ StageSettings(s) ==
         addonsState, addonsEpoch, catalogRegressed,
         linkState, linkDropped,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 ReplaceSettings(s) ==
@@ -467,7 +505,8 @@ ReplaceSettings(s) ==
         linkState, linkDropped,
         settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 -----------------------------------------------------------------------------
@@ -497,7 +536,8 @@ WriteFilesList ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         userEdited, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 UserEditAddon ==
@@ -513,7 +553,8 @@ UserEditAddon ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, updPc, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 \* operations.changed(folder) called on GUI thread / CLI before update().
@@ -534,7 +575,8 @@ CheckChanged ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 \* Worker runs update() -> shutil.rmtree(folder) after changed() returned False.
@@ -556,7 +598,8 @@ RunUpdateUnconfirmed ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, userEdited,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 ConfirmPromptedUpdate ==
@@ -572,7 +615,8 @@ ConfirmPromptedUpdate ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, silentOverwrite,
-        reopenPc, reopenLinkDropped, reopenLost
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 -----------------------------------------------------------------------------
@@ -592,7 +636,8 @@ TriggerReopen ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenLinkDropped, reopenLost
+        reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 ClosePipeBeforeUnlock ==
@@ -606,7 +651,8 @@ ClosePipeBeforeUnlock ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenLinkDropped, reopenLost
+        reopenLinkDropped, reopenLost,
+        authorVars
        >>
 
 DeepLinkDuringTeardown ==
@@ -625,7 +671,8 @@ DeepLinkDuringTeardown ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenLost
+        reopenLost,
+        authorVars
        >>
 
 SpawnReopenProcess ==
@@ -640,7 +687,8 @@ SpawnReopenProcess ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenLinkDropped
+        reopenLinkDropped,
+        authorVars
        >>
 
 ReopenComplete ==
@@ -654,7 +702,67 @@ ReopenComplete ==
         linkState, linkDropped,
         settingsPc, settingsCollision,
         wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
-        reopenLinkDropped, reopenLost
+        reopenLinkDropped, reopenLost,
+        authorVars
+       >>
+
+-----------------------------------------------------------------------------
+(* 7. [19f66518] Author Page loadAuthor() Fencing & avatar() Path Safety   *)
+-----------------------------------------------------------------------------
+
+AuthorStartLoad ==
+    /\ CoreSettled
+    /\ updPc = "updated"
+    /\ reopenPc = "done"
+    /\ authorReqState = "idle"
+    /\ authorReqState' = "fetching"
+    /\ authorReqEpoch' = authorEpoch
+    /\ authorAvatarPath' = IF GuardAuthorNameSafe THEN "safe" ELSE "escaped"
+    /\ UNCHANGED <<
+        busy, configBusy, reqPc, diskState, backupLost, backupPreserved, folderRace, configRace,
+        refreshPc, catalogEpoch, refEpoch, refScanSeq, refSawDisk,
+        scanSeq, installedSeq, installedView, installedRegressed,
+        addonsState, addonsEpoch, catalogRegressed,
+        linkState, linkDropped,
+        settingsPc, settingsCollision,
+        wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorEpoch, authorShownEpoch
+       >>
+
+AuthorRefreshBump ==
+    /\ authorReqState = "fetching"
+    /\ authorEpoch = 1
+    /\ authorEpoch' = 2
+    /\ authorShownEpoch' = 2
+    /\ UNCHANGED <<
+        busy, configBusy, reqPc, diskState, backupLost, backupPreserved, folderRace, configRace,
+        refreshPc, catalogEpoch, refEpoch, refScanSeq, refSawDisk,
+        scanSeq, installedSeq, installedView, installedRegressed,
+        addonsState, addonsEpoch, catalogRegressed,
+        linkState, linkDropped,
+        settingsPc, settingsCollision,
+        wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorReqState, authorReqEpoch, authorAvatarPath
+       >>
+
+AuthorDeliverResult ==
+    /\ authorReqState = "fetching"
+    /\ authorReqState' = "done"
+    /\ IF (~GuardAuthorEpochFence \/ authorReqEpoch = authorEpoch)
+       THEN authorShownEpoch' = authorReqEpoch
+       ELSE UNCHANGED authorShownEpoch
+    /\ UNCHANGED <<
+        busy, configBusy, reqPc, diskState, backupLost, backupPreserved, folderRace, configRace,
+        refreshPc, catalogEpoch, refEpoch, refScanSeq, refSawDisk,
+        scanSeq, installedSeq, installedView, installedRegressed,
+        addonsState, addonsEpoch, catalogRegressed,
+        linkState, linkDropped,
+        settingsPc, settingsCollision,
+        wroteFilesList, filesListState, userEdited, updPc, silentOverwrite,
+        reopenPc, reopenLinkDropped, reopenLost,
+        authorEpoch, authorReqEpoch, authorAvatarPath
        >>
 
 -----------------------------------------------------------------------------
@@ -669,6 +777,7 @@ AllDone ==
     /\ \A s \in SetIds : settingsPc[s] = "done"
     /\ updPc = "updated"
     /\ reopenPc = "done"
+    /\ authorReqState = "done"
 
 DoneStutter ==
     /\ AllDone
@@ -702,6 +811,9 @@ Next ==
     \/ DeepLinkDuringTeardown
     \/ SpawnReopenProcess
     \/ ReopenComplete
+    \/ AuthorStartLoad
+    \/ AuthorRefreshBump
+    \/ AuthorDeliverResult
     \/ DoneStutter
 
 Fairness ==
@@ -728,6 +840,8 @@ Fairness ==
     /\ WF_vars(ClosePipeBeforeUnlock)
     /\ WF_vars(SpawnReopenProcess)
     /\ WF_vars(ReopenComplete)
+    /\ WF_vars(AuthorStartLoad)
+    /\ WF_vars(AuthorDeliverResult)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -745,6 +859,8 @@ NoSettingsTempCollInv     == ~settingsCollision
 NoSilentUserEditOverwriteInv == ~silentOverwrite
 NoReopenLinkDropInv       == ~reopenLinkDropped
 NoReopenTimeoutLossInv    == ~reopenLost
+NoStaleAuthorClobberInv   == (authorEpoch = 2 /\ authorShownEpoch > 0) => authorShownEpoch = 2
+NoAuthorAvatarEscapeInv   == authorAvatarPath /= "escaped"
 
 EventuallyAllSettled      == <>[]AllDone
 EventuallyLinkDelivered   == <>(linkState \in {"delivered", "closed"})

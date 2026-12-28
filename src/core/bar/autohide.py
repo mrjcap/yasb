@@ -112,8 +112,8 @@ class AutoHideManager(QObject):
 
     def _belongs_to_bar(self, window: QWindow) -> bool:
         seen: set[int] = set()
-        current: QWindow | None = window
-        while current is not None and id(current) not in seen:
+        current = window
+        while id(current) not in seen:
             seen.add(id(current))
             if (
                 current.property("ownerBar") is self.bar

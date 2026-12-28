@@ -12,7 +12,7 @@ stateDiagram-v2
         ReloadWaiting --> Closing: ExitingWin [exitingEvt set && !timeoutEvt]
         Running --> Closing: ExitApp [exit_application]
         MenuOpen --> Closing: ExitApp [dismiss_menu WM_CANCELMODE]
-        Closing --> Destroyed: CleanupAndDeleteEngine [watcher.stop, tray.close, bars.shutdown, addon delete]
+        Closing --> Destroyed: CleanupAndDeleteEngine [watcher.stop, graphics_memory.stop, tray.close, bars.shutdown, addon delete]
         Destroyed --> [*]
     }
 

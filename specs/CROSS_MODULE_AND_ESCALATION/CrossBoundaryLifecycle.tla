@@ -33,6 +33,10 @@
          src/core/qml/Yasb/Widgets/PowerMenu/PowerMenu.qml:221-224  (Component.onDestruction stops fadeIn/fadeOut, clears pending)
          src/core/qml/Yasb/Widgets/QuickLaunch/ColorPicker.qml:29-33 (stop() & Component.onDestruction)
          src/core/qml/Yasb/Cloud/CloudWindow.qml:48-53              (onClosing stops searchDelay, calls cloud.shutdown())
+    8. YASBApplication Shutdown <-> Upstream GraphicsMemory & AppDescriptions Singletons (2e5cf2dd):
+         src/core/app/application.py:67-68,167-212                  (_graphics_memory.stop() before bars.shutdown()/close_windows())
+         src/core/bar/graphics_memory.py:18-115                     (SetWinEventHook + WindowMemory._release_timer stop())
+         src/core/services/quick_launch/providers/apps.py:290-370   (AppDescriptions aboutToQuit -> shutdown() & worker pin)
 
   Variables -> implementation state:
     appPhase          -> controller._shutting_down / QCoreApplication.aboutToQuit phase
@@ -73,6 +77,7 @@ CONSTANTS
     GuardNewSingletonsTeardown,
     GuardIconThemeEpochFence,
     GuardQmlPopupOverlayTeardown,
+    GuardUpstreamSingletonsTeardown,
     MaxGen
 
 LockSet == {"AppLock", "CliLock"}
@@ -104,7 +109,8 @@ VARIABLES
     batIconInFlight,    \* BOOLEAN
     staleIconPoisonBug, \* BOOLEAN
     qmlOverlayState,    \* "Closed" | "Open" | "Drained"
-    qmlOverlayTeardownFault \* BOOLEAN
+    qmlOverlayTeardownFault, \* BOOLEAN
+    upstreamHookState   \* "Active" | "Stopped" | "HookOpenAfterShutdown"
 
 vars == <<
     appPhase, watcherState, cliState, cliCmdInFlight, cliStoppedAfterApp,
@@ -113,7 +119,8 @@ vars == <<
     appBarLeaked, lockOwner,
     newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
     staleIconPoisonBug,
-    qmlOverlayState, qmlOverlayTeardownFault
+    qmlOverlayState, qmlOverlayTeardownFault,
+    upstreamHookState
 >>
 
 TypeOK ==
@@ -142,6 +149,7 @@ TypeOK ==
     /\ staleIconPoisonBug \in BOOLEAN
     /\ qmlOverlayState \in {"Closed", "Open", "Drained"}
     /\ qmlOverlayTeardownFault \in BOOLEAN
+    /\ upstreamHookState \in {"Active", "Stopped", "HookOpenAfterShutdown"}
 
 Init ==
     /\ appPhase = "Running"
@@ -169,6 +177,7 @@ Init ==
     /\ staleIconPoisonBug = FALSE
     /\ qmlOverlayState = "Closed"
     /\ qmlOverlayTeardownFault = FALSE
+    /\ upstreamHookState = "Active"
 
 (* CLI command dispatch & reload racing shutdown *)
 CliRecvCmd ==
@@ -183,7 +192,8 @@ CliRecvCmd ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 CliFinishCmd ==
@@ -201,7 +211,8 @@ CliFinishCmd ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* ConfigWatcher reload event racing Watcher.stop() *)
@@ -218,7 +229,8 @@ WatcherConfigModified ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* Systray broadcast_taskbar_created -> AppBarManager.suppress() / QTimer(0) unsuppress() *)
@@ -237,7 +249,8 @@ SystraySuppressAppBar ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 AppBarUnsuppressTimer ==
@@ -252,7 +265,8 @@ AppBarUnsuppressTimer ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* Background WinRT / Hardware / Worker / DND async cycle *)
@@ -269,7 +283,8 @@ BgStartWork ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 BgFinishCommit ==
@@ -289,7 +304,8 @@ BgFinishCommit ==
         eventBusState, mutexHeld, appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* Ordered global shutdown sequence *)
@@ -306,7 +322,8 @@ BeginShutdown ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 StopCliServer ==
@@ -323,7 +340,8 @@ StopCliServer ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 StopSystrayAndFlushAppBar ==
@@ -342,7 +360,8 @@ StopSystrayAndFlushAppBar ==
         lateAsyncCommit, eventAfterBusStop, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* New e01ca820 singletons teardown (LogitechManager, DiskWorker, AlarmService, EnergySaver) *)
@@ -356,7 +375,8 @@ DrainNewSingletons ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         iconThemeEpoch, batIconLoadEpoch, batIconInFlight, staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 (* Seam: IconService._reload_all() theme switch racing BatteryHistory icon load *)
@@ -371,7 +391,8 @@ BatHistoryStartIconLoad ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 IconThemeReload ==
@@ -384,7 +405,8 @@ IconThemeReload ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         newSingletonState, batIconLoadEpoch, batIconInFlight, staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 BatHistoryCommitIcon ==
@@ -399,7 +421,8 @@ BatHistoryCommitIcon ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 
@@ -414,7 +437,8 @@ QmlOverlayOpen ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
-        staleIconPoisonBug, qmlOverlayTeardownFault
+        staleIconPoisonBug, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 DrainQmlOverlays ==
@@ -430,7 +454,23 @@ DrainQmlOverlays ==
         eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
-        staleIconPoisonBug
+        staleIconPoisonBug,
+        upstreamHookState
+       >>
+
+(* Seam 8: GraphicsMemory WinEventHook & AppDescriptions singleton teardown before window close *)
+StopUpstreamSingletons ==
+    /\ appPhase = "ShuttingDown"
+    /\ upstreamHookState = "Active"
+    /\ upstreamHookState' = IF GuardUpstreamSingletonsTeardown THEN "Stopped" ELSE "HookOpenAfterShutdown"
+    /\ UNCHANGED <<
+        appPhase, watcherState, cliState, cliCmdInFlight, cliStoppedAfterApp,
+        appBarSuppressed, appBarUnsupQueued, systraySuppressCount, systrayState, bgState, bgEpoch, bgStartEpoch,
+        eventBusState, mutexHeld, lateAsyncCommit, eventAfterBusStop,
+        appBarLeaked, lockOwner,
+        newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
+        staleIconPoisonBug,
+        qmlOverlayState, qmlOverlayTeardownFault
        >>
 
 CompleteShutdown ==
@@ -439,6 +479,7 @@ CompleteShutdown ==
     /\ cliState = "Stopped"
     /\ systrayState = "Stopped"
     /\ newSingletonState = "Drained"
+    /\ upstreamHookState /= "Active"
     /\ bgState \in {"Idle", "Drained"}
     /\ appBarSuppressed = 0 \/ ~GuardAppBarSuppressBalance
     /\ eventBusState' = "Stopped"
@@ -451,7 +492,8 @@ CompleteShutdown ==
         appBarLeaked, lockOwner,
         newSingletonState, iconThemeEpoch, batIconLoadEpoch, batIconInFlight,
         staleIconPoisonBug,
-        qmlOverlayState, qmlOverlayTeardownFault
+        qmlOverlayState, qmlOverlayTeardownFault,
+        upstreamHookState
        >>
 
 DoneStutter ==
@@ -459,6 +501,7 @@ DoneStutter ==
     /\ cliState = "Stopped"
     /\ systrayState = "Stopped"
     /\ newSingletonState = "Drained"
+    /\ upstreamHookState = "Stopped"
     /\ eventBusState = "Stopped"
     /\ ~mutexHeld
     /\ UNCHANGED vars
@@ -475,6 +518,7 @@ Next ==
     \/ StopCliServer
     \/ StopSystrayAndFlushAppBar
     \/ DrainNewSingletons
+    \/ StopUpstreamSingletons
     \/ BatHistoryStartIconLoad
     \/ IconThemeReload
     \/ BatHistoryCommitIcon
@@ -489,6 +533,7 @@ Spec ==
     /\ WF_vars(StopCliServer)
     /\ WF_vars(StopSystrayAndFlushAppBar)
     /\ WF_vars(DrainNewSingletons)
+    /\ WF_vars(StopUpstreamSingletons)
     /\ WF_vars(DrainQmlOverlays)
     /\ WF_vars(CompleteShutdown)
     /\ WF_vars(CliFinishCmd)
@@ -502,11 +547,12 @@ NoCliResurrectionAfterQuit == cliState /= "Resurrected"
 NoLateAsyncCommitAfterQuit == ~lateAsyncCommit
 NoEventBusEmitAfterShutdown == ~eventAfterBusStop
 NoOrphanAppBarOrHook == ~appBarLeaked
-OrderedTeardownInv == (eventBusState = "Stopped") => (cliState = "Stopped" /\ systrayState = "Stopped" /\ newSingletonState = "Drained")
+OrderedTeardownInv == (eventBusState = "Stopped") => (cliState = "Stopped" /\ systrayState = "Stopped" /\ newSingletonState = "Drained" /\ upstreamHookState = "Stopped")
 NoStoppedCliWithInFlightCmd == (cliState = "Stopped") => ~cliCmdInFlight
 NoNewSingletonTeardownFault == newSingletonState /= "StaleFault"
 NoStaleIconThemePoison == ~staleIconPoisonBug
 NoQmlOverlayTeardownFault == ~qmlOverlayTeardownFault
+NoUpstreamHookLeakAfterShutdown == upstreamHookState /= "HookOpenAfterShutdown"
 
 (* Convergence Liveness *)
 EventualGlobalShutdown ==

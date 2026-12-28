@@ -261,11 +261,10 @@ class BarWindow(QQuickWindow):
         return item, context, []
 
     def _disconnect_item_signals(self, item: QQuickItem) -> None:
-        if self.config.length == "auto":
-            with suppress(TypeError, RuntimeError):
-                (item.implicitHeightChanged if self.config.vertical else item.implicitWidthChanged).disconnect(
-                    self._fit_item
-                )
+        with suppress(TypeError, RuntimeError):
+            item.implicitHeightChanged.disconnect(self._fit_item)
+        with suppress(TypeError, RuntimeError):
+            item.implicitWidthChanged.disconnect(self._fit_item)
         if item.property("edgeRadius") is not None:
             with suppress(TypeError, RuntimeError, AttributeError):
                 getattr(item, "edgeRadiusChanged").disconnect(self.reposition)
@@ -375,6 +374,9 @@ class BarWindow(QQuickWindow):
 
     def apply_config(self, config: BarConfig) -> bool:
         old, self.config = self.config, config
+        animation: BarAnimationManager | None = getattr(self, "_animation", None)
+        if animation is not None and (old.edge, old.animation.type) != (config.edge, config.animation.type):
+            animation.cleanup()
         if not self.rebuild():
             self.config = old
             return False

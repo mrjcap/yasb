@@ -30,7 +30,7 @@ class BarAnimationManager(QObject):
         if not self._running() or self._target is None:
             return
         self._target = QRect(rect)
-        if not self._hiding and self._animation is not None:
+        if not self._hiding and self._animation is not None and self._animation.propertyName() in (b"x", b"y"):
             vertical = self.bar.config.vertical
             self._animation.setEndValue(rect.x() if vertical else rect.y())
 

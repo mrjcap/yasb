@@ -40,6 +40,8 @@
       - cbState, cbUsingSnapshot,
         cb1Removed, cb2Called         -> _update_callbacks iteration snapshot (service.py:429-473)
       - addonState                    -> AddonUpdateChecker worker vs delete (application.py:185-194)
+      - gmStopped, windowsClosed      -> YASBApplication._cleanup_subsystems() GraphicsMemory.stop()
+                                         ordering before bars.shutdown()/close_windows() (application.py:165-205)
     Atomic actions:
       - TrayOpenMenu / TrayCloseMenu  -> SystemTrayManager modal context menu loop
       - ReloadRequest                 -> reload_application() (controller.py:95-134)
@@ -73,7 +75,8 @@ CONSTANTS
     GuardBatchStopOnClose,        \* watcher.py:171 (check self._closed inside batch loop)
     GuardSnapshotUpdateCallbacks, \* update/service.py:451 (iterate tuple(_update_callbacks))
     GuardRecheckCancelAfterLoop,  \* update/installer.py:53,229 (re-check cancelled after last chunk)
-    GuardUniqueTempPath           \* update/installer.py:183 (uuid4 temp dir per download attempt)
+    GuardUniqueTempPath,          \* update/installer.py:183 (uuid4 temp dir per download attempt)
+    GuardStopGraphicsMemBeforeClose \* application.py:165-205 (_graphics_memory.stop() before window close)
 
 VARIABLES
     (* --- App / Tray / Reload Handshake --- *)
@@ -109,13 +112,15 @@ VARIABLES
     cbUsingSnapshot,   \* BOOLEAN: iteration took snapshot at start
     cb1Removed,        \* BOOLEAN: tray.close() removed cb1 during iteration
     cb2Called,         \* BOOLEAN: cb2 received update notification
-    addonState         \* "Idle" | "Running" | "Deleted"
+    addonState,        \* "Idle" | "Running" | "Deleted"
+    gmStopped,         \* BOOLEAN: _graphics_memory.stop() invoked
+    windowsClosed      \* BOOLEAN: bars.shutdown()/close_windows() invoked
 
 vars == <<
     appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
     watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
     dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-    cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState
+    cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed
 >>
 
 Init ==
@@ -146,6 +151,8 @@ Init ==
     /\ cb1Removed = FALSE
     /\ cb2Called = FALSE
     /\ addonState = "Idle"
+    /\ gmStopped = FALSE
+    /\ windowsClosed = FALSE
 
 TypeOK ==
     /\ appState \in {"Running", "Closing", "Destroyed"}
@@ -175,6 +182,8 @@ TypeOK ==
     /\ cb1Removed \in BOOLEAN
     /\ cb2Called \in BOOLEAN
     /\ addonState \in {"Idle", "Running", "Deleted"}
+    /\ gmStopped \in BOOLEAN
+    /\ windowsClosed \in BOOLEAN
 
 (* -------------------------------------------------------------------------
    1. Tray Modal Menu, Reload Handshake (Dekker), and Shutdown
@@ -187,7 +196,7 @@ TrayOpenMenu ==
     /\ UNCHANGED <<appState, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 TrayCloseMenu ==
     /\ trayMenuOpen
@@ -195,7 +204,7 @@ TrayCloseMenu ==
     /\ UNCHANGED <<appState, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 ReloadRequest ==
     /\ appState = "Running"
@@ -210,7 +219,7 @@ ReloadRequest ==
     /\ UNCHANGED <<appState, trayMenuOpen,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Replacement process hits 10s deadline while old instance may still be in TrackPopupMenu. *)
 NewProcDeadline ==
@@ -223,7 +232,7 @@ NewProcDeadline ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* controller._finish_reload_exit() runs on main thread (via QueuedConnection). *)
 FinishReload ==
@@ -244,7 +253,7 @@ FinishReload ==
     /\ UNCHANGED <<timeoutEvt, newProc,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 RequestExit ==
     /\ appState = "Running"
@@ -254,7 +263,7 @@ RequestExit ==
     /\ UNCHANGED <<reloadLock, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* CleanupAndDestroy finishes closing watcher, tray, addon checker, engine. *)
 CleanupAndDestroy ==
@@ -266,6 +275,8 @@ CleanupAndDestroy ==
     /\ watchClosed' = TRUE
     /\ addonState' = "Deleted"
     /\ cb1Removed' = TRUE
+    /\ gmStopped' = IF GuardStopGraphicsMemBeforeClose THEN TRUE ELSE gmStopped
+    /\ windowsClosed' = TRUE
     /\ IF newProc \in {"Waiting", "Extended"}
        THEN newProc' = "Started"
        ELSE newProc' = newProc
@@ -287,7 +298,7 @@ WatcherReceiveBatch ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Dispatch first entry of batch, which closes the FolderWatch (config change / stop). *)
 WatcherDispatchClosesWatch ==
@@ -298,7 +309,7 @@ WatcherDispatchClosesWatch ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Dispatch next entry of batch: guarded code breaks if _closed is TRUE. *)
 WatcherDispatchNext ==
@@ -312,7 +323,7 @@ WatcherDispatchNext ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Late config_modified signal fires after ConfigWatcher.stop().
    With GuardWatcherStopDisconnect, the signal is disconnected / ignored by _stopped.
@@ -327,7 +338,7 @@ LateConfigModified ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* -------------------------------------------------------------------------
    3. Updater Download / Cancel / Reopen Temp Path
@@ -346,7 +357,7 @@ StartDownload ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 CancelDownload ==
     /\ dlState = "Downloading"
@@ -355,7 +366,7 @@ CancelDownload ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Reopen UpdateWindow after cancel while old worker still has to unlink slot 1.
    With GuardUniqueTempPath (uuid4 dir), dl2 writes to slot 2; without it, dl2 shares slot 1. *)
@@ -374,7 +385,7 @@ ReopenAndStartSecondDownload ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Cancelled dl1 worker reaches except/finally and unlinks its temp path (slot 1). *)
 OldDownloadCleanupTemp ==
@@ -384,7 +395,7 @@ OldDownloadCleanupTemp ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 DownloadLastChunk ==
     /\ dlState = "Downloading"
@@ -392,7 +403,7 @@ DownloadLastChunk ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 VerifyAndFinishDownload ==
     /\ dlState = "Verifying"
@@ -411,7 +422,7 @@ VerifyAndFinishDownload ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlCancel, dl1CleanupPending,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* -------------------------------------------------------------------------
    4. Update Callbacks Iteration & Addon Update Check
@@ -426,7 +437,7 @@ StartCallbackIter ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cb1Removed, cb2Called, addonState>>
+                   cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* cb1 runs; concurrently tray.close() may remove cb1 from _update_callbacks. *)
 IterStep1 ==
@@ -435,7 +446,7 @@ IterStep1 ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbUsingSnapshot, cb1Removed, cb2Called, addonState>>
+                   cbUsingSnapshot, cb1Removed, cb2Called, addonState, gmStopped, windowsClosed>>
 
 RemoveCb1DuringIter ==
     /\ cbState = "Iter1"
@@ -444,7 +455,7 @@ RemoveCb1DuringIter ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb2Called, addonState>>
+                   cbState, cbUsingSnapshot, cb2Called, addonState, gmStopped, windowsClosed>>
 
 (* Without snapshot, removing index 0 shifts cb2 to index 0 so iterator stops and skips cb2. *)
 IterStep2 ==
@@ -454,7 +465,7 @@ IterStep2 ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbUsingSnapshot, cb1Removed, addonState>>
+                   cbUsingSnapshot, cb1Removed, addonState, gmStopped, windowsClosed>>
 
 AddonStartCheck ==
     /\ appState = "Running"
@@ -463,7 +474,7 @@ AddonStartCheck ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, gmStopped, windowsClosed>>
 
 (* Worker finishes and calls self._found.emit(updates), catching RuntimeError if Deleted. *)
 AddonFinishCheck ==
@@ -472,7 +483,7 @@ AddonFinishCheck ==
     /\ UNCHANGED <<appState, trayMenuOpen, reloadLock, reloadQueued, exitingEvt, timeoutEvt, newProc, reloadAborted,
                    watcherStopped, watcherConnected, lateConfigSeen, watchHandles, watchClosed, batchLeft, cbAfterClose,
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
-                   cbState, cbUsingSnapshot, cb1Removed, cb2Called>>
+                   cbState, cbUsingSnapshot, cb1Removed, cb2Called, gmStopped, windowsClosed>>
 
 (* Genuine terminal self-loop so TLC reports no false deadlocks. *)
 DoneStutter ==
@@ -544,6 +555,10 @@ NoSkippedUpdateCallback ==
 (* Dekker handshake: replacement never starts while old instance aborted reload and keeps running. *)
 NoSplitBrainReload ==
     ~(reloadAborted /\ newProc = "Started")
+
+(* GraphicsMemory WinEventHook and release timers must be stopped before windows close. *)
+NoGraphicsMemHookDuringWindowClose ==
+    windowsClosed => gmStopped
 
 (* -------------------------------------------------------------------------
    Liveness Property

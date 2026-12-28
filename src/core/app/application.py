@@ -40,6 +40,7 @@ class YASBApplication(QGuiApplication):
     """Owns the QML engine, the bars, the tray and the file watcher, and runs them until YASB exits."""
 
     _about_to_quit_emitted: bool = False
+    _graphics_memory: GraphicsMemory | None = None
 
     def __init__(self, args: list[str]):
         super().__init__(args)
@@ -166,6 +167,11 @@ class YASBApplication(QGuiApplication):
 
     def _cleanup_subsystems(self) -> None:
         self._stop_watching()
+        if self._graphics_memory is not None:
+            try:
+                self._graphics_memory.stop()
+            except Exception:
+                logging.exception("Failed to stop graphics memory watcher during cleanup")
         if self._tray is not None:
             tray = self._tray
             self._tray = None

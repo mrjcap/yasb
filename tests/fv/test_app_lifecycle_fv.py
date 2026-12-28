@@ -175,3 +175,30 @@ def test_life_003_update_checker_callback_snapshot_prevents_skip_on_concurrent_r
 
     assert called == ["cb1", "cb2"]
     assert callbacks == [cb2]
+
+
+def test_life_004_cleanup_subsystems_stops_graphics_memory_before_closing_bars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LIFE-004: YASBApplication._cleanup_subsystems stops GraphicsMemory before bars/windows close."""
+    from types import SimpleNamespace
+
+    from core.app import application as app_mod
+
+    order: list[str] = []
+    monkeypatch.setattr(app_mod, "close_windows", lambda: order.append("close_windows"))
+    monkeypatch.setattr(app_mod, "close_alerts", lambda: order.append("close_alerts"))
+
+    fake_app = SimpleNamespace(
+        _watcher=SimpleNamespace(stop=lambda: order.append("watcher")),
+        _graphics_memory=SimpleNamespace(stop=lambda: order.append("graphics_memory")),
+        _tray=SimpleNamespace(close=lambda: order.append("tray")),
+        _bars=SimpleNamespace(shutdown=lambda: order.append("bars")),
+        _setup=None,
+        _addon_updates=None,
+    )
+    fake_app._stop_watching = lambda: app_mod.YASBApplication._stop_watching(fake_app)  # type: ignore[arg-type]
+    app_mod.YASBApplication._cleanup_subsystems(fake_app)  # type: ignore[arg-type]
+
+    assert order.index("graphics_memory") < order.index("bars")
+    assert order.index("graphics_memory") < order.index("close_windows")

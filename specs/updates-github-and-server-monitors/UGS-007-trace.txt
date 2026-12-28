@@ -1,0 +1,488 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 98 and seed -3177504543924594718 with 1 worker on 16 cores with 29694MB heap and 64MB offheap memory [pid: 32164] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\updates-github-and-server-monitors\UpdatesGithubMonitors.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Parsing file ~\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\code\yasb\specs\_lib\AsyncAwait.tla
+Parsing file ~\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module AsyncAwait
+Semantic processing of module UpdatesGithubMonitors
+Starting... (2026-12-28 19:50:23)
+Implied-temporal checking--satisfiability problem has 6 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-28 19:50:23.
+Error: Invariant NoWedgedProfileRetryInv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ ghSyncGen = 0
+/\ ghProfileOwner = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ ghProfileReqGen = 0
+/\ updActiveCheckGen = 0
+/\ updPhase = "Alive"
+/\ ghProfileReqLocked = FALSE
+/\ smErrInjected = FALSE
+/\ ghRejected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Alive", f2 |-> "Alive"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+/\ ghProfileWorker = FALSE
+
+State 2: <UpdShutdown line 230, col 5 to line 237, col 97 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ ghProfileOwner = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ ghProfileReqGen = 0
+/\ updActiveCheckGen = 0
+/\ updPhase = "Done"
+/\ ghProfileReqLocked = FALSE
+/\ smErrInjected = FALSE
+/\ ghRejected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Evicted", f2 |-> "Evicted"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Idle"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+/\ ghProfileWorker = FALSE
+
+State 3: <SmFetchEmitStops line 392, col 5 to line 398, col 51 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ ghProfileOwner = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ ghProfileReqGen = 0
+/\ updActiveCheckGen = 0
+/\ updPhase = "Done"
+/\ ghProfileReqLocked = FALSE
+/\ smErrInjected = FALSE
+/\ ghRejected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Evicted", f2 |-> "Evicted"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Stopped"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+/\ ghProfileWorker = FALSE
+
+State 4: <GhStartProfile line 288, col 5 to line 296, col 221 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ ghProfileOwner = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ ghProfileReqGen = 1
+/\ updActiveCheckGen = 0
+/\ updPhase = "Done"
+/\ ghProfileReqLocked = TRUE
+/\ smErrInjected = FALSE
+/\ ghRejected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Evicted", f2 |-> "Evicted"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Stopped"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+/\ ghProfileWorker = TRUE
+
+State 5: <GhProfileFail line 308, col 5 to line 312, col 221 of module UpdatesGithubMonitors>
+/\ ghSyncGen = 0
+/\ ghProfileOwner = 0
+/\ updWorkers = {}
+/\ oauthStaleSave = FALSE
+/\ smLoading = FALSE
+/\ updWaiters = {}
+/\ ghFetchReqGen = 0
+/\ updLeakedResource = FALSE
+/\ oauthState = "Idle"
+/\ ghErrInjected = FALSE
+/\ ghProfileReqGen = 0
+/\ updActiveCheckGen = 0
+/\ updPhase = "Done"
+/\ ghProfileReqLocked = TRUE
+/\ smErrInjected = FALSE
+/\ ghRejected = FALSE
+/\ ghReadPreserved = TRUE
+/\ ghSyncWorker = FALSE
+/\ updAlive = [f1 |-> "Evicted", f2 |-> "Evicted"]
+/\ smPostStopSpawn = FALSE
+/\ smWorkerRunning = FALSE
+/\ ghTokenGen = 1
+/\ ghSyncActive = FALSE
+/\ updInstalling = FALSE
+/\ smState = "Stopped"
+/\ ghFetchWorker = FALSE
+/\ updErrInjected = FALSE
+/\ ghFetchRunning = FALSE
+/\ ghProfileWorker = FALSE
+
+The coverage statistics at 2026-12-28 19:50:23
+<Init line 125, col 1 to line 125, col 4 of module UpdatesGithubMonitors>: 2:2
+  line 126, col 5 to line 154, col 28 of module UpdatesGithubMonitors: 2
+<UpdStartCheck line 161, col 1 to line 161, col 16 of module UpdatesGithubMonitors>: 2:94
+  line 162, col 8 to line 162, col 25 of module UpdatesGithubMonitors: 620
+  |line 162, col 8 to line 162, col 15 of module UpdatesGithubMonitors: 526
+  line 163, col 8 to line 163, col 28 of module UpdatesGithubMonitors: 536
+  |line 163, col 8 to line 163, col 18 of module UpdatesGithubMonitors: 442
+  line 164, col 8 to line 164, col 21 of module UpdatesGithubMonitors: 512
+  |line 164, col 9 to line 164, col 21 of module UpdatesGithubMonitors: 418
+  line 165, col 8 to line 165, col 28 of module UpdatesGithubMonitors: 430
+  |line 165, col 8 to line 165, col 24 of module UpdatesGithubMonitors: 336
+  line 167, col 15 to line 167, col 39 of module UpdatesGithubMonitors: 188
+  |line 167, col 15 to line 167, col 21 of module UpdatesGithubMonitors: 94
+  |line 167, col 30 to line 167, col 39 of module UpdatesGithubMonitors: 94
+  line 168, col 15 to line 168, col 42 of module UpdatesGithubMonitors: 94
+  line 169, col 15 to line 169, col 53 of module UpdatesGithubMonitors: 94
+  line 170, col 15 to line 170, col 31 of module UpdatesGithubMonitors: 94
+  line 171, col 8 to line 171, col 105 of module UpdatesGithubMonitors: 94
+<UpdCoalesceCheck line 174, col 1 to line 174, col 19 of module UpdatesGithubMonitors>: 3:120
+  line 175, col 8 to line 175, col 25 of module UpdatesGithubMonitors: 646
+  |line 175, col 8 to line 175, col 15 of module UpdatesGithubMonitors: 526
+  line 176, col 8 to line 176, col 28 of module UpdatesGithubMonitors: 562
+  |line 176, col 8 to line 176, col 18 of module UpdatesGithubMonitors: 442
+  line 177, col 8 to line 177, col 21 of module UpdatesGithubMonitors: 538
+  |line 177, col 9 to line 177, col 21 of module UpdatesGithubMonitors: 418
+  line 178, col 8 to line 178, col 29 of module UpdatesGithubMonitors: 456
+  |line 178, col 8 to line 178, col 24 of module UpdatesGithubMonitors: 336
+  line 179, col 8 to line 179, col 26 of module UpdatesGithubMonitors: 362
+  |line 179, col 8 to line 179, col 8 of module UpdatesGithubMonitors: 242
+  |line 179, col 17 to line 179, col 26 of module UpdatesGithubMonitors: 242
+  line 180, col 8 to line 180, col 40 of module UpdatesGithubMonitors: 120
+  line 181, col 8 to line 181, col 136 of module UpdatesGithubMonitors: 120
+<UpdEvictLastWaiter line 184, col 1 to line 184, col 21 of module UpdatesGithubMonitors>: 3:102
+  line 185, col 8 to line 185, col 25 of module UpdatesGithubMonitors: 628
+  |line 185, col 8 to line 185, col 15 of module UpdatesGithubMonitors: 526
+  line 186, col 8 to line 186, col 28 of module UpdatesGithubMonitors: 544
+  |line 186, col 8 to line 186, col 18 of module UpdatesGithubMonitors: 442
+  line 187, col 8 to line 187, col 23 of module UpdatesGithubMonitors: 520
+  |line 187, col 8 to line 187, col 17 of module UpdatesGithubMonitors: 418
+  |line 187, col 21 to line 187, col 23 of module UpdatesGithubMonitors: 418
+  line 188, col 8 to line 188, col 53 of module UpdatesGithubMonitors: 102
+  line 189, col 8 to line 189, col 23 of module UpdatesGithubMonitors: 102
+  line 190, col 8 to line 193, col 15 of module UpdatesGithubMonitors: 102
+  line 194, col 8 to line 194, col 107 of module UpdatesGithubMonitors: 102
+<UpdFinishCheck line 197, col 1 to line 197, col 17 of module UpdatesGithubMonitors>: 5:132
+  line 198, col 8 to line 198, col 23 of module UpdatesGithubMonitors: 658
+  |line 198, col 8 to line 198, col 8 of module UpdatesGithubMonitors: 526
+  |line 198, col 14 to line 198, col 23 of module UpdatesGithubMonitors: 526
+  line 199, col 8 to line 199, col 37 of module UpdatesGithubMonitors: 132
+  line 200, col 11 to line 200, col 31 of module UpdatesGithubMonitors: 132
+  line 201, col 13 to line 202, col 31 of module UpdatesGithubMonitors: 132
+  line 203, col 13 to line 203, col 55 of module UpdatesGithubMonitors: 0
+  line 204, col 8 to line 204, col 105 of module UpdatesGithubMonitors: 132
+<UpdSubprocessError line 207, col 1 to line 207, col 18 of module UpdatesGithubMonitors>: 7:111
+  line 208, col 8 to line 208, col 25 of module UpdatesGithubMonitors: 374
+  |line 208, col 8 to line 208, col 15 of module UpdatesGithubMonitors: 263
+  line 209, col 8 to line 209, col 22 of module UpdatesGithubMonitors: 332
+  |line 209, col 9 to line 209, col 22 of module UpdatesGithubMonitors: 221
+  line 210, col 8 to line 210, col 23 of module UpdatesGithubMonitors: 310
+  |line 210, col 8 to line 210, col 17 of module UpdatesGithubMonitors: 199
+  |line 210, col 22 to line 210, col 23 of module UpdatesGithubMonitors: 199
+  line 211, col 8 to line 211, col 29 of module UpdatesGithubMonitors: 111
+  line 212, col 8 to line 212, col 87 of module UpdatesGithubMonitors: 111
+  line 213, col 8 to line 213, col 113 of module UpdatesGithubMonitors: 111
+<UpdStartInstall line 216, col 1 to line 216, col 18 of module UpdatesGithubMonitors>: 4:94
+  line 217, col 8 to line 217, col 25 of module UpdatesGithubMonitors: 620
+  |line 217, col 8 to line 217, col 15 of module UpdatesGithubMonitors: 526
+  line 218, col 8 to line 218, col 28 of module UpdatesGithubMonitors: 536
+  |line 218, col 8 to line 218, col 18 of module UpdatesGithubMonitors: 442
+  line 219, col 8 to line 219, col 21 of module UpdatesGithubMonitors: 512
+  |line 219, col 9 to line 219, col 21 of module UpdatesGithubMonitors: 418
+  line 220, col 8 to line 220, col 22 of module UpdatesGithubMonitors: 430
+  |line 220, col 8 to line 220, col 17 of module UpdatesGithubMonitors: 336
+  |line 220, col 21 to line 220, col 22 of module UpdatesGithubMonitors: 336
+  line 221, col 8 to line 221, col 28 of module UpdatesGithubMonitors: 94
+  line 222, col 8 to line 222, col 133 of module UpdatesGithubMonitors: 94
+<UpdFinishInstall line 224, col 1 to line 224, col 16 of module UpdatesGithubMonitors>: 0:41
+  line 225, col 8 to line 225, col 20 of module UpdatesGithubMonitors: 41
+  line 226, col 8 to line 226, col 29 of module UpdatesGithubMonitors: 41
+  line 227, col 8 to line 227, col 133 of module UpdatesGithubMonitors: 41
+<UpdShutdown line 229, col 1 to line 229, col 11 of module UpdatesGithubMonitors>: 2:48
+  line 230, col 8 to line 230, col 25 of module UpdatesGithubMonitors: 311
+  |line 230, col 8 to line 230, col 15 of module UpdatesGithubMonitors: 263
+  line 231, col 8 to line 231, col 21 of module UpdatesGithubMonitors: 269
+  |line 231, col 9 to line 231, col 21 of module UpdatesGithubMonitors: 221
+  line 232, col 8 to line 232, col 22 of module UpdatesGithubMonitors: 228
+  |line 232, col 8 to line 232, col 17 of module UpdatesGithubMonitors: 180
+  |line 232, col 21 to line 232, col 22 of module UpdatesGithubMonitors: 180
+  line 233, col 8 to line 233, col 25 of module UpdatesGithubMonitors: 48
+  line 234, col 8 to line 234, col 46 of module UpdatesGithubMonitors: 48
+  line 235, col 8 to line 235, col 23 of module UpdatesGithubMonitors: 48
+  line 236, col 8 to line 236, col 29 of module UpdatesGithubMonitors: 48
+  line 237, col 8 to line 237, col 97 of module UpdatesGithubMonitors: 48
+<GhStartFetch line 243, col 1 to line 243, col 12 of module UpdatesGithubMonitors>: 38:216
+  line 244, col 8 to line 244, col 22 of module UpdatesGithubMonitors: 478
+  |line 244, col 9 to line 244, col 22 of module UpdatesGithubMonitors: 262
+  line 245, col 8 to line 245, col 29 of module UpdatesGithubMonitors: 216
+  line 246, col 8 to line 246, col 28 of module UpdatesGithubMonitors: 216
+  line 247, col 8 to line 247, col 34 of module UpdatesGithubMonitors: 216
+  line 248, col 8 to line 248, col 159 of module UpdatesGithubMonitors: 216
+<GhFinishFetch line 250, col 1 to line 250, col 13 of module UpdatesGithubMonitors>: 0:51
+  line 251, col 8 to line 251, col 20 of module UpdatesGithubMonitors: 51
+  line 252, col 8 to line 252, col 29 of module UpdatesGithubMonitors: 51
+  line 253, col 11 to line 253, col 36 of module UpdatesGithubMonitors: 51
+  line 254, col 13 to line 255, col 33 of module UpdatesGithubMonitors: 46
+  line 256, col 13 to line 256, col 55 of module UpdatesGithubMonitors: 5
+  line 257, col 8 to line 257, col 159 of module UpdatesGithubMonitors: 51
+<GhRejectToken line 260, col 1 to line 260, col 13 of module UpdatesGithubMonitors>: 1:1
+  line 261, col 8 to line 261, col 24 of module UpdatesGithubMonitors: 263
+  |line 261, col 8 to line 261, col 15 of module UpdatesGithubMonitors: 262
+  line 262, col 8 to line 262, col 26 of module UpdatesGithubMonitors: 43
+  |line 262, col 8 to line 262, col 14 of module UpdatesGithubMonitors: 42
+  line 263, col 8 to line 263, col 20 of module UpdatesGithubMonitors: 1
+  line 264, col 8 to line 264, col 33 of module UpdatesGithubMonitors: 2
+  |line 264, col 8 to line 264, col 20 of module UpdatesGithubMonitors: 1
+  |line 264, col 24 to line 264, col 33 of module UpdatesGithubMonitors: 1
+  line 265, col 8 to line 265, col 18 of module UpdatesGithubMonitors: 2
+  |line 265, col 9 to line 265, col 18 of module UpdatesGithubMonitors: 1
+  line 266, col 8 to line 266, col 29 of module UpdatesGithubMonitors: 1
+  line 267, col 8 to line 267, col 30 of module UpdatesGithubMonitors: 1
+  line 268, col 8 to line 268, col 25 of module UpdatesGithubMonitors: 1
+  line 269, col 8 to line 269, col 25 of module UpdatesGithubMonitors: 1
+  line 270, col 8 to line 270, col 26 of module UpdatesGithubMonitors: 1
+  line 271, col 8 to line 271, col 34 of module UpdatesGithubMonitors: 1
+  line 272, col 8 to line 272, col 181 of module UpdatesGithubMonitors: 1
+<GhFetchStartError line 275, col 1 to line 275, col 17 of module UpdatesGithubMonitors>: 18:176
+  line 276, col 8 to line 276, col 22 of module UpdatesGithubMonitors: 438
+  |line 276, col 9 to line 276, col 22 of module UpdatesGithubMonitors: 262
+  line 277, col 8 to line 277, col 21 of module UpdatesGithubMonitors: 392
+  |line 277, col 9 to line 277, col 21 of module UpdatesGithubMonitors: 216
+  line 278, col 8 to line 278, col 28 of module UpdatesGithubMonitors: 176
+  line 279, col 8 to line 279, col 75 of module UpdatesGithubMonitors: 176
+  line 280, col 8 to line 280, col 29 of module UpdatesGithubMonitors: 176
+  line 281, col 8 to line 281, col 25 of module UpdatesGithubMonitors: 176
+  line 282, col 8 to line 282, col 144 of module UpdatesGithubMonitors: 176
+<GhStartProfile line 287, col 1 to line 287, col 14 of module UpdatesGithubMonitors>: 7:8
+  line 288, col 8 to line 288, col 24 of module UpdatesGithubMonitors: 270
+  |line 288, col 8 to line 288, col 15 of module UpdatesGithubMonitors: 262
+  line 289, col 8 to line 289, col 26 of module UpdatesGithubMonitors: 50
+  |line 289, col 8 to line 289, col 14 of module UpdatesGithubMonitors: 42
+  line 290, col 8 to line 290, col 23 of module UpdatesGithubMonitors: 18
+  |line 290, col 9 to line 290, col 23 of module UpdatesGithubMonitors: 10
+  line 291, col 8 to line 291, col 26 of module UpdatesGithubMonitors: 16
+  |line 291, col 9 to line 291, col 26 of module UpdatesGithubMonitors: 8
+  line 292, col 9 to line 292, col 47 of module UpdatesGithubMonitors: 8
+  line 293, col 8 to line 293, col 30 of module UpdatesGithubMonitors: 8
+  line 294, col 8 to line 294, col 36 of module UpdatesGithubMonitors: 8
+  line 295, col 8 to line 295, col 33 of module UpdatesGithubMonitors: 8
+  line 296, col 8 to line 296, col 221 of module UpdatesGithubMonitors: 8
+<GhProfileFinish line 298, col 1 to line 298, col 15 of module UpdatesGithubMonitors>: 1:2
+  line 299, col 8 to line 299, col 22 of module UpdatesGithubMonitors: 2
+  line 300, col 8 to line 300, col 31 of module UpdatesGithubMonitors: 2
+  line 301, col 8 to line 301, col 27 of module UpdatesGithubMonitors: 2
+  line 302, col 12 to line 302, col 85 of module UpdatesGithubMonitors: 2
+  line 303, col 13 to line 303, col 45 of module UpdatesGithubMonitors: 2
+  line 304, col 13 to line 304, col 36 of module UpdatesGithubMonitors: 0
+  line 305, col 8 to line 305, col 225 of module UpdatesGithubMonitors: 2
+<GhProfileFail line 307, col 1 to line 307, col 13 of module UpdatesGithubMonitors>: 1:2
+  line 308, col 8 to line 308, col 22 of module UpdatesGithubMonitors: 1
+  line 309, col 8 to line 309, col 31 of module UpdatesGithubMonitors: 1
+  |line 309, col 27 to line 309, col 31 of module UpdatesGithubMonitors: 2
+  line 310, col 8 to line 310, col 27 of module UpdatesGithubMonitors: 1
+  line 311, col 8 to line 311, col 91 of module UpdatesGithubMonitors: 1
+  |line 311, col 30 to line 311, col 91 of module UpdatesGithubMonitors: 2
+  line 312, col 8 to line 312, col 221 of module UpdatesGithubMonitors: 1
+<GhStartSync line 314, col 1 to line 314, col 11 of module UpdatesGithubMonitors>: 68:213
+  line 315, col 8 to line 315, col 20 of module UpdatesGithubMonitors: 472
+  |line 315, col 9 to line 315, col 20 of module UpdatesGithubMonitors: 259
+  line 316, col 8 to line 316, col 27 of module UpdatesGithubMonitors: 213
+  line 317, col 8 to line 317, col 27 of module UpdatesGithubMonitors: 213
+  line 318, col 8 to line 318, col 30 of module UpdatesGithubMonitors: 213
+  line 319, col 8 to line 319, col 166 of module UpdatesGithubMonitors: 213
+<GhFinishSync line 321, col 1 to line 321, col 12 of module UpdatesGithubMonitors>: 0:51
+  line 322, col 8 to line 322, col 19 of module UpdatesGithubMonitors: 51
+  line 323, col 8 to line 323, col 28 of module UpdatesGithubMonitors: 51
+  line 324, col 11 to line 324, col 32 of module UpdatesGithubMonitors: 51
+  line 325, col 13 to line 326, col 29 of module UpdatesGithubMonitors: 46
+  line 327, col 13 to line 327, col 49 of module UpdatesGithubMonitors: 5
+  line 328, col 8 to line 328, col 166 of module UpdatesGithubMonitors: 51
+<GhSyncStartError line 331, col 1 to line 331, col 16 of module UpdatesGithubMonitors>: 10:173
+  line 332, col 8 to line 332, col 20 of module UpdatesGithubMonitors: 432
+  |line 332, col 9 to line 332, col 20 of module UpdatesGithubMonitors: 259
+  line 333, col 8 to line 333, col 21 of module UpdatesGithubMonitors: 386
+  |line 333, col 9 to line 333, col 21 of module UpdatesGithubMonitors: 213
+  line 334, col 8 to line 334, col 28 of module UpdatesGithubMonitors: 173
+  line 335, col 8 to line 335, col 73 of module UpdatesGithubMonitors: 173
+  line 336, col 8 to line 336, col 28 of module UpdatesGithubMonitors: 173
+  line 337, col 8 to line 337, col 21 of module UpdatesGithubMonitors: 173
+  line 338, col 8 to line 338, col 151 of module UpdatesGithubMonitors: 173
+<GhSwitchToken line 341, col 1 to line 341, col 13 of module UpdatesGithubMonitors>: 63:204
+  line 342, col 8 to line 342, col 21 of module UpdatesGithubMonitors: 463
+  |line 342, col 8 to line 342, col 17 of module UpdatesGithubMonitors: 259
+  line 343, col 8 to line 343, col 22 of module UpdatesGithubMonitors: 204
+  line 344, col 8 to line 344, col 30 of module UpdatesGithubMonitors: 204
+  line 345, col 8 to line 345, col 25 of module UpdatesGithubMonitors: 204
+  line 346, col 8 to line 346, col 28 of module UpdatesGithubMonitors: 204
+  line 347, col 8 to line 347, col 21 of module UpdatesGithubMonitors: 204
+  line 348, col 8 to line 348, col 26 of module UpdatesGithubMonitors: 204
+  line 349, col 8 to line 349, col 26 of module UpdatesGithubMonitors: 204
+  line 350, col 8 to line 350, col 34 of module UpdatesGithubMonitors: 204
+  line 351, col 8 to line 351, col 159 of module UpdatesGithubMonitors: 204
+<OAuthStart line 354, col 1 to line 354, col 10 of module UpdatesGithubMonitors>: 98:209
+  line 355, col 8 to line 355, col 26 of module UpdatesGithubMonitors: 468
+  |line 355, col 8 to line 355, col 17 of module UpdatesGithubMonitors: 259
+  line 356, col 8 to line 356, col 30 of module UpdatesGithubMonitors: 209
+  line 357, col 8 to line 357, col 193 of module UpdatesGithubMonitors: 209
+<OAuthReceiveSuccessNormal line 359, col 1 to line 359, col 25 of module UpdatesGithubMonitors>: 30:45
+  line 360, col 8 to line 360, col 29 of module UpdatesGithubMonitors: 304
+  |line 360, col 8 to line 360, col 17 of module UpdatesGithubMonitors: 259
+  line 361, col 8 to line 361, col 27 of module UpdatesGithubMonitors: 45
+  line 362, col 8 to line 362, col 193 of module UpdatesGithubMonitors: 45
+<OAuthReceiveSuccessReentrant line 365, col 1 to line 365, col 28 of module UpdatesGithubMonitors>: 0:45
+  line 366, col 8 to line 366, col 29 of module UpdatesGithubMonitors: 304
+  |line 366, col 8 to line 366, col 17 of module UpdatesGithubMonitors: 259
+  line 367, col 8 to line 367, col 27 of module UpdatesGithubMonitors: 45
+  line 368, col 8 to line 368, col 85 of module UpdatesGithubMonitors: 45
+  line 369, col 8 to line 369, col 177 of module UpdatesGithubMonitors: 45
+<SmStartFetch line 375, col 1 to line 375, col 12 of module UpdatesGithubMonitors>: 168:174
+  line 376, col 8 to line 376, col 23 of module UpdatesGithubMonitors: 433
+  |line 376, col 8 to line 376, col 14 of module UpdatesGithubMonitors: 259
+  line 377, col 8 to line 377, col 17 of module UpdatesGithubMonitors: 348
+  |line 377, col 9 to line 377, col 17 of module UpdatesGithubMonitors: 174
+  line 378, col 8 to line 378, col 28 of module UpdatesGithubMonitors: 174
+  line 379, col 8 to line 379, col 24 of module UpdatesGithubMonitors: 174
+  line 380, col 8 to line 380, col 30 of module UpdatesGithubMonitors: 174
+  line 381, col 8 to line 381, col 68 of module UpdatesGithubMonitors: 174
+<SmFinishFetch line 383, col 1 to line 383, col 13 of module UpdatesGithubMonitors>: 0:46
+  line 384, col 8 to line 384, col 22 of module UpdatesGithubMonitors: 46
+  line 385, col 8 to line 385, col 31 of module UpdatesGithubMonitors: 46
+  line 386, col 8 to line 386, col 25 of module UpdatesGithubMonitors: 46
+  line 387, col 11 to line 387, col 30 of module UpdatesGithubMonitors: 46
+  line 387, col 37 to line 387, col 53 of module UpdatesGithubMonitors: 41
+  line 387, col 60 to line 387, col 77 of module UpdatesGithubMonitors: 5
+  line 388, col 8 to line 388, col 68 of module UpdatesGithubMonitors: 46
+<SmFetchEmitStops line 391, col 1 to line 391, col 16 of module UpdatesGithubMonitors>: 168:174
+  line 392, col 8 to line 392, col 23 of module UpdatesGithubMonitors: 433
+  |line 392, col 8 to line 392, col 14 of module UpdatesGithubMonitors: 259
+  line 393, col 8 to line 393, col 17 of module UpdatesGithubMonitors: 348
+  |line 393, col 9 to line 393, col 17 of module UpdatesGithubMonitors: 174
+  line 394, col 8 to line 394, col 27 of module UpdatesGithubMonitors: 174
+  line 395, col 8 to line 395, col 70 of module UpdatesGithubMonitors: 174
+  line 396, col 8 to line 396, col 31 of module UpdatesGithubMonitors: 174
+  line 397, col 8 to line 397, col 86 of module UpdatesGithubMonitors: 174
+  line 398, col 8 to line 398, col 51 of module UpdatesGithubMonitors: 174
+<SmFetchWorkerError line 401, col 1 to line 401, col 18 of module UpdatesGithubMonitors>: 133:138
+  line 402, col 8 to line 402, col 23 of module UpdatesGithubMonitors: 396
+  |line 402, col 8 to line 402, col 14 of module UpdatesGithubMonitors: 258
+  line 403, col 8 to line 403, col 17 of module UpdatesGithubMonitors: 311
+  |line 403, col 9 to line 403, col 17 of module UpdatesGithubMonitors: 173
+  line 404, col 8 to line 404, col 21 of module UpdatesGithubMonitors: 311
+  |line 404, col 9 to line 404, col 21 of module UpdatesGithubMonitors: 173
+  line 405, col 8 to line 405, col 28 of module UpdatesGithubMonitors: 138
+  line 406, col 8 to line 406, col 70 of module UpdatesGithubMonitors: 138
+  line 407, col 8 to line 407, col 75 of module UpdatesGithubMonitors: 138
+  line 408, col 8 to line 408, col 31 of module UpdatesGithubMonitors: 138
+  line 409, col 8 to line 409, col 53 of module UpdatesGithubMonitors: 138
+<SmStop line 411, col 1 to line 411, col 6 of module UpdatesGithubMonitors>: 39:214
+  line 412, col 8 to line 412, col 27 of module UpdatesGithubMonitors: 472
+  |line 412, col 8 to line 412, col 14 of module UpdatesGithubMonitors: 258
+  line 413, col 8 to line 413, col 27 of module UpdatesGithubMonitors: 214
+  line 414, col 8 to line 414, col 25 of module UpdatesGithubMonitors: 214
+  line 415, col 8 to line 415, col 85 of module UpdatesGithubMonitors: 214
+<DoneStutter line 432, col 1 to line 432, col 11 of module UpdatesGithubMonitors>: 0:0
+  line 422, col 8 to line 422, col 24 of module UpdatesGithubMonitors: 258
+  line 423, col 8 to line 423, col 22 of module UpdatesGithubMonitors: 38
+  line 424, col 8 to line 424, col 21 of module UpdatesGithubMonitors: 38
+  line 425, col 8 to line 425, col 21 of module UpdatesGithubMonitors: 38
+  line 426, col 8 to line 426, col 20 of module UpdatesGithubMonitors: 29
+  line 427, col 8 to line 427, col 23 of module UpdatesGithubMonitors: 21
+  line 428, col 8 to line 428, col 26 of module UpdatesGithubMonitors: 21
+  line 429, col 8 to line 429, col 26 of module UpdatesGithubMonitors: 1
+  line 434, col 8 to line 434, col 21 of module UpdatesGithubMonitors: 0
+<TypeOK line 484, col 1 to line 484, col 6 of module UpdatesGithubMonitors>
+  line 485, col 5 to line 513, col 32 of module UpdatesGithubMonitors: 870
+<NoOverlappingChecksInv line 516, col 1 to line 516, col 22 of module UpdatesGithubMonitors>
+  line 517, col 5 to line 517, col 32 of module UpdatesGithubMonitors: 870
+<NoResourceLeakInv line 520, col 1 to line 520, col 17 of module UpdatesGithubMonitors>
+  line 521, col 5 to line 521, col 22 of module UpdatesGithubMonitors: 870
+<NoWedgedGitHubStateInv line 524, col 1 to line 524, col 22 of module UpdatesGithubMonitors>
+  line 525, col 5 to line 526, col 37 of module UpdatesGithubMonitors: 870
+  |line 525, col 9 to line 525, col 39 of module UpdatesGithubMonitors: 870
+  ||line 525, col 9 to line 525, col 22 of module UpdatesGithubMonitors: 870
+  ||line 525, col 27 to line 525, col 39 of module UpdatesGithubMonitors: 204
+  |line 526, col 9 to line 526, col 36 of module UpdatesGithubMonitors: 870
+  ||line 526, col 9 to line 526, col 20 of module UpdatesGithubMonitors: 870
+  ||line 526, col 25 to line 526, col 36 of module UpdatesGithubMonitors: 204
+<NoStaleOAuthSaveInv line 529, col 1 to line 529, col 19 of module UpdatesGithubMonitors>
+  line 530, col 5 to line 530, col 19 of module UpdatesGithubMonitors: 870
+<NoPostStopSpawnInv line 533, col 1 to line 533, col 18 of module UpdatesGithubMonitors>
+  line 534, col 5 to line 534, col 20 of module UpdatesGithubMonitors: 870
+<NoWedgedServerMonitorInv line 536, col 1 to line 536, col 24 of module UpdatesGithubMonitors>
+  line 537, col 5 to line 537, col 32 of module UpdatesGithubMonitors: 870
+  |line 537, col 5 to line 537, col 13 of module UpdatesGithubMonitors: 870
+  |line 537, col 18 to line 537, col 32 of module UpdatesGithubMonitors: 168
+<NoStaleOrRejectedProfileInv line 540, col 1 to line 540, col 27 of module UpdatesGithubMonitors>
+  line 541, col 5 to line 541, col 73 of module UpdatesGithubMonitors: 870
+  |line 541, col 6 to line 541, col 24 of module UpdatesGithubMonitors: 870
+  |line 541, col 31 to line 541, col 72 of module UpdatesGithubMonitors: 1
+<NoWedgedProfileRetryInv line 543, col 1 to line 543, col 23 of module UpdatesGithubMonitors>
+  line 544, col 5 to line 544, col 92 of module UpdatesGithubMonitors: 870
+  |line 544, col 6 to line 544, col 43 of module UpdatesGithubMonitors: 870
+  ||line 544, col 6 to line 544, col 23 of module UpdatesGithubMonitors: 870
+  ||line 544, col 28 to line 544, col 43 of module UpdatesGithubMonitors: 9
+  |line 544, col 50 to line 544, col 91 of module UpdatesGithubMonitors: 2
+  ||line 544, col 50 to line 544, col 76 of module UpdatesGithubMonitors: 2
+  ||line 544, col 81 to line 544, col 91 of module UpdatesGithubMonitors: 1
+End of statistics.
+2772 states generated, 870 distinct states found, 617 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 12 and the 95th percentile is 9).
+Finished in 01s at (2026-12-28 19:50:23)
+

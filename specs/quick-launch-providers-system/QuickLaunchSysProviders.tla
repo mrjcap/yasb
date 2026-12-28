@@ -16,10 +16,11 @@
        Concurrent record()/remove()/save() calls must serialize snapshot
        capture and os.replace() so older snapshots never clobber newer disk
        state. Guarded by SerializeHistoryWrite (QLSYS-005).
-    5. AppsProvider / DescriptionResolverWorker pinning (apps.py):
-       Active worker must remain referenced in _active_desc_workers until
-       finished so GC or shutdown timeout cannot destroy a running QThread
-       (QLSYS-006).
+    5. AppDescriptions singleton & AppsProvider listener lifecycle (apps.py):
+       Active DescriptionResolverWorker must remain referenced in _active_desc_workers
+       until finished so GC or aboutToQuit shutdown timeout cannot destroy a running
+       QThread (QLSYS-006), and replaced AppsProvider instances must disconnect from
+       AppDescriptions.changed on shutdown() (QLSYS-007).
 
   REFINEMENT MAPPING
     Variables:
@@ -43,8 +44,10 @@
       histDiskVer               <-> Persisted recent.json version after os.replace() (apps.py:95-111)
       histDiskMaxVer            <-> Monotonic high-water mark of recent.json versions written
       histPending               <-> In-flight temporary snapshot files pending os.replace() (apps.py:101-111)
-      appsShutdown              <-> AppsProvider._shutdown (apps.py:312,317)
-      descState                 <-> DescriptionResolverWorker QThread run state (apps.py:224-268,351-370)
+      appsShutdown              <-> AppDescriptions._shutdown on aboutToQuit (apps.py:306,336)
+      provOldShutdown           <-> Replaced AppsProvider._shutdown (apps.py:394-404)
+      provOldConnected          <-> Replaced AppsProvider slot connected to AppDescriptions.changed
+      descState                 <-> DescriptionResolverWorker QThread run state (apps.py:224-268,314-334)
       descPinned                <-> Membership in module-level _active_desc_workers (apps.py:271-284,328-334,362)
       descDestroyedRunningFault <-> QThread destruction while running (0xC0000409)
 
@@ -84,7 +87,8 @@ CONSTANTS
     CheckGenOnReturn,        \* QLSYS-002/004: TRUE when stale gen returns cancelled/empty
     GuardBridgeUnderLock,    \* QLSYS-003: TRUE when _bridge cleared/captured under _lock
     SerializeHistoryWrite,   \* QLSYS-005: TRUE when _write_atomic executes under _lock
-    GuardPinActiveDescWorker \* QLSYS-006: TRUE when DescriptionResolverWorker pinned until finished
+    GuardPinActiveDescWorker,\* QLSYS-006: TRUE when DescriptionResolverWorker pinned until finished
+    GuardDisconnectProviderOnShutdown \* QLSYS-007: TRUE when AppsProvider.shutdown disconnects AppDescriptions.changed
 
 VARIABLES
     \* --- WslProvider ---
@@ -112,8 +116,10 @@ VARIABLES
     histDiskMaxVer,         \* 0..2: monotonic high-water mark of versions written to disk
     histPending,            \* SUBSET (0..2): queued snapshot writes
 
-    \* --- AppsProvider / DescriptionResolverWorker (apps.py) ---
+    \* --- AppDescriptions / AppsProvider / DescriptionResolverWorker (apps.py) ---
     appsShutdown,
+    provOldShutdown,
+    provOldConnected,
     descState,              \* "Idle" | "Running"
     descPinned,             \* TRUE while referenced by _active_desc_workers
     descDestroyedRunningFault \* Safety latch: QThread destroyed while running (0xC0000409)
@@ -123,7 +129,7 @@ vars == <<
     cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
     wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
     histMemVer, histDiskVer, histDiskMaxVer, histPending,
-    appsShutdown, descState, descPinned, descDestroyedRunningFault
+    appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault
 >>
 
 Init ==
@@ -145,6 +151,8 @@ Init ==
     /\ histDiskMaxVer = 0
     /\ histPending = {}
     /\ appsShutdown = FALSE
+    /\ provOldShutdown = FALSE
+    /\ provOldConnected = TRUE
     /\ descState = "Idle"
     /\ descPinned = FALSE
     /\ descDestroyedRunningFault = FALSE
@@ -168,6 +176,8 @@ TypeOK ==
     /\ histDiskMaxVer \in 0..2
     /\ histPending \in SUBSET (0..2)
     /\ appsShutdown \in BOOLEAN
+    /\ provOldShutdown \in BOOLEAN
+    /\ provOldConnected \in BOOLEAN
     /\ descState \in {"Idle", "Running"}
     /\ descPinned \in BOOLEAN
     /\ descDestroyedRunningFault \in BOOLEAN
@@ -185,7 +195,7 @@ WslStartProbe ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WslStartCmd ==
     /\ ~wslShutdown
@@ -201,7 +211,7 @@ WslStartCmd ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WslDeactivateOrReload ==
     /\ ~wslShutdown
@@ -217,7 +227,7 @@ WslDeactivateOrReload ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WslFinishWork ==
     /\ ~wslShutdown
@@ -232,7 +242,7 @@ WslFinishWork ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WslShutdown ==
     /\ ~wslShutdown
@@ -246,7 +256,7 @@ WslShutdown ==
     /\ UNCHANGED <<cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 \* ---------------------------------------------------------------------------
 \* 2. Generation-Fenced Cache Actions (clipboard_history.py, port_viewer.py)
@@ -261,7 +271,7 @@ CacheStartFetch ==
                    cacheGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 CacheInvalidate ==
     /\ cacheLoadState = "Fetching"
@@ -271,7 +281,7 @@ CacheInvalidate ==
                    cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 CacheFinishFetch ==
     /\ cacheLoadState = "Fetching"
@@ -283,7 +293,7 @@ CacheFinishFetch ==
                    cacheGen, cacheLoadGen,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 \* ---------------------------------------------------------------------------
 \* 3. WindowSwitcherProvider Bridge Actions (window_switcher.py)
@@ -298,7 +308,7 @@ WsWorkerEnter ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WsWorkerEmit ==
     /\ wsWorkerPc \in {"Checked", "Captured"}
@@ -310,7 +320,7 @@ WsWorkerEmit ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 WsShutdown ==
     /\ ~wsShutdown
@@ -320,7 +330,7 @@ WsShutdown ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 \* ---------------------------------------------------------------------------
 \* 4. LaunchHistory Atomic Write Actions (apps.py)
@@ -337,7 +347,7 @@ HistMutate ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histDiskVer, histDiskMaxVer,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 HistFlushPending ==
     /\ histPending /= {}
@@ -349,7 +359,7 @@ HistFlushPending ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer,
-                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descState, descPinned, descDestroyedRunningFault>>
 
 \* ---------------------------------------------------------------------------
 \* 5. AppsProvider DescriptionResolverWorker Actions (apps.py)
@@ -364,7 +374,17 @@ DescStart ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown, descDestroyedRunningFault>>
+                   appsShutdown, provOldShutdown, provOldConnected, descDestroyedRunningFault>>
+
+ProvReloadShutdown ==
+    /\ ~provOldShutdown
+    /\ provOldShutdown' = TRUE
+    /\ provOldConnected' = IF GuardDisconnectProviderOnShutdown THEN FALSE ELSE provOldConnected
+    /\ UNCHANGED <<wslShutdown, wslLoadState, wslLoadProcs, wslCmdProcs, wslCmdState,
+                   cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
+                   wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
+                   histMemVer, histDiskVer, histDiskMaxVer, histPending,
+                   appsShutdown, descState, descPinned, descDestroyedRunningFault>>
 
 DescFinish ==
     /\ descState = "Running"
@@ -375,7 +395,7 @@ DescFinish ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   appsShutdown>>
+                   appsShutdown, provOldShutdown, provOldConnected>>
 
 AppsShutdown ==
     /\ ~appsShutdown
@@ -388,7 +408,7 @@ AppsShutdown ==
                    cacheGen, cacheLoadState, cacheLoadGen, cacheResultStatus,
                    wsBridge, wsShutdown, wsWorkerPc, wsWorkerOutcome,
                    histMemVer, histDiskVer, histDiskMaxVer, histPending,
-                   descState>>
+                   provOldShutdown, provOldConnected, descState>>
 
 \* ---------------------------------------------------------------------------
 \* Terminal Stutter (no false deadlocks once providers shut down & drained)
@@ -398,6 +418,7 @@ DoneStutter ==
     /\ wslShutdown
     /\ wsShutdown
     /\ appsShutdown
+    /\ provOldShutdown
     /\ descState = "Idle"
     /\ ~descPinned
     /\ cacheLoadState = "Idle"
@@ -420,6 +441,7 @@ Next ==
     \/ HistMutate
     \/ HistFlushPending
     \/ DescStart
+    \/ ProvReloadShutdown
     \/ DescFinish
     \/ AppsShutdown
     \/ DoneStutter
@@ -429,6 +451,7 @@ Spec ==
     /\ [][Next]_vars
     /\ WF_vars(WslShutdown)
     /\ WF_vars(WsShutdown)
+    /\ WF_vars(ProvReloadShutdown)
     /\ WF_vars(AppsShutdown)
     /\ WF_vars(DescFinish)
     /\ WF_vars(CacheFinishFetch)
@@ -447,13 +470,14 @@ DiskMatchesWhenIdleInv == (histPending = {}) => (histDiskVer = histMemVer)
 ShutdownDrainedInv == wslShutdown => (wslLoadState = "Idle" /\ wslLoadProcs = {} /\ wslCmdProcs = {})
 NoDescDestroyedRunningInv == ~descDestroyedRunningFault
 AppsShutdownDrainedInv == (appsShutdown /\ descState = "Idle") => ~descPinned
+NoLeakedProviderListenerInv == provOldShutdown => ~provOldConnected
 
 \* ---------------------------------------------------------------------------
 \* Temporal Liveness
 \* ---------------------------------------------------------------------------
 
 EventualCleanShutdown ==
-    <>(wslShutdown /\ wsShutdown /\ appsShutdown /\ descState = "Idle" /\ ~descPinned
+    <>(wslShutdown /\ wsShutdown /\ appsShutdown /\ provOldShutdown /\ descState = "Idle" /\ ~descPinned
        /\ cacheLoadState = "Idle" /\ wsWorkerPc = "Idle"
        /\ histPending = {} /\ wslLoadProcs = {} /\ wslCmdProcs = {})
 
