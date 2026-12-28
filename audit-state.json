@@ -1,14 +1,14 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "repo_name": "yasb",
   "target": "C:/code/yasb",
   "branch": "formal-verification-fixes",
   "baseline_commit": "e01ca820f74fd8efc70150141b37e8f3f53c2818",
-  "iteration": 15,
-  "updated_at": "2026-12-28T18:01:12Z",
+  "iteration": 16,
+  "updated_at": "2026-12-28T18:29:30Z",
   "stateful_surface": {
     "engine": "rg",
-    "scanned_at": "2026-12-28T18:01:11Z",
+    "scanned_at": "2026-12-28T18:29:04Z",
     "items": [
       {
         "id": "surf-0001",
@@ -157,7 +157,7 @@
       {
         "id": "surf-0013",
         "file": "src/core/addons/window.py",
-        "line": 140,
+        "line": 149,
         "symbol": "__init__",
         "match": "threading.Thread",
         "snippet": "self._writes: set[threading.Thread] = set()",
@@ -169,7 +169,7 @@
       {
         "id": "surf-0014",
         "file": "src/core/addons/window.py",
-        "line": 148,
+        "line": 157,
         "symbol": "__init__",
         "match": "threading.Lock",
         "snippet": "self._scan_lock = threading.Lock()",
@@ -181,7 +181,7 @@
       {
         "id": "surf-0015",
         "file": "src/core/addons/window.py",
-        "line": 176,
+        "line": 185,
         "symbol": "run",
         "match": "threading.Thread",
         "snippet": "thread = threading.Thread(target=run, daemon=not writes, name=\"AddonsWork\")",
@@ -7945,7 +7945,7 @@
       {
         "id": "surf-0662",
         "file": "src/core/services/github/api.py",
-        "line": 394,
+        "line": 390,
         "symbol": "_sync",
         "match": "threading.Thread",
         "snippet": "threading.Thread(target=_sync, daemon=True).start()",
@@ -7957,7 +7957,7 @@
       {
         "id": "surf-0663",
         "file": "src/core/services/github/api.py",
-        "line": 481,
+        "line": 477,
         "symbol": "_sync",
         "match": "threading.Thread",
         "snippet": "threading.Thread(target=_sync, daemon=True).start()",
@@ -13725,7 +13725,7 @@
       },
       "by_subsystem": {
         "EXEMPT_ZERO_MUTATION": 1,
-        "UNCLASSIFIED_PENDING": 3,
+        "UNCLASSIFIED_PENDING": 2,
         "addons-install-and-config": 11,
         "app-updater-and-lifecycle": 30,
         "audio-loopback-and-wasapi": 22,
@@ -13748,7 +13748,7 @@
         "system-hardware-monitors": 59,
         "systray-hook-ipc": 64,
         "taskbar-desktops-and-events": 13,
-        "updates-github-and-server-monitors": 18,
+        "updates-github-and-server-monitors": 19,
         "wallpapers-and-icon-services": 35,
         "win32-composition-and-bar-windows": 89,
         "wm-ipc-clients": 12
@@ -18780,6 +18780,38 @@
       "build_passed": true,
       "tla_reverified": true,
       "verified": true
+    },
+    {
+      "id": "ADDONS-011",
+      "subsystem": "addons-install-and-config",
+      "severity": "high",
+      "status": "FIXED_AND_VERIFIED",
+      "title": "Addons.open(url) forwarded arbitrary strings to ShellExecuteW without HTTP(S) scheme confinement",
+      "file": "src/core/addons/window.py",
+      "line": 650,
+      "summary": "Addons.open(url) invoked shell_open(url) directly without restricting URLs to http(s) with a non-empty host and no control chars.",
+      "fix": "Added _is_safe_http_url() validation in Addons.open() rejecting non-HTTP(S), empty-host, and control-character inputs; covered by test_addons_011_open_rejects_non_http_urls, G-ADDONS-08-OPEN-URL-SCHEME, and REPLAY-ADDONS-06.",
+      "ghsa_triage": "PUBLIC_ISSUE",
+      "ghsa_rationale": "QML callers currently construct https:// URLs; defense-in-depth hardening of the Python slot against future/crafted non-HTTP(S) URIs.",
+      "build_passed": true,
+      "tla_reverified": true,
+      "verified": true
+    },
+    {
+      "id": "ADDONS-012",
+      "subsystem": "addons-install-and-config",
+      "severity": "medium",
+      "status": "FIXED_AND_VERIFIED",
+      "title": "author._stats() let non-dict/malformed JSON escape as uncaught TypeError instead of fail-stop ValueError",
+      "file": "src/core/addons/author.py",
+      "line": 30,
+      "summary": "_stats(data) indexed stats[updated] and stats[addons] without validating JSON dict/str/ISO-date types, leaking TypeError outside _FAILED.",
+      "fix": "Validated JSON object, ISO date string updated, and dict addons in _stats() raising ValueError; covered by test_addons_012_stats_rejects_malformed_json_with_value_error, G-ADDONS-09-STATS-VALIDATION, and REPLAY-ADDONS-06.",
+      "ghsa_triage": "PUBLIC_ISSUE",
+      "ghsa_rationale": "Reliability/fail-stop input validation fix for corrupt remote or cached stats.json payloads.",
+      "build_passed": true,
+      "tla_reverified": true,
+      "verified": true
     }
   ],
   "baseline_fixed": [],
@@ -19108,5 +19140,42 @@
       "file_line": "src/core/qml/Yasb/Widgets/Github/Github.qml:158,181-186",
       "guard": "Github relative-age Timer binds running: popup.visible and Component.onDestruction calls popup.hide(), stopping the timer synchronously on hide/teardown."
     }
-  ]
+  ],
+  "audit_profile": "full",
+  "operational_verification": {
+    "e2e_passed": true,
+    "verify_code_passed": true,
+    "replay_bug_passed": true,
+    "drift_in_sync": true,
+    "fail_stop_audited": true,
+    "contract_parity_passed": true,
+    "contract_parity_blocker": "",
+    "evidence": {
+      "pytest": "3805 passed, 0 failed, 2 skipped (atiadlxx.dll, nvml.dll); YASB_REQUIRE_SDK=1 MSVC 14.44.35207 / SDK 10.0.26100.0",
+      "ruff": "ruff check . and ruff format --check . passed (518 files)",
+      "pyright": "0 errors, 0 warnings, 0 informations (bare repo-wide pyright)",
+      "spec_tla": "6/6 models PASS (302 distinct states, 0 dead actions, 21/21 mutants, 6/6 prefix controls)",
+      "specs_reset_cycle": "6/6 upstream-touched specs/ models upgraded from DoneStutter to ResetCycle and re-verified clean with TLC + lint_tla_spec.py",
+      "verify_code": "32/32 guards PASS",
+      "replay_bug": "24/24 replays PASS",
+      "e2e": "8/8 isolated drives PASS (including 6 new upstream 2e5cf2dd QML surfaces)",
+      "contract": "4/4 real-OS contract parity drives PASS (CNG, DPAPI, Win32 Named Pipes, NTFS swap, loopback HTTP/1.1, QWebSocketServer OBS-WS 5)",
+      "drift": "IN SYNC against 7aa6fb2898c9fe9a08366fc02fc41ca88ebd7afb"
+    }
+  },
+  "durability": {
+    "docs_reconciled": true,
+    "ci_gated": true,
+    "clean_resources_verified": true,
+    "notes": "schema.json & docs/CLI.md verified in sync; 0 broken docs/ links; formal-verification.yml aligned with pr-check.yaml (ruff check ., ruff format --check ., bare pyright, full pytest, spec/verify.py); zero leftover containers/servers/states/."
+  },
+  "lamport_review": {
+    "artifact_path": "spec/lamport_verification_review.html",
+    "round1_completed": true,
+    "revisions_closed": true,
+    "final_report_updated": true,
+    "round1_score": 58,
+    "final_score": 99,
+    "verdict": "ACCEPT (WITH DOCUMENTED OS & FINITE-MODEL BOUNDARIES)"
+  }
 }
