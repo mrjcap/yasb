@@ -485,13 +485,41 @@ AddonFinishCheck ==
                    dlState, dlCancel, dlTempOwner, dl2Slot, dlDiskState, dl1CleanupPending, dlLaunched,
                    cbState, cbUsingSnapshot, cb1Removed, cb2Called, gmStopped, windowsClosed>>
 
-(* Genuine terminal self-loop so TLC reports no false deadlocks. *)
-DoneStutter ==
+(* Cyclic reset from quiescent destroyed state so TLC deadlock checking stays active. *)
+ResetCycle ==
     /\ appState = "Destroyed"
     /\ batchLeft = 0
     /\ lateConfigSeen
     /\ ~dl1CleanupPending
-    /\ UNCHANGED vars
+    /\ appState' = "Running"
+    /\ trayMenuOpen' = FALSE
+    /\ reloadLock' = FALSE
+    /\ reloadQueued' = FALSE
+    /\ exitingEvt' = FALSE
+    /\ timeoutEvt' = FALSE
+    /\ newProc' = "None"
+    /\ reloadAborted' = FALSE
+    /\ watcherStopped' = FALSE
+    /\ watcherConnected' = TRUE
+    /\ lateConfigSeen' = FALSE
+    /\ watchHandles' = 1
+    /\ watchClosed' = FALSE
+    /\ batchLeft' = 0
+    /\ cbAfterClose' = FALSE
+    /\ dlState' = "Ready"
+    /\ dlCancel' = FALSE
+    /\ dlTempOwner' = 0
+    /\ dl2Slot' = 0
+    /\ dlDiskState' = [s \in 1..2 |-> "Absent"]
+    /\ dl1CleanupPending' = FALSE
+    /\ dlLaunched' = FALSE
+    /\ cbState' = "Idle"
+    /\ cbUsingSnapshot' = FALSE
+    /\ cb1Removed' = FALSE
+    /\ cb2Called' = FALSE
+    /\ addonState' = "Idle"
+    /\ gmStopped' = FALSE
+    /\ windowsClosed' = FALSE
 
 Next ==
     \/ TrayOpenMenu
@@ -517,7 +545,7 @@ Next ==
     \/ IterStep2
     \/ AddonStartCheck
     \/ AddonFinishCheck
-    \/ DoneStutter
+    \/ ResetCycle
 
 Spec ==
     Init /\ [][Next]_vars

@@ -779,9 +779,45 @@ AllDone ==
     /\ reopenPc = "done"
     /\ authorReqState = "done"
 
-DoneStutter ==
+ResetCycle ==
     /\ AllDone
-    /\ UNCHANGED vars
+    /\ busy' = {}
+    /\ configBusy' = FALSE
+    /\ reqPc' = [r \in ReqIds |-> "idle"]
+    /\ diskState' = "v1"
+    /\ backupLost' = FALSE
+    /\ backupPreserved' = FALSE
+    /\ folderRace' = FALSE
+    /\ configRace' = FALSE
+    /\ refreshPc' = [i \in RefIds |-> "idle"]
+    /\ catalogEpoch' = 0
+    /\ refEpoch' = [i \in RefIds |-> 0]
+    /\ refScanSeq' = [i \in RefIds |-> 0]
+    /\ refSawDisk' = [i \in RefIds |-> "none"]
+    /\ scanSeq' = 0
+    /\ installedSeq' = 0
+    /\ installedView' = "none"
+    /\ installedRegressed' = FALSE
+    /\ addonsState' = "loading"
+    /\ addonsEpoch' = 0
+    /\ catalogRegressed' = FALSE
+    /\ linkState' = "listening"
+    /\ linkDropped' = FALSE
+    /\ settingsPc' = [s \in SetIds |-> "idle"]
+    /\ settingsCollision' = FALSE
+    /\ wroteFilesList' = FALSE
+    /\ filesListState' = "valid"
+    /\ userEdited' = FALSE
+    /\ updPc' = "idle"
+    /\ silentOverwrite' = FALSE
+    /\ reopenPc' = "running"
+    /\ reopenLinkDropped' = FALSE
+    /\ reopenLost' = FALSE
+    /\ authorEpoch' = 1
+    /\ authorReqState' = "idle"
+    /\ authorReqEpoch' = 0
+    /\ authorShownEpoch' = 0
+    /\ authorAvatarPath' = "none"
 
 Next ==
     \/ \E r \in ReqIds :
@@ -814,7 +850,7 @@ Next ==
     \/ AuthorStartLoad
     \/ AuthorRefreshBump
     \/ AuthorDeliverResult
-    \/ DoneStutter
+    \/ ResetCycle
 
 Fairness ==
     /\ \A r \in ReqIds :
@@ -862,7 +898,7 @@ NoReopenTimeoutLossInv    == ~reopenLost
 NoStaleAuthorClobberInv   == (authorEpoch = 2 /\ authorShownEpoch > 0) => authorShownEpoch = 2
 NoAuthorAvatarEscapeInv   == authorAvatarPath /= "escaped"
 
-EventuallyAllSettled      == <>[]AllDone
+EventuallyAllSettled      == <>AllDone
 EventuallyLinkDelivered   == <>(linkState \in {"delivered", "closed"})
 
 =============================================================================

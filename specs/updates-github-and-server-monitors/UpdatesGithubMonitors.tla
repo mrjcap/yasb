@@ -429,9 +429,37 @@ AllDone ==
     /\ smState = "Stopped"
     /\ ~smWorkerRunning
 
-DoneStutter ==
+ResetCycle ==
     /\ AllDone
-    /\ UNCHANGED vars
+    /\ updPhase' = "Alive"
+    /\ updAlive' = [f \in Feeds |-> "Alive"]
+    /\ updActiveCheckGen' = 0
+    /\ updWorkers' = {}
+    /\ updWaiters' = {}
+    /\ updInstalling' = FALSE
+    /\ updLeakedResource' = FALSE
+    /\ updErrInjected' = FALSE
+    /\ ghTokenGen' = 1
+    /\ ghFetchRunning' = FALSE
+    /\ ghFetchWorker' = FALSE
+    /\ ghFetchReqGen' = 0
+    /\ ghSyncActive' = FALSE
+    /\ ghSyncWorker' = FALSE
+    /\ ghSyncGen' = 0
+    /\ ghReadPreserved' = TRUE
+    /\ ghErrInjected' = FALSE
+    /\ ghRejected' = FALSE
+    /\ ghProfileOwner' = 0
+    /\ ghProfileWorker' = FALSE
+    /\ ghProfileReqGen' = 0
+    /\ ghProfileReqLocked' = FALSE
+    /\ oauthState' = "Idle"
+    /\ oauthStaleSave' = FALSE
+    /\ smState' = "Idle"
+    /\ smLoading' = FALSE
+    /\ smWorkerRunning' = FALSE
+    /\ smPostStopSpawn' = FALSE
+    /\ smErrInjected' = FALSE
 
 (* -------------------------------------------------------------------------
    Next-State Relation & Fairness
@@ -465,7 +493,7 @@ Next ==
     \/ SmFetchEmitStops
     \/ SmFetchWorkerError
     \/ SmStop
-    \/ DoneStutter
+    \/ ResetCycle
 
 Fairness ==
     /\ (\A g \in CheckGens : WF_vars(UpdFinishCheck(g)))

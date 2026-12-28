@@ -111,9 +111,7 @@ class AppBarManager:
     def _reregister(self) -> None:
         self._reregister_pending = False
         bars = [
-            bar
-            for bar in self._bars.values()
-            if bar.has_app_bar and not bar.autohide_enabled and not bar.is_cli_hidden
+            bar for bar in self._bars.values() if bar.has_app_bar and not bar.autohide_enabled and not bar.is_cli_hidden
         ]
         if not bars:
             return

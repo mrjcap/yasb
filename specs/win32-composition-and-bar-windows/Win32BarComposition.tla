@@ -564,9 +564,50 @@ AllTerminal ==
     /\ gmHookState = "Stopped"
     /\ ~gmTimerPending
 
-DoneStutter ==
+ResetCycle ==
     /\ AllTerminal
-    /\ UNCHANGED vars
+    /\ hkState' = "Init"
+    /\ hkStopReq' = FALSE
+    /\ hkQueueReady' = FALSE
+    /\ hkTidLive' = FALSE
+    /\ hkTidRecycled' = FALSE
+    /\ hkRegistered' = FALSE
+    /\ hkOwnerOk' = TRUE
+    /\ hkQuitPending' = FALSE
+    /\ hkMainPhase' = "Idle"
+    /\ hkMainSawTid' = FALSE
+    /\ hkBadQuit' = FALSE
+    /\ evState' = "Init"
+    /\ evStopReq' = FALSE
+    /\ evTidLive' = FALSE
+    /\ evHooked' = FALSE
+    /\ evQuitPending' = FALSE
+    /\ compState' = "Active"
+    /\ backdropAlive' = TRUE
+    /\ graphicsAlive' = TRUE
+    /\ compositorAlive' = TRUE
+    /\ dqAlive' = TRUE
+    /\ compOrderViolated' = FALSE
+    /\ barState' = "Active"
+    /\ appBarReg' = TRUE
+    /\ appBarReserved' = TRUE
+    /\ barCfgVer' = 1
+    /\ barRenderedVer' = 1
+    /\ barRebuildOutcome' = "Idle"
+    /\ alertGen' = 0
+    /\ alertState' = "Idle"
+    /\ alertCapturedGen' = 0
+    /\ bdPhase' = "Detached"
+    /\ bdOldConn' = FALSE
+    /\ bdWinAlive' = FALSE
+    /\ bdOpShown' = FALSE
+    /\ bdOldHidden' = FALSE
+    /\ bdLeaked' = FALSE
+    /\ gmHookState' = "Active"
+    /\ gmPhase' = "Shown"
+    /\ gmTimerPending' = FALSE
+    /\ gmLastReleasePhase' = "None"
+    /\ gmReleaseCount' = 0
 
 Next ==
     \/ HkPublishQueue
@@ -598,7 +639,7 @@ Next ==
     \/ GmPopupReshow
     \/ GmStop
     \/ GmTimerFire
-    \/ DoneStutter
+    \/ ResetCycle
 
 Spec ==
     /\ Init

@@ -64,16 +64,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ruff check src tests spec
+          ruff check .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ruff format --check src tests spec
+          ruff format --check .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pyright strict typecheck
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          pyright src tests spec
+          pyright
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run full pytest suite

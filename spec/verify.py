@@ -49,8 +49,10 @@ COVERED_PATHS: tuple[str, ...] = (
     "src/cli.py",
     "src/core/cli/pipe.py",
     "src/core/cli/server.py",
+    "src/core/app/application.py",
     "src/core/app/controller.py",
     "src/core/app/single_instance.py",
+    "src/core/bar/graphics_memory.py",
     "src/core/bar/manager.py",
     "src/core/bar/window.py",
     "src/core/cloud/api.py",
@@ -58,9 +60,13 @@ COVERED_PATHS: tuple[str, ...] = (
     "src/core/cloud/operations.py",
     "src/core/cloud/restore.py",
     "src/core/cloud/encryption/stream.py",
+    "src/core/addons/author.py",
     "src/core/addons/operations.py",
+    "src/core/addons/window.py",
     "src/core/services/clock/cities.py",
+    "src/core/services/github/api.py",
     "src/core/services/obs/studio.py",
+    "src/core/services/quick_launch/providers/apps.py",
     "src/core/services/server_monitor/servers.py",
     "src/core/services/server_monitor/service.py",
     "src/core/utils/file_store.py",
@@ -591,9 +597,7 @@ def cmd_verify_code() -> dict[str, Any]:
     addons_pop = _find_func_source("src/core/addons/operations.py", None, "popularity")
     addons_kept = _find_func_source("src/core/addons/operations.py", None, "kept")
     cache_src = addons_kept if "kept(" in addons_pop else addons_pop
-    fresh_block = (
-        cache_src.split("if fresh:", 1)[1].split("data = download", 1)[0] if "if fresh:" in cache_src else ""
-    )
+    fresh_block = cache_src.split("if fresh:", 1)[1].split("data = download", 1)[0] if "if fresh:" in cache_src else ""
     check(
         "G-ADDONS-02-POPULARITY-CORRUPT-FALLBACK",
         "AddonsCacheSwap",
@@ -742,7 +746,11 @@ def cmd_verify_code() -> dict[str, Any]:
         "G-BAR-01-REBUILD-ROLLBACK",
         "BarReloadObsLifecycle",
         "src/core/bar/window.py",
-        ("bar.apply_config(" in bar_cfg_mod_src and "if not self.rebuild():" in bar_apply_src and "self.config = old" in bar_apply_src)
+        (
+            "bar.apply_config(" in bar_cfg_mod_src
+            and "if not self.rebuild():" in bar_apply_src
+            and "self.config = old" in bar_apply_src
+        )
         or ("if not bar.rebuild():" in bar_cfg_mod_src and "previous_config" in bar_cfg_mod_src),
         "BarManager.on_config_modified / BarWindow.apply_config must roll back bar.config if bar.rebuild() returns False",
     )
@@ -763,6 +771,96 @@ def cmd_verify_code() -> dict[str, Any]:
         "ObsConnection._message must reject failed OP_RESPONSE without wiping active recording state",
     )
 
+    # --- Post-2e5cf2dd upstream hardening guards (ADDONS-009..012, UGS-007, WIN32-BAR-005, QLSYS-007, LIFE-004) ---
+    author_src = _read_text("src/core/addons/author.py")
+    author_avatar_src = _find_func_source("src/core/addons/author.py", None, "avatar")
+    author_stats_src = _find_func_source("src/core/addons/author.py", None, "_stats")
+    check(
+        "G-ADDONS-06-AUTHOR-PATH-SAFE",
+        "AddonsLifecycle",
+        "src/core/addons/author.py",
+        "is_valid_author(" in author_avatar_src and "_RESERVED_NAMES" in author_src and "_AUTHOR_NAME" in author_src,
+        "author.avatar() must validate author via is_valid_author() against traversal and Windows device names",
+    )
+    addons_load_author = _find_func_source("src/core/addons/window.py", "Addons", "loadAuthor")
+    addons_open_src = _find_func_source("src/core/addons/window.py", "Addons", "open")
+    check(
+        "G-ADDONS-07-LOAD-AUTHOR-FENCED",
+        "AddonsLifecycle",
+        "src/core/addons/window.py",
+        "list(self._addons)" in addons_load_author
+        and "_readme_epoch" in addons_load_author
+        and "_author_reqs" in addons_load_author,
+        "Addons.loadAuthor() must snapshot _addons on the GUI thread and fence callbacks by epoch and request id",
+    )
+    check(
+        "G-ADDONS-08-OPEN-URL-SCHEME",
+        "AddonsLifecycle",
+        "src/core/addons/window.py",
+        "_is_safe_http_url(" in addons_open_src,
+        "Addons.open() must confine shell_open calls to validated http(s) URLs",
+    )
+    check(
+        "G-ADDONS-09-STATS-VALIDATION",
+        "AddonsLifecycle",
+        "src/core/addons/author.py",
+        "isinstance(stats, dict)" in author_stats_src
+        and "isinstance(addons, dict)" in author_stats_src
+        and "date.fromisoformat(" in author_stats_src,
+        "author._stats() must validate JSON dict/ISO-date/addons schema and fail stop with ValueError",
+    )
+    gh_fetch_prof = _find_func_source("src/core/services/github/api.py", "GitHubDataManager", "fetch_profile")
+    gh_bg_prof = _find_func_source("src/core/services/github/api.py", "GitHubDataManager", "_fetch_profile")
+    check(
+        "G-GH-01-PROFILE-FENCE-RETRY",
+        "UpdatesGithubMonitors",
+        "src/core/services/github/api.py",
+        "cls._profile_request = 0" in gh_fetch_prof
+        and "cls._profile_request = 0" in gh_bg_prof
+        and "cls._token_session" in gh_bg_prof
+        and "cls._rejected" in gh_bg_prof,
+        "GitHubDataManager.fetch_profile/_fetch_profile must roll back _profile_request on failure and fence commits",
+    )
+    gm_src = _read_text("src/core/bar/graphics_memory.py")
+    gm_stop = _find_func_source("src/core/bar/graphics_memory.py", "GraphicsMemory", "stop")
+    wm_stop = _find_func_source("src/core/bar/graphics_memory.py", "WindowMemory", "stop")
+    check(
+        "G-BAR-02-GRAPHICS-MEM-TIMER",
+        "Win32BarComposition",
+        "src/core/bar/graphics_memory.py",
+        "singleShot(" not in gm_src
+        and "memory.stop()" in gm_stop
+        and "_release_timer.stop()" in wm_stop
+        and "visibleChanged.disconnect(" in wm_stop,
+        "GraphicsMemory/WindowMemory must use cancellable QTimer and stop timers/signals on stop()",
+    )
+    app_desc_shutdown = _find_func_source(
+        "src/core/services/quick_launch/providers/apps.py", "AppDescriptions", "shutdown"
+    )
+    apps_prov_shutdown = _find_func_source(
+        "src/core/services/quick_launch/providers/apps.py", "AppsProvider", "shutdown"
+    )
+    check(
+        "G-QL-01-APP-DESC-SHUTDOWN",
+        "QuickLaunchSysProviders",
+        "src/core/services/quick_launch/providers/apps.py",
+        "_active_desc_workers" in app_desc_shutdown
+        and "worker.requestInterruption()" in app_desc_shutdown
+        and "_descriptions.changed.disconnect(" in apps_prov_shutdown,
+        "AppDescriptions.shutdown() must pin/wait workers and AppsProvider.shutdown() must disconnect changed",
+    )
+    app_src = _read_text("src/core/app/application.py")
+    app_cleanup = _find_func_source("src/core/app/application.py", "YASBApplication", "_cleanup_subsystems")
+    gm_idx = app_cleanup.find("_graphics_memory.stop()")
+    cw_idx = app_cleanup.find("close_windows()")
+    check(
+        "G-LIFE-01-CLEANUP-GM-FIRST",
+        "AppUpdaterLifecycle",
+        "src/core/app/application.py",
+        "_graphics_memory: GraphicsMemory | None = None" in app_src and 0 <= gm_idx < cw_idx,
+        "YASBApplication._cleanup_subsystems() must declare _graphics_memory default and stop it before close_windows()",
+    )
+
     all_ok = all(bool(g["passed"]) for g in guards)
     return {"gate": "verify-code", "passed": all_ok, "guards": guards}
 
@@ -774,10 +872,11 @@ def cmd_verify_code() -> dict[str, Any]:
 
 def _ensure_qt_app() -> Any:
     from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtGui import QGuiApplication
 
     app = QCoreApplication.instance()
     if app is None:
-        app = QCoreApplication(["yasb-verify"])
+        app = QGuiApplication(["yasb-verify"])
     return app
 
 
@@ -1522,6 +1621,237 @@ def cmd_replay_bug() -> dict[str, Any]:
     except Exception as exc:
         record("REPLAY-OBS-01-MUTE-RESET-AND-SCENES", "BarReloadObsLifecycle", False, f"exception: {exc}")
 
+    # REPLAY-ADDONS-04: author.avatar() rejects path traversal and Windows reserved device names
+    try:
+        from core.addons import author as author_mod
+
+        rejected_authors: list[bool] = []
+        for bad in ("../evil", "a/b", "CON", "nul", "COM1"):
+            try:
+                author_mod.avatar(bad)
+                rejected_authors.append(False)
+            except ValueError:
+                rejected_authors.append(True)
+        passed = all(rejected_authors) and author_mod.is_valid_author("amnweb")
+        record(
+            "REPLAY-ADDONS-04-AUTHOR-TRAVERSAL",
+            "AddonsLifecycle",
+            passed,
+            f"rejected={rejected_authors}, valid_amnweb={author_mod.is_valid_author('amnweb')}",
+        )
+    except Exception as exc:
+        record("REPLAY-ADDONS-04-AUTHOR-TRAVERSAL", "AddonsLifecycle", False, f"exception: {exc}")
+
+    # REPLAY-ADDONS-05: Addons.loadAuthor() fences stale epoch/request replies
+    try:
+        from core.addons import window as addons_win_mod
+
+        a = addons_win_mod.Addons()
+        a._addons = [{"id": "amnweb.clock", "author": "amnweb"}]  # pyright: ignore[reportPrivateUsage]
+        seen_stats: list[tuple[str, dict[str, Any]]] = []
+
+        def _on_author_stats(who: str, payload: dict[str, Any]) -> None:
+            seen_stats.append((who, dict(payload)))
+
+        a.statisticsLoaded.connect(_on_author_stats)
+        captured_work: list[Any] = []
+        a._run = lambda work, _failed, writes=False: captured_work.append(work)  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+        a.loadAuthor("amnweb")
+        # Bump epoch simulating refresh() before worker completes
+        a._readme_epoch += 1  # pyright: ignore[reportPrivateUsage]
+        old_stats = addons_win_mod.statistics
+        addons_win_mod.statistics = lambda: {"updated": "2026-12-28", "addons": {}}  # type: ignore[assignment]
+        try:
+            done_cb = captured_work[0]()
+            done_cb()
+        finally:
+            addons_win_mod.statistics = old_stats
+        # Only the initial "loading" placeholder should have been emitted, NOT stale "ready"
+        statuses = [p.get("status") for _, p in seen_stats]
+        passed = statuses == ["loading"]
+        record("REPLAY-ADDONS-05-LOAD-AUTHOR-FENCE", "AddonsLifecycle", passed, f"emitted_statuses={statuses}")
+    except Exception as exc:
+        record("REPLAY-ADDONS-05-LOAD-AUTHOR-FENCE", "AddonsLifecycle", False, f"exception: {exc}")
+
+    # REPLAY-ADDONS-06: Addons.open() blocks non-HTTP(S) schemes and author._stats() fails stop on malformed JSON
+    try:
+        from core.addons import author as author_mod
+        from core.addons import window as addons_win_mod
+
+        opened_urls: list[str] = []
+        orig_shell_open = addons_win_mod.shell_open
+        addons_win_mod.shell_open = opened_urls.append  # type: ignore[assignment]
+        try:
+            a_open = addons_win_mod.Addons()
+            a_open.open("file:///C:/Windows/System32/calc.exe")
+            a_open.open(r"\\attacker\share\evil.exe")
+            a_open.open("https://github.com/amnweb")
+        finally:
+            addons_win_mod.shell_open = orig_shell_open
+        stats_rejected = True
+        for raw_bad in (b"null", b"[]", b'{"updated":123,"addons":{}}'):
+            try:
+                author_mod._stats(raw_bad)  # pyright: ignore[reportPrivateUsage]
+                stats_rejected = False
+            except ValueError:
+                pass
+        passed = opened_urls == ["https://github.com/amnweb"] and stats_rejected
+        record(
+            "REPLAY-ADDONS-06-OPEN-URL-AND-STATS",
+            "AddonsLifecycle",
+            passed,
+            f"opened={opened_urls}, stats_rejected={stats_rejected}",
+        )
+    except Exception as exc:
+        record("REPLAY-ADDONS-06-OPEN-URL-AND-STATS", "AddonsLifecycle", False, f"exception: {exc}")
+
+    # REPLAY-GH-01: GitHubDataManager._fetch_profile rolls back _profile_request on error & fences stale sessions
+    try:
+        from core.services.github.api import GitHubDataManager
+
+        with GitHubDataManager._lock:  # pyright: ignore[reportPrivateUsage]
+            saved_gh = (
+                GitHubDataManager._token,  # pyright: ignore[reportPrivateUsage]
+                GitHubDataManager._token_session,  # pyright: ignore[reportPrivateUsage]
+                GitHubDataManager._request,  # pyright: ignore[reportPrivateUsage]
+                GitHubDataManager._profile_request,  # pyright: ignore[reportPrivateUsage]
+                GitHubDataManager._profile,  # pyright: ignore[reportPrivateUsage]
+                GitHubDataManager._rejected,  # pyright: ignore[reportPrivateUsage]
+            )
+            GitHubDataManager._token = "tok-a"  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._token_session = 7  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._request = 3  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._profile_request = 3  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._profile = {}  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._rejected = False  # pyright: ignore[reportPrivateUsage]
+        orig_get_prof = GitHubDataManager._get_profile  # pyright: ignore[reportPrivateUsage]
+        try:
+            GitHubDataManager._get_profile = classmethod(lambda cls, _tok: (_ for _ in ()).throw(OSError("blip")))  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._fetch_profile("tok-a", 7, 3)  # pyright: ignore[reportPrivateUsage]
+            unwedged = cast(int, GitHubDataManager._profile_request) == 0  # pyright: ignore[reportPrivateUsage]
+
+            GitHubDataManager._get_profile = classmethod(lambda cls, _tok: {"login": "stale"})  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+            GitHubDataManager._fetch_profile("tok-a", 6, 3)  # pyright: ignore[reportPrivateUsage]
+            fenced_session = GitHubDataManager.get_profile() == {}
+            passed = unwedged and fenced_session
+            record(
+                "REPLAY-GH-01-PROFILE-WEDGE-AND-FENCE",
+                "UpdatesGithubMonitors",
+                passed,
+                f"unwedged={unwedged}, fenced_session={fenced_session}",
+            )
+        finally:
+            GitHubDataManager._get_profile = orig_get_prof  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+            with GitHubDataManager._lock:  # pyright: ignore[reportPrivateUsage]
+                (
+                    GitHubDataManager._token,  # pyright: ignore[reportPrivateUsage]
+                    GitHubDataManager._token_session,  # pyright: ignore[reportPrivateUsage]
+                    GitHubDataManager._request,  # pyright: ignore[reportPrivateUsage]
+                    GitHubDataManager._profile_request,  # pyright: ignore[reportPrivateUsage]
+                    GitHubDataManager._profile,  # pyright: ignore[reportPrivateUsage]
+                    GitHubDataManager._rejected,  # pyright: ignore[reportPrivateUsage]
+                ) = saved_gh
+    except Exception as exc:
+        record("REPLAY-GH-01-PROFILE-WEDGE-AND-FENCE", "UpdatesGithubMonitors", False, f"exception: {exc}")
+
+    # REPLAY-BAR-02: WindowMemory cancels pending release timer on stop() and reshow
+    try:
+        from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+
+        from core.bar.graphics_memory import WindowMemory
+
+        class _FakePopupWindow(QObject):
+            visibleChanged = pyqtSignal(bool)
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.visible = False
+                self.release_calls = 0
+
+            def isVisible(self) -> bool:
+                return self.visible
+
+            def setPersistentGraphics(self, _on: bool) -> None:
+                pass
+
+            def setPersistentSceneGraph(self, _on: bool) -> None:
+                pass
+
+            def releaseResources(self) -> None:
+                self.release_calls += 1
+
+            def contentItem(self) -> None:
+                return None
+
+        win = _FakePopupWindow()
+        wm = WindowMemory(cast(Any, win))
+        try:
+            wm._visible_changed(False)  # pyright: ignore[reportPrivateUsage]
+            active_before_stop = wm._release_timer.isActive()  # pyright: ignore[reportPrivateUsage]
+            wm.stop()
+            active_after_stop = wm._release_timer.isActive()  # pyright: ignore[reportPrivateUsage]
+            QCoreApplication.processEvents()
+            passed = active_before_stop and (not active_after_stop) and win.release_calls == 0
+            record(
+                "REPLAY-BAR-02-GRAPHICS-MEM-STOP",
+                "Win32BarComposition",
+                passed,
+                f"before={active_before_stop}, after={active_after_stop}, releases={win.release_calls}",
+            )
+        finally:
+            wm.deleteLater()
+            win.deleteLater()
+            QCoreApplication.processEvents()
+    except Exception as exc:
+        record("REPLAY-BAR-02-GRAPHICS-MEM-STOP", "Win32BarComposition", False, f"exception: {exc}")
+
+    # REPLAY-QL-01: AppsProvider.shutdown() disconnects AppDescriptions.changed
+    try:
+        from core.services.quick_launch.providers.apps import AppDescriptions, AppsProvider
+
+        orig_inst = AppDescriptions._instance  # pyright: ignore[reportPrivateUsage]
+        AppDescriptions._instance = None  # pyright: ignore[reportPrivateUsage]
+        try:
+            prov = AppsProvider({})
+            refreshes: list[bool] = []
+            prov.request_refresh = lambda: refreshes.append(True)
+            prov.shutdown()
+            AppDescriptions.instance().changed.emit()
+            passed = refreshes == []
+            record("REPLAY-QL-01-APP-DESC-DISCONNECT", "QuickLaunchSysProviders", passed, f"refreshes={refreshes}")
+        finally:
+            if AppDescriptions._instance is not None:  # pyright: ignore[reportPrivateUsage]
+                AppDescriptions._instance.shutdown()  # pyright: ignore[reportPrivateUsage]
+            AppDescriptions._instance = orig_inst  # pyright: ignore[reportPrivateUsage]
+    except Exception as exc:
+        record("REPLAY-QL-01-APP-DESC-DISCONNECT", "QuickLaunchSysProviders", False, f"exception: {exc}")
+
+    # REPLAY-LIFE-01: YASBApplication._cleanup_subsystems() stops GraphicsMemory before close_windows()
+    try:
+        from types import SimpleNamespace
+
+        from core.app import application as app_mod
+
+        events: list[str] = []
+        stub = app_mod.YASBApplication.__new__(app_mod.YASBApplication)
+        stub._watcher = None  # pyright: ignore[reportPrivateUsage]
+        stub._tray = None  # pyright: ignore[reportPrivateUsage]
+        stub._bars = None  # pyright: ignore[reportPrivateUsage]
+        stub._setup = None  # pyright: ignore[reportPrivateUsage]
+        stub._addon_updates = None  # pyright: ignore[reportPrivateUsage]
+        stub._graphics_memory = cast(Any, SimpleNamespace(stop=lambda: events.append("gm_stop")))  # pyright: ignore[reportPrivateUsage]
+        orig_cw, orig_ca = app_mod.close_windows, app_mod.close_alerts
+        app_mod.close_windows = lambda: events.append("close_windows")  # type: ignore[assignment]
+        app_mod.close_alerts = lambda: events.append("close_alerts")  # type: ignore[assignment]
+        try:
+            stub._cleanup_subsystems()  # pyright: ignore[reportPrivateUsage]
+        finally:
+            app_mod.close_windows, app_mod.close_alerts = orig_cw, orig_ca
+        passed = events == ["gm_stop", "close_windows", "close_alerts"]
+        record("REPLAY-LIFE-01-CLEANUP-GM-ORDER", "AppUpdaterLifecycle", passed, f"order={events}")
+    except Exception as exc:
+        record("REPLAY-LIFE-01-CLEANUP-GM-ORDER", "AppUpdaterLifecycle", False, f"exception: {exc}")
+
     all_ok = all(bool(r["passed"]) for r in replays)
     return {"gate": "replay-bug", "passed": all_ok, "replays": replays}
 
@@ -1843,6 +2173,33 @@ def cmd_e2e(evidence_dir: Path | None = None) -> dict[str, Any]:
                 "bar-widget-only-hot-reload",
                 same_w and diff_r and rebuilt_names == ["top"],
                 f"can_keep_windows={same_w}, always_on_top_triggers_full={diff_r}, rebuilt={rebuilt_names}",
+            )
+
+            # Drive 8: Compile all 6 new upstream 2e5cf2dd QML surfaces under real QQmlEngine
+            from PyQt6.QtQml import qmlRegisterSingletonType, qmlRegisterUncreatableType
+
+            from core.addons.window import Addons
+            from core.utils.markdown import Markdown
+
+            qmlRegisterUncreatableType(Addons, "Yasb", 1, 0, "Addons", "Addons")
+            qmlRegisterSingletonType(Markdown, "Yasb", 1, 0, lambda _e, _s: Markdown(), "Markdown")
+            new_qmls = [
+                Path(QML_IMPORT_PATH) / "Yasb" / "Common" / "PopupWindow.qml",
+                Path(QML_IMPORT_PATH) / "Yasb" / "Addons" / "AuthorPage.qml",
+                Path(QML_IMPORT_PATH) / "Yasb" / "Addons" / "SearchPopup.qml",
+                Path(QML_IMPORT_PATH) / "Yasb" / "Addons" / "HeroImage.qml",
+                Path(QML_IMPORT_PATH) / "Yasb" / "Addons" / "InstallsChart.qml",
+                Path(QML_IMPORT_PATH) / "Yasb" / "Addons" / "AddonsWindow.qml",
+            ]
+            new_qml_errs: list[str] = []
+            for qpath in new_qmls:
+                qc = QQmlComponent(engine, QUrl.fromLocalFile(str(qpath)))
+                if qc.status() != QQmlComponent.Status.Ready or qc.errors():
+                    new_qml_errs.extend(f"{qpath.name}: {e.toString()}" for e in qc.errors())
+            rec(
+                "upstream-2e5cf2dd-qml-compile",
+                not new_qml_errs,
+                f"compiled={len(new_qmls)}, errors={new_qml_errs}",
             )
         finally:
             sip.delete(engine)

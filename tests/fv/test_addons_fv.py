@@ -335,3 +335,51 @@ def test_addons_010_avatar_rejects_traversal_and_reserved_windows_names(
     with pytest.raises(ValueError, match="invalid author name"):
         avatar(bad_author)
     assert called is False
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "",
+        "file:///C:/Windows/System32/calc.exe",
+        r"\\attacker\share\payload.exe",
+        "javascript:alert(1)",
+        "ms-msdt:/id PCWDiagnostic",
+        "https://",
+        "https://github.com/amnweb\ncalc.exe",
+    ],
+)
+def test_addons_011_open_rejects_non_http_urls(
+    qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch, bad_url: str
+) -> None:
+    """ADDONS-011: Addons.open() confines ShellExecuteW calls to validated http(s) URLs."""
+    from core.addons import window as win_mod
+
+    opened: list[str] = []
+    monkeypatch.setattr(win_mod, "shell_open", opened.append)
+
+    addons = Addons()
+    addons.open(bad_url)
+    assert opened == []
+
+    addons.open("https://github.com/amnweb")
+    assert opened == ["https://github.com/amnweb"]
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        b"null",
+        b"[]",
+        b"{}",
+        b'{"updated": 123, "addons": {}}',
+        b'{"updated": "not-a-date", "addons": {}}',
+        b'{"updated": "2026-12-28", "addons": []}',
+    ],
+)
+def test_addons_012_stats_rejects_malformed_json_with_value_error(bad_payload: bytes) -> None:
+    """ADDONS-012: author._stats() fails stop with ValueError on non-dict/malformed JSON."""
+    from core.addons.author import _stats  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(ValueError):
+        _stats(bad_payload)

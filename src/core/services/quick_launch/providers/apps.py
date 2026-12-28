@@ -435,6 +435,7 @@ class AppsProvider(BaseProvider):
             return
         if self.request_refresh:
             self.request_refresh()
+
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
         cancel_event = kwargs.get("cancel_event")
         if cancel_event and cancel_event.is_set():

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from itertools import batched
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from core.addons.operations import GITHUB, SUMMARY_EVERY, kept
 from core.utils.system import app_data_path
@@ -29,7 +29,17 @@ def is_valid_author(author: str) -> bool:
 
 def _stats(data: bytes) -> dict[str, Any]:
     stats = json.loads(data)
-    return {"updated": stats["updated"], "addons": stats["addons"]}
+    if not isinstance(stats, dict):
+        raise ValueError("stats payload must be a JSON object")
+    stats_obj = cast(dict[str, Any], stats)
+    updated: object = stats_obj.get("updated")
+    addons: object = stats_obj.get("addons")
+    if not isinstance(updated, str) or len(updated) < 10:
+        raise ValueError("stats payload missing ISO date string 'updated'")
+    date.fromisoformat(updated[:10])
+    if not isinstance(addons, dict):
+        raise ValueError("stats payload missing object 'addons'")
+    return {"updated": updated, "addons": cast(dict[str, Any], addons)}
 
 
 def statistics() -> dict[str, Any]:

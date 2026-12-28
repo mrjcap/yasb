@@ -327,11 +327,7 @@ class GitHubDataManager:
                     cls._profile_request = 0
             return
         with cls._lock:
-            if (
-                token != cls._token
-                or cls._rejected
-                or (session is not None and session != cls._token_session)
-            ):
+            if token != cls._token or cls._rejected or (session is not None and session != cls._token_session):
                 return
             cls._profile = profile
         cls._notify()

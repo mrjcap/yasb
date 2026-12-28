@@ -11,6 +11,7 @@ from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QGuiApplication
@@ -104,6 +105,14 @@ def _update_accepts_replace_changed(fn: Callable[..., str]) -> bool:
         return "replace_changed" in inspect.signature(fn).parameters
     except TypeError, ValueError:
         return False
+
+
+def _is_safe_http_url(url: str) -> bool:
+    """Allow only http(s) URLs with a non-empty host and no ASCII control characters."""
+    if not url or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return False
+    parsed = urlsplit(url)
+    return parsed.scheme.lower() in ("https", "http") and bool(parsed.netloc)
 
 
 class Addons(QObject):
@@ -650,6 +659,9 @@ class Addons(QObject):
 
     @pyqtSlot(str)
     def open(self, url: str) -> None:
+        if not _is_safe_http_url(url):
+            logging.warning("Ignoring non-HTTP(S) URL in Addons.open: %r", url)
+            return
         shell_open(url)
 
     @pyqtSlot(str)

@@ -496,7 +496,7 @@ CompleteShutdown ==
         upstreamHookState
        >>
 
-DoneStutter ==
+ResetCycle ==
     /\ appPhase = "Stopped"
     /\ cliState = "Stopped"
     /\ systrayState = "Stopped"
@@ -504,7 +504,32 @@ DoneStutter ==
     /\ upstreamHookState = "Stopped"
     /\ eventBusState = "Stopped"
     /\ ~mutexHeld
-    /\ UNCHANGED vars
+    /\ appPhase' = "Running"
+    /\ watcherState' = "Active"
+    /\ cliState' = "Running"
+    /\ cliCmdInFlight' = FALSE
+    /\ cliStoppedAfterApp' = FALSE
+    /\ appBarSuppressed' = 0
+    /\ appBarUnsupQueued' = FALSE
+    /\ systraySuppressCount' = 0
+    /\ systrayState' = "Active"
+    /\ bgState' = "Idle"
+    /\ bgEpoch' = 0
+    /\ bgStartEpoch' = 0
+    /\ eventBusState' = "Active"
+    /\ mutexHeld' = TRUE
+    /\ lateAsyncCommit' = FALSE
+    /\ eventAfterBusStop' = FALSE
+    /\ appBarLeaked' = FALSE
+    /\ lockOwner' = MutexInit(LockSet, NoActor)
+    /\ newSingletonState' = "Active"
+    /\ iconThemeEpoch' = 0
+    /\ batIconLoadEpoch' = 0
+    /\ batIconInFlight' = FALSE
+    /\ staleIconPoisonBug' = FALSE
+    /\ qmlOverlayState' = "Closed"
+    /\ qmlOverlayTeardownFault' = FALSE
+    /\ upstreamHookState' = "Active"
 
 Next ==
     \/ CliRecvCmd
@@ -525,7 +550,7 @@ Next ==
     \/ QmlOverlayOpen
     \/ DrainQmlOverlays
     \/ CompleteShutdown
-    \/ DoneStutter
+    \/ ResetCycle
 
 Spec ==
     /\ Init
