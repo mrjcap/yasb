@@ -26,6 +26,8 @@ stateDiagram-v2
         AlertIdle --> AlertQueued : AlertQueue
         AlertQueued --> AlertShown : AlertShow
         AlertQueued --> AlertDropped : AlertShow (stale gen)
+        AlertShown --> AlertSgRecovered : AlertSceneGraphError [log, disconnect, dispose, notify]
+        AlertSgRecovered --> AlertClosed : AlertCloseAll
         AlertShown --> AlertClosed : AlertCloseAll
     }
     state "Backdrop (backdrop.py - 1710116b)" as BD {

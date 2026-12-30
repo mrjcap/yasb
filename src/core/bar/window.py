@@ -693,20 +693,22 @@ class BarWindow(QQuickWindow):
                 return
             _scene_graph_fallback_requested = True
 
+            bar_name = self.name
+
             def on_abort() -> None:
                 logging.error(
                     "Software-rendering fallback reload aborted for bar %s; showing graphics error alert",
-                    self.name,
+                    bar_name,
                 )
-                _show_scene_graph_alert(self.name, message)
+                _show_scene_graph_alert(bar_name, message)
 
             reloaded = reload_application(
-                f"Reloading Application with software rendering after scene graph error on bar {self.name}...",
+                f"Reloading Application with software rendering after scene graph error on bar {bar_name}...",
                 on_abort=on_abort,
                 extra_args=(SOFTWARE_RENDERING_FLAG,),
             )
             if not reloaded:
-                _show_scene_graph_alert(self.name, message)
+                _show_scene_graph_alert(bar_name, message)
             return
         _show_scene_graph_alert(self.name, message)
 

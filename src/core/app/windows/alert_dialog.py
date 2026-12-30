@@ -9,6 +9,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThread, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QWindow
 from PyQt6.QtQml import QQmlComponent, QQmlEngine
+from PyQt6.QtQuick import QQuickWindow
 
 from core.utils.win32.bindings.user32 import user32
 from core.utils.win32.constants import MB_ICONERROR
@@ -159,19 +160,46 @@ def _show(
 
         window = dialog
 
-        def closed(visible: bool) -> None:
-            if visible or window not in _alerts:
+        def _cleanup_window(close_window: bool = False) -> None:
+            if window not in _alerts:
                 return
             del _alerts[window]
             _on_closed_callbacks.pop(window, None)
+            with contextlib.suppress(TypeError, RuntimeError):
+                window.visibleChanged.disconnect(closed)
+            if isinstance(window, QQuickWindow):
+                with contextlib.suppress(TypeError, RuntimeError):
+                    window.sceneGraphError.disconnect(on_scene_graph_error)
+            if close_window and not sip.isdeleted(window):
+                with contextlib.suppress(RuntimeError):
+                    window.close()
             if not sip.isdeleted(window):
                 window.deleteLater()
             _dispose_engine(engine)
             notify_closed()
 
+        def closed(visible: bool) -> None:
+            if visible or window not in _alerts:
+                return
+            _cleanup_window(close_window=False)
+
+        def on_scene_graph_error(error: QQuickWindow.SceneGraphError, err_message: str) -> None:
+            if window not in _alerts:
+                return
+            logging.error(
+                "Alert dialog %r scene graph error (%s): %s (alert message: %s)",
+                title,
+                error.name,
+                err_message,
+                message,
+            )
+            _cleanup_window(close_window=True)
+
         _alerts[window] = engine
         _on_closed_callbacks[window] = notify_closed
         window.visibleChanged.connect(closed)
+        if isinstance(window, QQuickWindow):
+            window.sceneGraphError.connect(on_scene_graph_error)
         window.show()
         window.requestActivate()
         user32.MessageBeep(MB_ICONERROR)

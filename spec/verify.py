@@ -52,6 +52,8 @@ COVERED_PATHS: tuple[str, ...] = (
     "src/core/app/application.py",
     "src/core/app/controller.py",
     "src/core/app/single_instance.py",
+    "src/core/app/windows/alert_dialog.py",
+    "src/env.py",
     "src/core/bar/graphics_memory.py",
     "src/core/bar/manager.py",
     "src/core/bar/window.py",
@@ -879,6 +881,20 @@ def cmd_verify_code() -> dict[str, Any]:
         and "is_software_rendering()" in env_defaults_src
         and "QSGRendererInterface.GraphicsApi.Software" in env_defaults_src,
         "BarWindow must handle sceneGraphError with a fenced one-shot software-renderer reload fallback and alert",
+    )
+    alert_show_src = _find_func_source("src/core/app/windows/alert_dialog.py", None, "_show")
+    check(
+        "G-BAR-05-ALERT-SCENE-GRAPH-ERROR",
+        "Win32BarComposition",
+        "src/core/app/windows/alert_dialog.py",
+        "isinstance(window, QQuickWindow)" in alert_show_src
+        and "window.sceneGraphError.connect(on_scene_graph_error)" in alert_show_src
+        and "window.sceneGraphError.disconnect(on_scene_graph_error)" in alert_show_src
+        and "_alerts" in alert_show_src
+        and "_on_closed_callbacks.pop(" in alert_show_src
+        and "_dispose_engine(engine)" in alert_show_src
+        and "notify_closed()" in alert_show_src,
+        "AlertDialog._show() must connect QQuickWindow.sceneGraphError and clean up alerts/engines/callbacks once",
     )
 
     all_ok = all(bool(g["passed"]) for g in guards)
@@ -1871,6 +1887,42 @@ def cmd_replay_bug() -> dict[str, Any]:
         record("REPLAY-LIFE-01-CLEANUP-GM-ORDER", "AppUpdaterLifecycle", passed, f"order={events}")
     except Exception as exc:
         record("REPLAY-LIFE-01-CLEANUP-GM-ORDER", "AppUpdaterLifecycle", False, f"exception: {exc}")
+
+    # REPLAY-BAR-03: AlertDialog._show() catches QQuickWindow.sceneGraphError without leak or dropped callback
+    try:
+        from PyQt6.QtCore import QCoreApplication
+        from PyQt6.QtQuick import QQuickWindow
+
+        from core.app.windows import alert_dialog as alert_mod
+
+        closed_calls: list[int] = []
+        alert_mod.close_alerts()
+        alert_mod._show(  # pyright: ignore[reportPrivateUsage]
+            app,
+            "FV SG Replay",
+            "Renderer failed",
+            "details",
+            lambda: closed_calls.append(1),
+            alert_mod._generation,  # pyright: ignore[reportPrivateUsage]
+        )
+        sg_win = next(
+            (w for w in list(alert_mod._alerts) if w.property("heading") == "FV SG Replay"),  # pyright: ignore[reportPrivateUsage]
+            None,
+        )
+        assert isinstance(sg_win, QQuickWindow)
+        sg_win.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "replay D3D11 failure")
+        sg_win.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "duplicate")
+        QCoreApplication.processEvents()
+        still_tracked = sg_win in alert_mod._alerts  # pyright: ignore[reportPrivateUsage]
+        passed = (not still_tracked) and closed_calls == [1]
+        record(
+            "REPLAY-BAR-03-ALERT-SCENE-GRAPH-ERROR",
+            "Win32BarComposition",
+            passed,
+            f"still_tracked={still_tracked}, closed_calls={closed_calls}",
+        )
+    except Exception as exc:
+        record("REPLAY-BAR-03-ALERT-SCENE-GRAPH-ERROR", "Win32BarComposition", False, f"exception: {exc}")
 
     all_ok = all(bool(r["passed"]) for r in replays)
     return {"gate": "replay-bug", "passed": all_ok, "replays": replays}
