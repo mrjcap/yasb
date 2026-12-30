@@ -78,6 +78,24 @@ def _eval(node: ast.AST) -> Any:
 _MATH_PATTERN = re.compile(r"^[\d\s\+\-\*/\.\(\)\%\^,a-z]+$", re.IGNORECASE)
 
 
+def _strip_thousands_commas(text: str) -> str:
+    """Remove commas only at parenthesis depth 0 so multi-arg calls like min(1, 2) stay intact."""
+    depth = 0
+    out: list[str] = []
+    for char in text:
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth > 0:
+            depth -= 1
+        elif char == "," and depth == 0:
+            continue
+        out.append(char)
+    return "".join(out)
+
+
+_PERCENT_OF_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%\s*of\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
 class CalculatorProvider(BaseProvider):
     """Evaluate math expressions inline."""
 
@@ -101,7 +119,7 @@ class CalculatorProvider(BaseProvider):
         return has_digit and has_operator
 
     def get_results(self, text: str, **kwargs: Any) -> list[ProviderResult]:
-        query = self.get_query_text(text).replace(",", "")
+        query = _strip_thousands_commas(self.get_query_text(text))
         if not query:
             return [
                 ProviderResult(
@@ -114,13 +132,9 @@ class CalculatorProvider(BaseProvider):
         try:
             # Replace ^ with ** for Python exponentiation
             expr = query.replace("^", "**")
-            # Handle "X% of Y" pattern
-            percent_match = re.match(r"([\d.]+)\s*%\s*of\s+([\d.]+)", expr, re.IGNORECASE)
-            if percent_match:
-                pct, val = float(percent_match.group(1)), float(percent_match.group(2))
-                result_val = (pct / 100) * val
-            else:
-                result_val = _safe_eval(expr)
+            # Handle "X% of Y" inline so trailing terms like "10% of 200 + 5" evaluate accurately
+            expr = _PERCENT_OF_RE.sub(lambda m: f"(({m.group(1)}/100)*{m.group(2)})", expr)
+            result_val = _safe_eval(expr)
 
             # Format result
             if isinstance(result_val, float):

@@ -172,7 +172,7 @@ class BinanceProvider(BaseProvider):
     def _parse_query(self, query: str):
         query = query.lower().strip().replace(",", "")
         quantity = 1.0
-        match = re.match(r"^(\d+(?:\.\d+)?)([kmbt]?)", query)
+        match = re.match(r"^(\d+(?:\.\d+)?)(?:([kmbt])(?=\s|$))?", query)
 
         if match:
             num = float(match.group(1))
