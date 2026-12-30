@@ -587,9 +587,16 @@ def _config_id(config: Path) -> str | None:
 def _backup_config(config: Path, old_config: Path) -> Path:
     """Saves the old config beside the config folder as a ZIP file named by its id."""
     backup_id = _config_id(old_config) or "mine"
-    backup = config.with_name(f"{config.name}-backups") / f"backup_{backup_id}_{datetime.now():%Y-%m-%d_%H%M%S}.zip"
-    backup.parent.mkdir(exist_ok=True)
-    return Path(shutil.make_archive(str(old_config), "zip", old_config)).rename(backup)
+    backup_dir = config.with_name(f"{config.name}-backups")
+    backup_dir.mkdir(exist_ok=True)
+    stem = f"backup_{backup_id}_{datetime.now():%Y-%m-%d_%H%M%S}"
+    backup = backup_dir / f"{stem}.zip"
+    suffix = 1
+    while backup.exists():
+        backup = backup_dir / f"{stem}_{suffix}.zip"
+        suffix += 1
+    archive = Path(shutil.make_archive(str(old_config), "zip", old_config))
+    return Path(shutil.move(str(archive), str(backup)))
 
 
 def _replace_config(config: Path, new_config: Path, old_config: Path) -> Path:

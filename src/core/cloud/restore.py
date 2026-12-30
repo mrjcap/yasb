@@ -103,6 +103,32 @@ def _validated_members(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, 
     return members
 
 
+def _iter_regular_files(root: Path) -> list[Path]:
+    """Return regular files under *root* without following symlinks or NTFS junctions."""
+    files: list[Path] = []
+    stack: list[Path] = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_junction():
+                            continue
+                        entry_path = Path(entry.path)
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry_path)
+                        elif entry.is_file(follow_symlinks=False):
+                            files.append(entry_path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return sorted(files)
+
+
 def create_safety_archive(
     root: Path, safety_dir: Path, *, keep: int = SAFETY_KEEP, should_stop: Callable[[], bool] | None = None
 ) -> Path | None:
@@ -119,11 +145,9 @@ def create_safety_archive(
     try:
         # Everything, including logs and oversized files a backup skips.
         with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            for path in sorted(root.rglob("*")):
+            for path in _iter_regular_files(root):
                 if should_stop is not None and should_stop():
                     raise Cancelled("The restore was cancelled")
-                if path.is_symlink() or not path.is_file():
-                    continue
                 try:
                     archive.write(path, arcname=path.relative_to(root).as_posix())
                 except OSError:

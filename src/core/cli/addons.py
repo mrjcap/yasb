@@ -300,12 +300,16 @@ class CLIAddonsHandler:
                 continue
             needs_index = "source" not in data and "." in str(data.get("id"))
             try:
-                if needs_index and index_error is not None:
-                    raise index_error
+                if needs_index:
+                    if index_error is not None:
+                        raise index_error
+                    try:
+                        operations.addons_index()
+                    except (OSError, ValueError) as e:
+                        index_error = e
+                        raise
                 newer = operations.newer(folder, data)
             except (OSError, ValueError) as e:
-                if needs_index and index_error is None:
-                    index_error = e
                 print(f"{addon_id}: could not check for an update: {e}")
                 failed = True
                 continue

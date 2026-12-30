@@ -45,7 +45,8 @@ QtObject {
     signal mouseMoved(Item card, point position)
 
     function installedRow(id: string): var {
-        return addons.installed.find(row => row.id === id) ?? null
+        const needle = String(id).toLowerCase()
+        return addons.installed.find(row => String(row.id).toLowerCase() === needle) ?? null
     }
 
     // install, update or installed
