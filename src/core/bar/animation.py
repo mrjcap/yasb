@@ -135,7 +135,7 @@ class BarAnimationManager(QObject):
             autohide.hide_zone()
             cursor = QCursor.pos()
             geometry = self.bar.geometry()
-            if not geometry.contains(cursor) and not autohide.is_mouse_in_safe_zone(cursor, geometry):
+            if not geometry.contains(cursor):
                 autohide.restart_hide_timer()
 
     def _on_show_finished(self) -> None:

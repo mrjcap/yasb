@@ -151,9 +151,14 @@ class AutoHideManager(QObject):
         if a0 is self.bar and a1 is not None and self._enabled:
             if a1.type() == QEvent.Type.Enter and self._hide_timer is not None:
                 self._hide_timer.stop()
-            elif a1.type() == QEvent.Type.Leave and not self.is_mouse_in_safe_zone(QCursor.pos(), self.bar.geometry()):
-                self.restart_hide_timer()
+            elif a1.type() == QEvent.Type.Leave:
+                cursor = QCursor.pos()
+                if not self.is_mouse_in_safe_zone(cursor, self.bar.geometry()) or not self._hide_timer_active():
+                    self.restart_hide_timer()
         return False
+
+    def _hide_timer_active(self) -> bool:
+        return self._hide_timer is not None and self._hide_timer.isActive()
 
     def is_mouse_in_safe_zone(self, cursor: QPoint, bar: QRect) -> bool:
         """Is the cursor in the gap between the bar and its screen edge?"""
@@ -163,18 +168,20 @@ class AutoHideManager(QObject):
         area = screen.geometry()
         x = cursor.x() - area.x()
         y = cursor.y() - area.y()
+        bar_x = bar.x() - area.x()
+        bar_y = bar.y() - area.y()
         edge = self.bar.config.edge
         if self.bar.config.vertical:
-            if y < 0 or y > area.height():
+            if y < bar_y or y >= bar_y + bar.height():
                 return False
             if edge == "left":
-                return 0 <= x <= bar.x() - area.x()
-            return bar.x() + bar.width() - area.x() <= x <= area.width()
-        if x < 0 or x > area.width():
+                return 0 <= x < bar_x
+            return bar_x + bar.width() <= x < area.width()
+        if x < bar_x or x >= bar_x + bar.width():
             return False
         if edge == "top":
-            return 0 <= y <= bar.y() - area.y()
-        return bar.y() + bar.height() - area.y() <= y <= area.height()
+            return 0 <= y < bar_y
+        return bar_y + bar.height() <= y < area.height()
 
     def is_enabled(self) -> bool:
         return self._enabled
