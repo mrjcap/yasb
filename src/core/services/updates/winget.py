@@ -187,16 +187,30 @@ def _display_width(text: str) -> int:
 
 
 def _column_starts(header: str) -> list[int]:
-    """Where each word of the header starts, in terminal display columns."""
-    starts: list[int] = []
-    column = 0
-    prev_space = True
-    for char in header:
-        if char != " " and prev_space:
-            starts.append(column)
-        prev_space = char == " "
-        column += _char_width(char)
-    return starts
+    """Where each column header starts, in terminal display columns.
+
+    Columns in winget tables are separated by two or more spaces so multi-word
+    localized headers (e.g. ``Available Version``) stay in a single column.
+    Falls back to single-space splitting when fewer than 5 multi-space columns
+    are found (e.g. tight console widths where ``Available Source`` uses 1 space).
+    """
+
+    def find(min_spaces: int) -> list[int]:
+        starts: list[int] = []
+        column = 0
+        space_run = min_spaces
+        for char in header:
+            if char == " ":
+                space_run += 1
+            else:
+                if space_run >= min_spaces:
+                    starts.append(column)
+                space_run = 0
+            column += _char_width(char)
+        return starts
+
+    starts = find(2)
+    return starts if len(starts) >= 5 else find(1)
 
 
 def _slice_columns(line: str, starts: list[int]) -> list[str]:
@@ -214,6 +228,11 @@ def _slice_columns(line: str, starts: list[int]) -> list[str]:
     return values
 
 
+def _is_separator_line(line: str) -> bool:
+    stripped = line.strip()
+    return len(stripped) >= 3 and set(stripped) == {"-"}
+
+
 def parse_table(output: str) -> list[dict[str, str]]:
     """The packages in winget upgrade's table, each {id, name, installedVersion, availableVersion, origin}.
 
@@ -221,7 +240,7 @@ def parse_table(output: str) -> list[dict[str, str]]:
     an available version, such as the summary under the table, are not packages.
     """
     lines = [line.rstrip("\r") for line in output.split("\n")]
-    separator = next((index for index, line in enumerate(lines) if "---" in line), -1)
+    separator = next((index for index, line in enumerate(lines) if _is_separator_line(line)), -1)
     if separator <= 0:
         return []
     header = lines[separator - 1]
@@ -243,7 +262,15 @@ def parse_table(output: str) -> list[dict[str, str]]:
 
     packages: list[dict[str, str]] = []
     for line in lines[separator + 1 :]:
-        if not line.strip() or line.strip().startswith("-") or _display_width(line) <= starts[1]:
+        # Stop at the end of the first table so a second table (e.g. pinned/explicit-target)
+        # is never sliced with the first table's column offsets.
+        if _is_separator_line(line):
+            break
+        if not line.strip():
+            if packages:
+                break
+            continue
+        if line.strip().startswith("-") or _display_width(line) <= starts[1]:
             continue
         columns = _slice_columns(line, starts)
         row: dict[str, str] = {}

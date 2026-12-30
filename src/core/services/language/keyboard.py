@@ -42,6 +42,7 @@ def language_info(hkl: int) -> dict[str, str]:
     """Return language and layout fields for label placeholders."""
     lang_id = hkl & 0xFFFF
     layout_id = (hkl >> 16) & 0xFFFF
+    is_device_or_ime = (layout_id & 0xF000) in (0xE000, 0xF000)
     language_code = _locale_info(lang_id, LOCALE_SISO639LANGNAME)
     return {
         "language_code": language_code,
@@ -50,9 +51,9 @@ def language_info(hkl: int) -> dict[str, str]:
         "full_name": _locale_info(lang_id, LOCALE_SLANGUAGE),
         "native_country_name": _locale_info(lang_id, LOCALE_SNATIVECTRYNAME),
         "native_lang_name": _locale_info(lang_id, LOCALE_SNATIVELANGNAME),
-        "layout_name": _locale_info(layout_id, LOCALE_SNAME),
-        "full_layout_name": _locale_info(layout_id, LOCALE_SLANGUAGE),
-        "layout_country_name": _locale_info(layout_id, LOCALE_SCOUNTRY),
+        "layout_name": "" if is_device_or_ime else _locale_info(layout_id, LOCALE_SNAME),
+        "full_layout_name": "" if is_device_or_ime else _locale_info(layout_id, LOCALE_SLANGUAGE),
+        "layout_country_name": "" if is_device_or_ime else _locale_info(layout_id, LOCALE_SCOUNTRY),
     }
 
 

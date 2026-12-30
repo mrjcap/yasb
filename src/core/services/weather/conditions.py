@@ -1,7 +1,7 @@
 """Open-Meteo's WMO weather codes as a picture and a description."""
 
 # Codes whose precipitation chance is a chance of rain, or of snow
-RAIN_CODES = frozenset({51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82})
+RAIN_CODES = frozenset({51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99})
 SNOW_CODES = frozenset({71, 73, 75, 77, 85, 86})
 
 # The kind of sky, which takes Day or Night for its picture, and the description of each code
