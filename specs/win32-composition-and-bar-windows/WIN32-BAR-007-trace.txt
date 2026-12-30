@@ -1,0 +1,215 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 0 and seed 4777328248214731452 with 1 worker on 16 cores with 27305MB heap and 64MB offheap memory [pid: 21756] (Windows 11 10.0 amd64, Azul Systems, Inc. 11.0.33.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\code\yasb\specs\win32-composition-and-bar-windows\Win32BarComposition.tla
+Parsing file ~\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Win32BarComposition
+Starting... (2026-12-30 21:36:03)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 21:36:03.
+Error: Invariant NoAlertSceneGraphFatal is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = FALSE
+/\ evState = "Init"
+/\ sgReloadCount = 0
+/\ gmPhase = "Shown"
+/\ evQuitPending = FALSE
+/\ sgSecondErrSeen = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ barRebuildOutcome = "Idle"
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ sgApi = "D3D11"
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ gmReleaseCount = 0
+/\ gmHookState = "Active"
+/\ gmLastReleasePhase = "None"
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ sgLateErrSeen = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Idle"
+/\ hkMainSawTid = FALSE
+/\ sgReloadAfterClose = FALSE
+/\ barRenderedVer = 1
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ gmTimerPending = FALSE
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+/\ barCfgVer = 1
+/\ sgPhase = "Idle"
+
+State 2: <AlertQueue line 466, col 5 to line 470, col 72 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = FALSE
+/\ evState = "Init"
+/\ sgReloadCount = 0
+/\ gmPhase = "Shown"
+/\ evQuitPending = FALSE
+/\ sgSecondErrSeen = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ barRebuildOutcome = "Idle"
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ sgApi = "D3D11"
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ gmReleaseCount = 0
+/\ gmHookState = "Active"
+/\ gmLastReleasePhase = "None"
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ sgLateErrSeen = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Queued"
+/\ hkMainSawTid = FALSE
+/\ sgReloadAfterClose = FALSE
+/\ barRenderedVer = 1
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ gmTimerPending = FALSE
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+/\ barCfgVer = 1
+/\ sgPhase = "Idle"
+
+State 3: <AlertShow line 473, col 5 to line 477, col 90 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = FALSE
+/\ evState = "Init"
+/\ sgReloadCount = 0
+/\ gmPhase = "Shown"
+/\ evQuitPending = FALSE
+/\ sgSecondErrSeen = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ barRebuildOutcome = "Idle"
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ sgApi = "D3D11"
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ gmReleaseCount = 0
+/\ gmHookState = "Active"
+/\ gmLastReleasePhase = "None"
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ sgLateErrSeen = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "Shown"
+/\ hkMainSawTid = FALSE
+/\ sgReloadAfterClose = FALSE
+/\ barRenderedVer = 1
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ gmTimerPending = FALSE
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+/\ barCfgVer = 1
+/\ sgPhase = "Idle"
+
+State 4: <AlertSceneGraphError line 480, col 5 to line 482, col 90 of module Win32BarComposition>
+/\ hkMainPhase = "Idle"
+/\ appBarReg = TRUE
+/\ hkState = "Init"
+/\ graphicsAlive = TRUE
+/\ appBarReserved = TRUE
+/\ bdOpShown = FALSE
+/\ hkStopReq = FALSE
+/\ evState = "Init"
+/\ sgReloadCount = 0
+/\ gmPhase = "Shown"
+/\ evQuitPending = FALSE
+/\ sgSecondErrSeen = FALSE
+/\ compState = "Active"
+/\ bdOldHidden = FALSE
+/\ bdOldConn = FALSE
+/\ dqAlive = TRUE
+/\ barRebuildOutcome = "Idle"
+/\ backdropAlive = TRUE
+/\ bdPhase = "Detached"
+/\ hkBadQuit = FALSE
+/\ evTidLive = FALSE
+/\ hkRegistered = FALSE
+/\ compOrderViolated = FALSE
+/\ bdLeaked = FALSE
+/\ compositorAlive = TRUE
+/\ alertCapturedGen = 0
+/\ sgApi = "D3D11"
+/\ hkQueueReady = FALSE
+/\ hkTidRecycled = FALSE
+/\ gmReleaseCount = 0
+/\ gmHookState = "Active"
+/\ gmLastReleasePhase = "None"
+/\ hkQuitPending = FALSE
+/\ barState = "Active"
+/\ sgLateErrSeen = FALSE
+/\ bdWinAlive = FALSE
+/\ alertState = "SgFatal"
+/\ hkMainSawTid = FALSE
+/\ sgReloadAfterClose = FALSE
+/\ barRenderedVer = 1
+/\ hkTidLive = FALSE
+/\ evStopReq = FALSE
+/\ alertGen = 0
+/\ gmTimerPending = FALSE
+/\ evHooked = FALSE
+/\ hkOwnerOk = TRUE
+/\ barCfgVer = 1
+/\ sgPhase = "Idle"
+
+522 states generated, 243 distinct states found, 184 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 4 (minimum is 1, the maximum 11 and the 95th percentile is 10).
+Finished in 00s at (2026-12-30 21:36:04)

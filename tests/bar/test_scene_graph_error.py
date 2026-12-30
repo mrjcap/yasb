@@ -222,3 +222,82 @@ def test_scene_graph_error_ignored_after_cleanup_or_shutdown(
     bar_live.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "during shutdown")
     assert reloads == []
     assert alerts == []
+
+
+def test_alert_dialog_handles_scene_graph_error_and_cleans_up_once(
+    qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from core.app.windows import alert_dialog as alert_mod
+
+    alert_mod.close_alerts()
+    closed_calls: list[int] = []
+    disposed: list[Any] = []
+    orig_dispose = alert_mod._dispose_engine
+
+    def track_dispose(engine: Any) -> None:
+        disposed.append(engine)
+        orig_dispose(engine)
+
+    monkeypatch.setattr(alert_mod, "_dispose_engine", track_dispose)
+    alert_mod._show(qapp, "SG Alert Error", "Renderer failed", "details", lambda: closed_calls.append(1))
+    win = next((w for w in list(alert_mod._alerts) if w.property("heading") == "SG Alert Error"), None)
+    assert isinstance(win, QQuickWindow)
+
+    with caplog.at_level(logging.ERROR):
+        win.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "D3D11 alert failure")
+        win.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "duplicate alert failure")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+    assert win not in alert_mod._alerts
+    assert win not in alert_mod._on_closed_callbacks
+    assert len(disposed) == 1
+    assert closed_calls == [1]
+    assert "D3D11 alert failure" in caplog.text
+    assert "duplicate alert failure" not in caplog.text
+
+
+def test_alert_dialog_close_disconnects_scene_graph_error(
+    qapp: QGuiApplication, caplog: pytest.LogCaptureFixture
+) -> None:
+    from core.app.windows import alert_dialog as alert_mod
+
+    alert_mod.close_alerts()
+    closed_calls: list[int] = []
+    alert_mod._show(qapp, "SG Alert Close", "Renderer failed", "details", lambda: closed_calls.append(1))
+    win = next((w for w in list(alert_mod._alerts) if w.property("heading") == "SG Alert Close"), None)
+    assert isinstance(win, QQuickWindow)
+
+    win.close()
+    assert win not in alert_mod._alerts
+    with caplog.at_level(logging.ERROR):
+        win.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "after normal close")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+    assert win not in alert_mod._alerts
+    assert win not in alert_mod._on_closed_callbacks
+    assert closed_calls == [1]
+    assert "after normal close" not in caplog.text
+
+
+def test_bar_scene_graph_abort_does_not_capture_self(make_bar: MakeBar, monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[Callable[[], None] | None] = []
+    alerts: list[dict[str, str]] = []
+    monkeypatch.setattr(window_mod, "_is_software_renderer", lambda _win: False)
+    monkeypatch.setattr(window_mod, "show_alert", lambda **kwargs: alerts.append(kwargs))
+
+    def fake_reload(
+        _msg: str = "", on_abort: Callable[[], None] | None = None, extra_args: tuple[str, ...] = ()
+    ) -> bool:
+        captured.append(on_abort)
+        return True
+
+    monkeypatch.setattr(window_mod, "reload_application", fake_reload)
+    bar = make_bar()
+    bar.sceneGraphError.emit(QQuickWindow.SceneGraphError.ContextNotAvailable, "abort test")
+    assert len(captured) == 1 and captured[0] is not None
+    # Verify abort callback does not retain a closure cell pointing to the BarWindow instance
+    closure_vals = [cell.cell_contents for cell in (captured[0].__closure__ or ())]
+    assert bar not in closure_vals
+    captured[0]()
+    assert len(alerts) == 1
+    assert alerts[0]["details"] == "abort test"

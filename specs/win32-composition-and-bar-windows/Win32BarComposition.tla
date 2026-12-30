@@ -20,7 +20,8 @@
          (src/core/bar/window.py:640-678)
     - alertGen/alertState/alertCapturedGen
       -> alert_dialog _generation fencing between show_alert() and close_alerts()
-         (src/core/app/windows/alert_dialog.py:24,69-121,182-206)
+         and QQuickWindow.sceneGraphError recovery ("SgRecovered" vs "SgFatal")
+         (src/core/app/windows/alert_dialog.py:24,69-121,158-235)
     - bdPhase/bdOldConn/bdWinAlive/bdOpShown/bdOldHidden/bdLeaked
       -> Backdrop attach/detach/destroy signal lifecycle & BackdropWindow opacity
          (src/core/bar/backdrop.py:12-135)
@@ -41,8 +42,9 @@
     - CompBeginShutdown / CompCloseBackdrop / CompCloseGraphics / CompCloseCompositor / CompCloseDQ
       -> shutdown_composition() (src/core/utils/win32/composition.py:209-299)
     - BarHide / BarClose -> BarWindow.hide_bar() / cleanup() (src/core/bar/window.py:569,640-678)
-    - AlertQueue / AlertShow / AlertCloseAll -> show_alert() / _show() / close_alerts()
-      (src/core/app/windows/alert_dialog.py:69-206)
+    - AlertQueue / AlertShow / AlertSceneGraphError / AlertCloseAll
+      -> show_alert() / _show() / on_scene_graph_error() / close_alerts()
+      (src/core/app/windows/alert_dialog.py:69-235)
     - BdAttachW1 / BdAttachW2 / BdOldWindowHide / BdDestroy
       -> Backdrop._attach() / _detach() / _visible_changed() / _cleanup_on_destroy()
          (src/core/bar/backdrop.py:53-135)
@@ -72,7 +74,9 @@ CONSTANTS
     FIX_GRAPHICS_MEM_TIMER_STOP,
     FIX_APPLY_CONFIG_ROLLBACK,
     \* Guards BarWindow.sceneGraphError one-shot software fallback & close fence
-    FIX_SCENE_GRAPH_FALLBACK_GUARD
+    FIX_SCENE_GRAPH_FALLBACK_GUARD,
+    \* Guards AlertDialog QQuickWindow.sceneGraphError cleanup & non-fatal recovery
+    FIX_ALERT_SCENE_GRAPH_GUARD
 
 VARIABLES
     \* --- HotkeyListener (src/core/utils/win32/hotkeys.py) ---
@@ -110,7 +114,7 @@ VARIABLES
 
     \* --- AlertDialog (src/core/app/windows/alert_dialog.py) ---
     alertGen,         \* 0..1 (bumped on close_alerts)
-    alertState,       \* "Idle" | "Queued" | "Shown" | "Dropped" | "Closed"
+    alertState,       \* "Idle" | "Queued" | "Shown" | "SgRecovered" | "SgFatal" | "Dropped" | "Closed"
     alertCapturedGen, \* 0..1
 
     \* --- Backdrop (src/core/bar/backdrop.py) ---
@@ -249,7 +253,7 @@ TypeOK ==
     /\ sgLateErrSeen \in BOOLEAN
     /\ sgReloadAfterClose \in BOOLEAN
     /\ alertGen \in 0..1
-    /\ alertState \in {"Idle", "Queued", "Shown", "Dropped", "Closed"}
+    /\ alertState \in {"Idle", "Queued", "Shown", "SgRecovered", "SgFatal", "Dropped", "Closed"}
     /\ alertCapturedGen \in 0..1
     /\ bdPhase \in {"Detached", "AttachedW1", "AttachedW2", "Destroyed"}
     /\ bdOldConn \in BOOLEAN
@@ -472,10 +476,15 @@ AlertShow ==
        ELSE alertState' = "Shown"
     /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertGen, alertCapturedGen, bdVars>>
 
+AlertSceneGraphError ==
+    /\ alertState = "Shown"
+    /\ alertState' = IF FIX_ALERT_SCENE_GRAPH_GUARD THEN "SgRecovered" ELSE "SgFatal"
+    /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertGen, alertCapturedGen, bdVars>>
+
 AlertCloseAll ==
     /\ alertGen = 0
     /\ alertGen' = 1
-    /\ alertState' = IF alertState = "Shown" THEN "Closed" ELSE alertState
+    /\ alertState' = IF alertState \in {"Shown", "SgRecovered"} THEN "Closed" ELSE alertState
     /\ UNCHANGED <<hkVars, evVars, compVars, barVars, alertCapturedGen, bdVars>>
 
 (* -------------------------------------------------------------------------
@@ -738,6 +747,7 @@ Next ==
     \/ BarClose
     \/ AlertQueue
     \/ AlertShow
+    \/ AlertSceneGraphError
     \/ AlertCloseAll
     \/ BdAttachW1
     \/ BdAttachW2
@@ -811,6 +821,9 @@ NoAppBarLeakAfterClose ==
 
 NoStaleAlertShownAfterClose ==
     ~(alertGen = 1 /\ alertState = "Shown")
+
+NoAlertSceneGraphFatal ==
+    alertState /= "SgFatal"
 
 NoBackdropCrossWindowClobber ==
     (bdPhase = "AttachedW2" /\ bdWinAlive) => bdOpShown
