@@ -79,6 +79,7 @@ class ObsConnection(Feed[tuple[str, int, str]]):
         self.state = idle_state()
         self._closed = False
         self._in_lost = False
+        self._awaiting_identify = False
         self._socket = QWebSocket(parent=self)
         self._socket.textMessageReceived.connect(self._message)
         self._socket.disconnected.connect(self._lost)
@@ -126,8 +127,10 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             return
         self._timer.stop()
         if self._socket.state() == QAbstractSocket.SocketState.UnconnectedState:
+            self._awaiting_identify = False
+            host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
             self._handshake_timer.start(HANDSHAKE_TIMEOUT_MS)
-            self._socket.open(QUrl(f"ws://{self.host}:{self.port}"))
+            self._socket.open(QUrl(f"ws://{host}:{self.port}"))
 
     def request(self, kind: str, data: dict[str, Any] | None = None, request_id: str = "") -> None:
         if self._closed or not self.connected or self._socket.state() != QAbstractSocket.SocketState.ConnectedState:
@@ -155,8 +158,10 @@ class ObsConnection(Feed[tuple[str, int, str]]):
             return
         self._in_lost = True
         try:
-            # Capture close code before abort() resets socket state; block signals so abort() cannot re-enter _lost()
-            error = WRONG_PASSWORD if self._socket.closeCode().value == AUTHENTICATION_FAILED else ""
+            # Capture close code only while awaiting OP_IDENTIFIED; Qt6 keeps stale closeCode() across abort()/open()
+            is_auth_fail = self._awaiting_identify and self._socket.closeCode().value == AUTHENTICATION_FAILED
+            error = WRONG_PASSWORD if is_auth_fail else ""
+            self._awaiting_identify = False
             self._handshake_timer.stop()
             self._poll.stop()
             previously_blocked = self._socket.blockSignals(True)
@@ -207,10 +212,12 @@ class ObsConnection(Feed[tuple[str, int, str]]):
                 identify["authentication"] = authentication(
                     self.password, str(challenge.get("salt", "")), str(challenge.get("challenge", ""))
                 )
+            self._awaiting_identify = True
             self._send(OP_IDENTIFY, identify)
         elif op == OP_IDENTIFIED:
             if self.connected:
                 return
+            self._awaiting_identify = False
             self._handshake_timer.stop()
             self.connected, self.error = True, ""
             self.changed.emit()
