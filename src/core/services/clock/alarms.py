@@ -38,10 +38,17 @@ class Alarm:
 
     def next_ring(self, after: float) -> float:
         today = datetime.fromtimestamp(after).date()
+        base_time = day_time(self.hour, self.minute)
         for days in range(8):
-            at = datetime.combine(today + timedelta(days=days), day_time(self.hour, self.minute))
-            if at.timestamp() > after and (not self.days or at.weekday() in self.days):
-                return at.timestamp()
+            candidate_date = today + timedelta(days=days)
+            if self.days and candidate_date.weekday() not in self.days:
+                continue
+            # Check both fold=0 and fold=1 so DST fall-back repeated wall times are never skipped
+            base = datetime.combine(candidate_date, base_time)
+            times = sorted({base.replace(fold=0).timestamp(), base.replace(fold=1).timestamp()})
+            for ts in times:
+                if ts > after:
+                    return ts
         return math.inf
 
     def last_time(self, now: float) -> float:
@@ -253,11 +260,17 @@ class AlarmService(QObject):
         rings: list[Ring] = []
         changed = False
         for alarm in self.alarms:
-            if not alarm.on or (alarm.snoozed_until or alarm.next_ring(alarm.after)) > now:
+            due = alarm.snoozed_until or alarm.next_ring(alarm.after)
+            if not alarm.on or due > now:
                 continue
-            # After days asleep, today's ring may still be on time
-            latest = alarm.next_ring(max(alarm.after, now - TOO_LATE))
-            if latest <= now or now - alarm.snoozed_until < TOO_LATE:
+            # After days asleep, today's ring may still be on time for repeating alarms; never synthesize a new one-shot time
+            if alarm.snoozed_until:
+                on_time = now - alarm.snoozed_until < TOO_LATE
+            elif alarm.days:
+                on_time = alarm.next_ring(max(alarm.after, now - TOO_LATE)) <= now
+            else:
+                on_time = now - due < TOO_LATE
+            if on_time:
                 rings.append(Ring(alarm.id, "alarm", alarm.name, alarm.last_time(now)))
             alarm.on = bool(alarm.days)
             alarm.after = now

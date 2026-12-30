@@ -349,8 +349,8 @@ class SpectrumAnalyzer:
             lowers[n] = max(1, min(half, bin_i))
 
         for n in range(1, n_bars + 1):
-            if lowers[n] <= lowers[n - 1] and lowers[n - 1] + 1 <= half:
-                lowers[n] = lowers[n - 1] + 1
+            if lowers[n] <= lowers[n - 1]:
+                lowers[n] = min(half, lowers[n - 1] + 1)
             if n > 0:
                 uppers[n - 1] = max(lowers[n - 1], lowers[n] - 1)
 

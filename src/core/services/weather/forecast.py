@@ -230,7 +230,14 @@ def forecast_model(data: dict[str, Any], settings: dict[str, Any], place: dict[s
     by_day = [[hour for hour in hours if hour["time"].startswith(day)] for day in dates]
     start = next((index for index, hour in enumerate(hours) if hour["time"] >= now), len(hours))
     # Today's chance of rain or snow, from the hours it rains or snows
-    rain_chance = max((hour["precipitationChance"] or 0 for hour in by_day[0] if (hour["rain"] or 0) > 0), default=0)
+    rain_chance = max(
+        (
+            hour["precipitationChance"] or 0
+            for hour in by_day[0]
+            if (hour["rain"] or 0) > 0 or (hour["showers"] or 0) > 0
+        ),
+        default=0,
+    )
     snow_chance = max(
         (hour["precipitationChance"] or 0 for hour in by_day[0] if (hour["snowfall"] or 0) > 0), default=0
     )
