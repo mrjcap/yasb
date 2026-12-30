@@ -23,7 +23,7 @@ WORKSPACE_MESSAGES = [
 
 
 def natural_sort_key(name: str) -> list[int | str]:
-    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name)]
+    return [int(part) if part.isdecimal() else part.lower() for part in re.split(r"(\d+)", name)]
 
 
 def _setting(kind: type | str, name: str, notify: pyqtSignal) -> pyqtProperty[Any]:

@@ -213,20 +213,34 @@ class ActiveWindowTracker(QObject):
     @pyqtSlot(int)
     @pyqtSlot(int, object)
     def _on_focus_change(self, hwnd: int, _event: WinEvent | None = None) -> None:
-        if not hwnd or hwnd != GetForegroundWindow():
+        foreground = GetForegroundWindow()
+        if not hwnd:
+            if not foreground:
+                self._clear_throttle()
+                self._show(None)
+            return
+        if hwnd != foreground:
             return
         win_info = get_hwnd_info(hwnd)
-        if (
-            not win_info
-            or not win_info["title"]
-            or win_info["title"] == APP_BAR_TITLE
-            or win_info["process"]["pid"] == CURRENT_PROCESS_ID
-        ):
+        if not win_info:
+            return
+        raw_title = win_info["title"]
+        if not raw_title or not raw_title.strip():
+            self._clear_throttle()
+            self._show(None)
+            return
+        if raw_title == APP_BAR_TITLE or win_info["process"]["pid"] == CURRENT_PROCESS_ID:
             return
         self._clear_throttle()
-        raw_title = win_info["title"]
         if raw_title in IGNORED_TITLES or raw_title.strip() in IGNORED_TITLES:
             self._show(None)
+            return
+        class_name, process = win_info["class_name"], win_info["process"]
+        if (
+            raw_title.strip() in self.setting("ignoreTitles") + IGNORED_TITLES
+            or class_name in self.setting("ignoreClasses") + IGNORED_CLASSES
+            or process["name"] in self.setting("ignoreProcesses") + IGNORED_PROCESSES
+        ):
             return
         screen_name = self.setting("screenName")
         if self.setting("monitorExclusive") and screen_name and win_info["monitor_hwnd"] != screen_monitor(screen_name):
