@@ -22,8 +22,10 @@ the final frame only. Frame AAD is sha256(header) || frame_index(u32 BE).
 
 import hashlib
 import json
+import os
 import secrets
 import struct
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,8 +126,12 @@ def encrypt_snapshot(
     with GcmKey(master_key) as wrapper:
         wrapped, wrap_tag = wrapper.encrypt(key_nonce, file_key, header_hash)
 
+    if source.resolve() == destination.resolve():
+        raise FormatError("Source and destination must be different files")
+
     digest = hashlib.sha256()
     written = 0
+    bytes_read = 0
 
     def emit(handle: BinaryIO, chunk: bytes) -> None:
         nonlocal written
@@ -133,26 +139,37 @@ def encrypt_snapshot(
         digest.update(chunk)
         written += len(chunk)
 
-    with GcmKey(file_key) as key, source.open("rb") as src, destination.open("wb") as dst:
-        emit(dst, _PREAMBLE.pack(MAGIC, FORMAT_VERSION, 0, len(header)))
-        emit(dst, header)
-        emit(dst, key_nonce + wrapped + wrap_tag)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with GcmKey(file_key) as key, source.open("rb") as src, os.fdopen(fd, "wb") as dst:
+            emit(dst, _PREAMBLE.pack(MAGIC, FORMAT_VERSION, 0, len(header)))
+            emit(dst, header)
+            emit(dst, key_nonce + wrapped + wrap_tag)
 
-        for index in range(frames):
-            if should_stop is not None and should_stop():
-                raise Cancelled("Encryption was cancelled")
-            block = src.read(frame_size)
-            is_last = index == frames - 1
-            nonce = _frame_nonce(nonce_prefix, index, is_last)
-            aad = header_hash + _INDEX.pack(index)
-            ciphertext, tag = key.encrypt(nonce, block, aad)
+            for index in range(frames):
+                if should_stop is not None and should_stop():
+                    raise Cancelled("Encryption was cancelled")
+                block = src.read(frame_size)
+                bytes_read += len(block)
+                is_last = index == frames - 1
+                nonce = _frame_nonce(nonce_prefix, index, is_last)
+                aad = header_hash + _INDEX.pack(index)
+                ciphertext, tag = key.encrypt(nonce, block, aad)
 
-            emit(dst, _FRAME_LEN.pack(len(ciphertext) + TAG_LEN))
-            emit(dst, ciphertext)
-            emit(dst, tag)
+                emit(dst, _FRAME_LEN.pack(len(ciphertext) + TAG_LEN))
+                emit(dst, ciphertext)
+                emit(dst, tag)
 
-        if src.read(1):
-            raise FormatError("Source file grew while it was being encrypted")
+            if src.read(1):
+                raise FormatError("Source file grew while it was being encrypted")
+            if bytes_read != plaintext_size:
+                raise FormatError("Source file shrank while it was being encrypted")
+        os.replace(tmp_path, destination)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     return SnapshotInfo(
         ciphertext_size=written,

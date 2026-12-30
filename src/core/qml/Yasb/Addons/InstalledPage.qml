@@ -14,7 +14,8 @@ Item {
     readonly property int updates: host.addons.installed.filter(row => row.update > 0).length
 
     function entry(id: string): var {
-        return host.allAddons.find(addon => addon.id === id) ?? null
+        const needle = String(id).toLowerCase()
+        return host.allAddons.find(addon => String(addon.id).toLowerCase() === needle) ?? null
     }
 
     ColumnLayout {
@@ -95,7 +96,7 @@ Item {
                 required property var modelData
 
                 readonly property var entry: page.entry(modelData.id)
-                readonly property bool busy: page.host.addons.busy.includes(modelData.id)
+                readonly property bool busy: page.host.addons.busy.some(id => String(id).toLowerCase() === String(modelData.id).toLowerCase())
                 readonly property string details: [
                     modelData.id === modelData.title ? "" : modelData.id,
                     page.host.typeName(modelData.type),

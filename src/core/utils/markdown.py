@@ -22,12 +22,13 @@ from PyQt6.QtQuick import QQuickTextDocument
 
 from core.utils.shell_utils import shell_open
 
-_MD_IMG = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+_MD_IMG = re.compile(r"!\[(?:[^\[\]]|\[[^\]]*\])*\]\((?:[^()\s]|\([^()\s]*\))*\)")
+_MD_REF_IMG = re.compile(r"!\[(?:[^\[\]]|\[[^\]]*\])*\]\s*\[[^\]]*\]")
 _MD_AUTOLINK = re.compile(r"<(https?://[^>]+)>")
 # A tag starts with a letter, / or ! right after its <, so "x < 5" is text
 _HTML_TAG = re.compile(r"<[A-Za-z/!][^>]*>")
-# Fenced and inline code, whose < and > are code
-_MD_CODE = re.compile(r"^(`{3,}|~{3,}).*?(?:^\1[ \t]*$|\Z)|``.+?``|`[^`\n]+`", re.MULTILINE | re.DOTALL)
+_INLINE_CODE = re.compile(r"(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.DOTALL)
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 # GFM alert blocks: > [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > [!CAUTION]
 _GFM_ALERT = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$", re.IGNORECASE)
@@ -54,19 +55,65 @@ _ALERT_BOX = QTextFormat.Property.UserProperty.value
 _BULLETS = (QTextListFormat.Style.ListDisc, QTextListFormat.Style.ListCircle, QTextListFormat.Style.ListSquare)
 
 
-def strip_images_and_html(text: str) -> str:
-    """Markdown without images or HTML tags, so nothing loads from the network."""
+def _strip_prose_images_and_html(part: str) -> str:
+    """Iteratively strip HTML tags and inline/reference markdown images from non-code text."""
+    for _ in range(8):
+        updated = _HTML_TAG.sub(lambda tag: tag[0] if _MD_AUTOLINK.fullmatch(tag[0]) else "", part)
+        updated = _MD_IMG.sub("", updated)
+        updated = _MD_REF_IMG.sub("", updated)
+        if updated == part:
+            return updated
+        part = updated
+    return part
 
-    def strip(part: str) -> str:
-        part = _MD_IMG.sub("", part)
-        return _HTML_TAG.sub(lambda tag: tag[0] if _MD_AUTOLINK.fullmatch(tag[0]) else "", part)
 
+def _strip_inline_code_aware(text: str) -> str:
+    """Strip images and HTML outside inline code spans matching equal-length backtick runs."""
     kept: list[str] = []
     end = 0
-    for code in _MD_CODE.finditer(text):
-        kept += [strip(text[end : code.start()]), code[0]]
+    for code in _INLINE_CODE.finditer(text):
+        kept.append(_strip_prose_images_and_html(text[end : code.start()]))
+        kept.append(code[0])
         end = code.end()
-    kept.append(strip(text[end:]))
+    kept.append(_strip_prose_images_and_html(text[end:]))
+    return "".join(kept)
+
+
+def strip_images_and_html(text: str) -> str:
+    """Markdown without images or HTML tags, so nothing loads from the network."""
+    lines = text.splitlines(keepends=True)
+    kept: list[str] = []
+    prose: list[str] = []
+    fence_char = ""
+    fence_len = 0
+
+    def flush_prose() -> None:
+        if prose:
+            kept.append(_strip_inline_code_aware("".join(prose)))
+            prose.clear()
+
+    for line in lines:
+        stripped = line.rstrip("\r\n")
+        if fence_char:
+            kept.append(line)
+            close_re = re.compile(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$")
+            if close_re.match(stripped):
+                fence_char = ""
+                fence_len = 0
+            continue
+        match = _FENCE_OPEN.match(stripped)
+        if match:
+            marker, info = match.group(1), match.group(2)
+            # CommonMark forbids backticks in the info string of a backtick fenced code block
+            if marker[0] != "`" or "`" not in info:
+                flush_prose()
+                fence_char = marker[0]
+                fence_len = len(marker)
+                kept.append(line)
+                continue
+        prose.append(line)
+
+    flush_prose()
     return "".join(kept).strip()
 
 
