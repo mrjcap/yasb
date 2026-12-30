@@ -24,18 +24,20 @@ _HARMONY_RE = re.compile(r"^(?:harmony|harmonies)\s+(.+)$", re.IGNORECASE)
 
 # Color parsing regexes
 
+_NUM = r"(?:\d+(?:\.\d+)?|\.\d+)"
 _HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 _RGB_RE = re.compile(r"^rgb\s*\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)$", re.IGNORECASE)
 _RGBA_RE = re.compile(
-    r"^rgba\s*\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,/\s]\s*([\d.]+)%?\s*\)$", re.IGNORECASE
+    rf"^rgba\s*\(\s*(\d{{1,3}})\s*[,\s]\s*(\d{{1,3}})\s*[,\s]\s*(\d{{1,3}})\s*[,/\s]\s*({_NUM})(%?)\s*\)$",
+    re.IGNORECASE,
 )
 _RGB_PLAIN_RE = re.compile(r"^(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})$")
 _HSL_RE = re.compile(r"^hsl\s*\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})%?\s*[,\s]\s*(\d{1,3})%?\s*\)$", re.IGNORECASE)
 _HWB_RE = re.compile(r"^hwb\s*\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})%?\s*[,\s]\s*(\d{1,3})%?\s*\)$", re.IGNORECASE)
-_LAB_RE = re.compile(r"^lab\s*\(\s*([\d.]+)\s*[,\s]\s*(-?[\d.]+)\s*[,\s]\s*(-?[\d.]+)\s*\)$", re.IGNORECASE)
-_LCH_RE = re.compile(r"^lch\s*\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*\)$", re.IGNORECASE)
-_OKLAB_RE = re.compile(r"^oklab\s*\(\s*([\d.]+)\s*[,\s]\s*(-?[\d.]+)\s*[,\s]\s*(-?[\d.]+)\s*\)$", re.IGNORECASE)
-_OKLCH_RE = re.compile(r"^oklch\s*\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*\)$", re.IGNORECASE)
+_LAB_RE = re.compile(rf"^lab\s*\(\s*({_NUM})\s*[,\s]\s*(-?{_NUM})\s*[,\s]\s*(-?{_NUM})\s*\)$", re.IGNORECASE)
+_LCH_RE = re.compile(rf"^lch\s*\(\s*({_NUM})\s*[,\s]\s*({_NUM})\s*[,\s]\s*({_NUM})\s*\)$", re.IGNORECASE)
+_OKLAB_RE = re.compile(rf"^oklab\s*\(\s*({_NUM})\s*[,\s]\s*(-?{_NUM})\s*[,\s]\s*(-?{_NUM})\s*\)$", re.IGNORECASE)
+_OKLCH_RE = re.compile(rf"^oklch\s*\(\s*({_NUM})\s*[,\s]\s*({_NUM})\s*[,\s]\s*({_NUM})\s*\)$", re.IGNORECASE)
 
 # Named CSS colors
 
@@ -478,7 +480,7 @@ def _rgb_to_oklab(r: int, g: int, b: int) -> tuple[float, float, float]:
     bl = _srgb_to_linear(b / 255)
     l = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl
     m = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl
-    s = 0.0883024619 * rl + 0.2024326059 * gl + 0.7092649322 * bl
+    s = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl
     l_ = math.copysign(abs(l) ** (1 / 3), l)
     m_ = math.copysign(abs(m) ** (1 / 3), m)
     s_ = math.copysign(abs(s) ** (1 / 3), s)
@@ -529,8 +531,16 @@ def _parse_color(text: str) -> tuple[int, int, int, int] | None:
     m = _RGBA_RE.match(text)
     if m:
         r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        a_raw = float(m.group(4))
-        a = round(a_raw) if a_raw > 1 else round(a_raw * 255)
+        try:
+            a_raw = float(m.group(4))
+        except ValueError:
+            return None
+        if m.group(5) == "%":
+            if not 0 <= a_raw <= 100:
+                return None
+            a = round(a_raw / 100 * 255)
+        else:
+            a = round(a_raw) if a_raw > 1 else round(a_raw * 255)
         if all(0 <= v <= 255 for v in (r, g, b, a)):
             return r, g, b, a
         return None

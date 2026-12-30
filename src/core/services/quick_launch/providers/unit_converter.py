@@ -198,7 +198,7 @@ _TEMP_OTHERS = {
 
 # Pattern: "10 kg to lb" or "10kg lb" or "10 km"
 _QUERY_RE = re.compile(
-    r"^([\d.,]+)\s*([a-z/\s]+?)(?:\s+(?:to|in|as|->)\s+([a-z/\s]+?))?$",
+    r"^(-?[\d.,]+)\s*([a-z/\s]+?)(?:\s+(?:to|in|as|->)\s+([a-z/\s]+?))?$",
     re.IGNORECASE,
 )
 
