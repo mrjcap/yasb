@@ -23,9 +23,9 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QCloseEvent, QColor, QMouseEvent, QRegion, QScreen
 from PyQt6.QtQml import QQmlComponent, QQmlEngine
-from PyQt6.QtQuick import QQuickItem, QQuickWindow
+from PyQt6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
 
-from core.app.controller import exit_application, reload_application
+from core.app.controller import exit_application, is_shutting_down, reload_application
 from core.app.windows.alert_dialog import show_alert
 from core.bar.animation import BarAnimationManager
 from core.bar.appbar import AppBarManager
@@ -42,7 +42,31 @@ from core.utils.win32.composition import BackdropWindow, host_backdrop_supported
 from core.utils.win32.constants import MONITOR_DEFAULTTONEAREST
 from core.validation.bar import BarConfig
 from core.widget_files import bar_widget_files
+from env import SOFTWARE_RENDERING_FLAG, is_software_rendering
 from settings import APP_BAR_TITLE, DEFAULT_CONFIG_DIRECTORY, SCRIPT_PATH
+
+_scene_graph_fallback_requested = False
+_scene_graph_alert_shown = False
+
+
+def _is_software_renderer(window: QQuickWindow) -> bool:
+    if is_software_rendering():
+        return True
+    renderer = window.rendererInterface()
+    return renderer is not None and renderer.graphicsApi() == QSGRendererInterface.GraphicsApi.Software
+
+
+def _show_scene_graph_alert(bar_name: str, message: str) -> None:
+    global _scene_graph_alert_shown
+    if _scene_graph_alert_shown or is_shutting_down():
+        return
+    _scene_graph_alert_shown = True
+    show_alert(
+        title="YASB graphics initialization failed",
+        message=f"Bar '{bar_name}' could not initialize its graphics renderer.",
+        details=message,
+    )
+
 
 BAR_QML = Path(SCRIPT_PATH) / "core" / "qml" / "Yasb" / "Bar" / "Bar.qml"
 USER_LAYOUTS_DIR = Path(DEFAULT_CONFIG_DIRECTORY) / "layouts"
@@ -201,6 +225,7 @@ class BarWindow(QQuickWindow):
         self.setColor(QColor(Qt.GlobalColor.transparent))
         self.widthChanged.connect(self._fit_item)
         self.heightChanged.connect(self._fit_item)
+        self.sceneGraphError.connect(self._on_scene_graph_error)
         try:
             self._load_bar()
 
@@ -658,6 +683,33 @@ class BarWindow(QQuickWindow):
                 self.remove_app_bar()
             self.hide_bar()
 
+    def _on_scene_graph_error(self, error: QQuickWindow.SceneGraphError, message: str) -> None:
+        global _scene_graph_fallback_requested
+        logging.error("Bar %s scene graph error (%s): %s", self.name, error.name, message)
+        if self._closed or sip.isdeleted(self) or is_shutting_down():
+            return
+        if not _is_software_renderer(self):
+            if _scene_graph_fallback_requested:
+                return
+            _scene_graph_fallback_requested = True
+
+            def on_abort() -> None:
+                logging.error(
+                    "Software-rendering fallback reload aborted for bar %s; showing graphics error alert",
+                    self.name,
+                )
+                _show_scene_graph_alert(self.name, message)
+
+            reloaded = reload_application(
+                f"Reloading Application with software rendering after scene graph error on bar {self.name}...",
+                on_abort=on_abort,
+                extra_args=(SOFTWARE_RENDERING_FLAG,),
+            )
+            if not reloaded:
+                _show_scene_graph_alert(self.name, message)
+            return
+        _show_scene_graph_alert(self.name, message)
+
     def cleanup(self) -> None:
         if self._closed:
             return
@@ -666,6 +718,8 @@ class BarWindow(QQuickWindow):
             self._screenshot_timer.stop()
         with suppress(TypeError, RuntimeError):
             self.target_screen.geometryChanged.disconnect(self._on_screen_changed)
+        with suppress(TypeError, RuntimeError):
+            self.sceneGraphError.disconnect(self._on_scene_graph_error)
         self._event_service.unregister_event("handle_bar_cli", self.cli_requested)
         if self.hwnd:
             AppBarManager().unregister_bar(self.hwnd)
