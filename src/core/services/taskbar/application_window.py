@@ -23,6 +23,7 @@ from core.utils.win32.constants import (
     GW_OWNER,
     GWL_EXSTYLE,
     GWL_STYLE,
+    MONITOR_DEFAULTTONEAREST,
     WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW,
@@ -81,8 +82,8 @@ class ApplicationWindow:
         self._refresh_process_info()
 
     def as_dict(self):
-        # Get monitor handle for this window
-        monitor_handle = MonitorFromWindow(self.hwnd)
+        # Get monitor handle for this window, falling back to nearest when off-screen
+        monitor_handle = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST)
 
         return {
             "hwnd": self.hwnd,

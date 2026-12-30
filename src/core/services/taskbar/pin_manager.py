@@ -69,7 +69,7 @@ class PinManager:
         """Whether exe_path hosts unrelated snap-ins/applets that must not share exe-level shortcut caches."""
         if not exe_path:
             return False
-        return Path(exe_path).stem.lower() in ("mmc", "rundll32")
+        return Path(exe_path).stem.lower() in ("mmc", "rundll32", "applicationframehost")
 
     @staticmethod
     def _parse_unique_id(unique_id: str) -> tuple[str, str, str]:
@@ -385,7 +385,7 @@ class PinManager:
                 #   - Steam Win32: Valve.Steam.Client -> does NOT end with !App
                 #   - Discord Electron: com.squirrel.Discord.Discord -> does NOT end with !App
 
-                is_uwp_or_pwa = aumid and aumid.endswith("!App")
+                is_uwp_or_pwa = bool(aumid) and ("!" in aumid)
 
                 # Only search for shortcuts if this is a Win32 app (no !App suffix)
                 if not is_uwp_or_pwa and exe_path:
@@ -518,7 +518,11 @@ class PinManager:
             logging.warning("Cannot create identifier for app - no AUMID, explorer path, or exe path found")
             return None
         normalized_paths = normalized_targets(context.exe_path)
-        stable_path = normalized_paths[1] if len(normalized_paths) > 1 else context.exe_path
+        stable_path = (
+            normalized_paths[1]
+            if len(normalized_paths) > 1 and os.path.exists(normalized_paths[1])
+            else context.exe_path
+        )
         host_args = PinManager._host_arguments(context)
         return f"path:{stable_path}|{host_args}" if host_args else f"path:{stable_path}"
 
@@ -716,10 +720,8 @@ class PinManager:
             subprocess.Popen(
                 cmd,
                 cwd=working_dir,
-                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP,
                 close_fds=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
             )
         except OSError as e:
             # Check if elevation is required (WinError 740)

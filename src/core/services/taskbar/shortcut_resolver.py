@@ -192,12 +192,12 @@ def normalized_targets(exe_path: str | None) -> list[str]:
             normalized_stable = os.path.normcase(str(stable_path))
             return [normalized, normalized_stable]
 
-        # Scoop apps: ...\\scoop\\apps\\appname\\1.2.3.4\\app.exe -> ...\\appname\\app.exe
+        # Scoop apps: ...\\scoop\\apps\\appname\\1.2.3.4\\app.exe -> ...\\appname\\current\\app.exe
         grandparent = parent.parent
         if grandparent and re.match(r"^\d+[\d.]*$", parent.name):
             path_str_lower = str(path_obj).lower()
             if "\\scoop\\apps\\" in path_str_lower or "/scoop/apps/" in path_str_lower:
-                stable_path = grandparent / path_obj.name
+                stable_path = grandparent / "current" / path_obj.name
                 normalized_stable = os.path.normcase(str(stable_path))
                 return [normalized, normalized_stable]
 

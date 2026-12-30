@@ -405,13 +405,16 @@ class TaskbarWindowManager(QObject):
         """Cloaked: keep or remove based on preference (keep_cloaked_tasks)."""
         try:
             if hwnd in self._windows:
+                if not IsWindow(hwnd):
+                    self._remove_window(hwnd)
+                    return
                 app_window = self._windows[hwnd]
                 if getattr(self, "keep_cloaked_tasks", False):
                     # Keep and refresh so widgets can react
                     app_window.update()
                     self.window_updated.emit(hwnd, app_window.as_dict())
                 else:
-                    # Keep UWP transient frames, let widgets filter them
+                    # Keep real UWP frames on other desktops, evict pre-launched ghost frames
                     is_uwp = False
                     try:
                         cls = (app_window.class_name or "").strip()
@@ -423,12 +426,12 @@ class TaskbarWindowManager(QObject):
                     except Exception:
                         is_uwp = False
 
-                    if is_uwp:
+                    if is_uwp and not app_window._is_ghost_uwp_app():  # pyright: ignore[reportPrivateUsage]
                         # Keep and refresh _update_window has the UWP transient-keep heuristic
                         app_window.update()
                         self.window_updated.emit(hwnd, app_window.as_dict())
                     else:
-                        # Remove when not keeping cloaked tasks
+                        # Remove ghost UWP frames and regular windows when not keeping cloaked tasks
                         self._remove_window(hwnd)
         except Exception as e:
             logger.error("Error handling window cloaked for %s: %s", hwnd, e)
@@ -586,13 +589,16 @@ class TaskbarWindowManager(QObject):
         """Update cached data for a window and emit if something changed."""
         try:
             if hwnd in self._windows:
+                if not IsWindow(hwnd):
+                    self._remove_window(hwnd)
+                    return
                 app_window = self._windows[hwnd]
                 old_data = app_window.as_dict()
 
                 app_window.update()
 
                 if not app_window.is_taskbar_window():
-                    # Keep UWP windows through transient transitions, let widgets filter them
+                    # Keep non-ghost UWP windows through transient transitions, evict pre-launched ghosts
                     try:
                         cls = (app_window.class_name or "").strip()
                         pname = (app_window.process_name or "").strip()
@@ -600,7 +606,7 @@ class TaskbarWindowManager(QObject):
                             cls in ("Windows.UI.Core.CoreWindow", "ApplicationFrameWindow")
                             or pname == "ApplicationFrameHost.exe"
                         )
-                        if is_uwp:
+                        if is_uwp and not app_window._is_ghost_uwp_app():  # pyright: ignore[reportPrivateUsage]
                             new_data = app_window.as_dict()
                             self.window_updated.emit(hwnd, new_data)
                             return
