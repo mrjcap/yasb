@@ -30,6 +30,10 @@
     - barCfgVer/barRenderedVer/barRebuildOutcome
       -> BarWindow.apply_config() rollback on failed rebuild() & _disconnect_item_signals
          (src/core/bar/window.py:264-276,369-377)
+    - sgPhase/sgApi/sgReloadCount/sgSecondErrSeen/sgLateErrSeen/sgReloadAfterClose
+      -> BarWindow._on_scene_graph_error() one-shot software-renderer reload fallback,
+         deduplication across bars, alert fallback, and close/shutdown fence
+         (src/core/bar/window.py, src/env.py, src/core/app/controller.py)
   Actions -> Source:
     - HkPublishQueue / HkRegister / HkBeginUnregister / HkFinishExit / HkStopBegin / HkPostQuit
       -> HotkeyListener.run() / stop() (src/core/utils/win32/hotkeys.py:224-272)
@@ -66,7 +70,9 @@ CONSTANTS
     BACKDROP_DISCONNECT_GUARD,
     \* FALSE in upstream 2c154a74/ef741693; TRUE in patched merge
     FIX_GRAPHICS_MEM_TIMER_STOP,
-    FIX_APPLY_CONFIG_ROLLBACK
+    FIX_APPLY_CONFIG_ROLLBACK,
+    \* Guards BarWindow.sceneGraphError one-shot software fallback & close fence
+    FIX_SCENE_GRAPH_FALLBACK_GUARD
 
 VARIABLES
     \* --- HotkeyListener (src/core/utils/win32/hotkeys.py) ---
@@ -125,13 +131,22 @@ VARIABLES
     \* --- BarWindow.apply_config (src/core/bar/window.py) ---
     barCfgVer,        \* 1..2: bar.config version
     barRenderedVer,   \* 1..2: rendered QML item config version
-    barRebuildOutcome \* "Idle" | "Failed"
+    barRebuildOutcome,\* "Idle" | "Failed"
+
+    \* --- BarWindow.sceneGraphError fallback (src/core/bar/window.py, src/env.py) ---
+    sgPhase,          \* "Idle" | "FallbackReloading" | "SoftwareActive" | "Alerted" | "Closed"
+    sgApi,            \* "D3D11" | "Software"
+    sgReloadCount,    \* 0..2: software-rendering fallback reload requests
+    sgSecondErrSeen,  \* BOOLEAN: second bar emitted sceneGraphError during fallback reload
+    sgLateErrSeen,    \* BOOLEAN: late sceneGraphError emitted after bar close
+    sgReloadAfterClose \* BOOLEAN: reload_application invoked after bar close
 
 hkVars == <<hkState, hkStopReq, hkQueueReady, hkTidLive, hkTidRecycled,
             hkRegistered, hkOwnerOk, hkQuitPending, hkMainPhase, hkMainSawTid, hkBadQuit>>
 evVars == <<evState, evStopReq, evTidLive, evHooked, evQuitPending>>
 compVars == <<compState, backdropAlive, graphicsAlive, compositorAlive, dqAlive, compOrderViolated>>
-barVars == <<barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome>>
+barVars == <<barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+             sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose>>
 alertVars == <<alertGen, alertState, alertCapturedGen>>
 bdVars == <<bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
             gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount>>
@@ -142,6 +157,7 @@ vars == <<
     evState, evStopReq, evTidLive, evHooked, evQuitPending,
     compState, backdropAlive, graphicsAlive, compositorAlive, dqAlive, compOrderViolated,
     barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+    sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose,
     alertGen, alertState, alertCapturedGen,
     bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
     gmHookState, gmPhase, gmTimerPending, gmLastReleasePhase, gmReleaseCount
@@ -176,6 +192,12 @@ Init ==
     /\ barCfgVer = 1
     /\ barRenderedVer = 1
     /\ barRebuildOutcome = "Idle"
+    /\ sgPhase = "Idle"
+    /\ sgApi = "D3D11"
+    /\ sgReloadCount = 0
+    /\ sgSecondErrSeen = FALSE
+    /\ sgLateErrSeen = FALSE
+    /\ sgReloadAfterClose = FALSE
     /\ alertGen = 0
     /\ alertState = "Idle"
     /\ alertCapturedGen = 0
@@ -220,6 +242,12 @@ TypeOK ==
     /\ barCfgVer \in 1..2
     /\ barRenderedVer \in 1..2
     /\ barRebuildOutcome \in {"Idle", "Failed"}
+    /\ sgPhase \in {"Idle", "FallbackReloading", "SoftwareActive", "Alerted", "Closed"}
+    /\ sgApi \in {"D3D11", "Software"}
+    /\ sgReloadCount \in 0..2
+    /\ sgSecondErrSeen \in BOOLEAN
+    /\ sgLateErrSeen \in BOOLEAN
+    /\ sgReloadAfterClose \in BOOLEAN
     /\ alertGen \in 0..1
     /\ alertState \in {"Idle", "Queued", "Shown", "Dropped", "Closed"}
     /\ alertCapturedGen \in 0..1
@@ -404,7 +432,8 @@ CompCloseDQ ==
 BarHide ==
     /\ barState = "Active"
     /\ barState' = "Hidden"
-    /\ UNCHANGED <<hkVars, evVars, compVars, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome, alertVars, bdVars>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
 
 BarApplyConfigFail ==
     /\ hkState = "Exited" /\ evState = "Exited" /\ compState = "ShutDown" /\ alertGen = 1
@@ -412,7 +441,8 @@ BarApplyConfigFail ==
     /\ barRebuildOutcome = "Idle"
     /\ barRebuildOutcome' = "Failed"
     /\ barCfgVer' = IF FIX_APPLY_CONFIG_ROLLBACK THEN barRenderedVer ELSE 2
-    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barRenderedVer, alertVars, bdVars>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barRenderedVer,
+                   sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
 
 BarClose ==
     /\ barState \in {"Active", "Hidden"}
@@ -421,7 +451,8 @@ BarClose ==
        THEN /\ appBarReg' = FALSE
             /\ appBarReserved' = FALSE
        ELSE UNCHANGED <<appBarReg, appBarReserved>>
-    /\ UNCHANGED <<hkVars, evVars, compVars, barCfgVer, barRenderedVer, barRebuildOutcome, alertVars, bdVars>>
+    /\ UNCHANGED <<hkVars, evVars, compVars, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
 
 (* -------------------------------------------------------------------------
    5. AlertDialog Generation Fencing (src/core/app/windows/alert_dialog.py:20-68)
@@ -552,6 +583,76 @@ GmTimerFire ==
                    bdPhase, bdOldConn, bdWinAlive, bdOpShown, bdOldHidden, bdLeaked,
                    gmHookState, gmPhase>>
 
+(* -------------------------------------------------------------------------
+   8. BarWindow.sceneGraphError Software-Renderer Fallback (window.py, env.py)
+   Phased after GraphicsMemory settles so BFS explores every fallback,
+   second-bar dedup, software re-error, and post-close late error path.
+   ------------------------------------------------------------------------- *)
+
+SgSliceReady ==
+    /\ GmSliceReady
+    /\ gmHookState = "Stopped"
+    /\ ~gmTimerPending
+
+SgErrorHardware ==
+    /\ SgSliceReady
+    /\ sgPhase = "Idle"
+    /\ sgApi = "D3D11"
+    /\ sgPhase' = "FallbackReloading"
+    /\ sgReloadCount' = IF sgReloadCount < 2 THEN sgReloadCount + 1 ELSE sgReloadCount
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgApi, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgSecondBarError ==
+    /\ SgSliceReady
+    /\ sgPhase = "FallbackReloading"
+    /\ ~sgSecondErrSeen
+    /\ sgSecondErrSeen' = TRUE
+    /\ sgReloadCount' = IF FIX_SCENE_GRAPH_FALLBACK_GUARD
+                        THEN sgReloadCount
+                        ELSE (IF sgReloadCount < 2 THEN sgReloadCount + 1 ELSE sgReloadCount)
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgPhase, sgApi, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgReloadSucceed ==
+    /\ sgPhase = "FallbackReloading"
+    /\ sgPhase' = "SoftwareActive"
+    /\ sgApi' = "Software"
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgReloadAbortOrFail ==
+    /\ sgPhase = "FallbackReloading"
+    /\ sgPhase' = "Alerted"
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgErrorSoftware ==
+    /\ sgPhase = "SoftwareActive"
+    /\ sgApi = "Software"
+    /\ IF FIX_SCENE_GRAPH_FALLBACK_GUARD
+       THEN /\ sgPhase' = "Alerted"
+            /\ UNCHANGED sgReloadCount
+       ELSE /\ sgPhase' = "FallbackReloading"
+            /\ sgReloadCount' = IF sgReloadCount < 2 THEN sgReloadCount + 1 ELSE sgReloadCount
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgApi, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgClose ==
+    /\ SgSliceReady
+    /\ sgPhase \in {"Idle", "SoftwareActive", "Alerted"}
+    /\ sgPhase' = "Closed"
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgApi, sgReloadCount, sgSecondErrSeen, sgLateErrSeen, sgReloadAfterClose, alertVars, bdVars>>
+
+SgLateErrorAfterClose ==
+    /\ sgPhase = "Closed"
+    /\ ~sgLateErrSeen
+    /\ sgLateErrSeen' = TRUE
+    /\ sgReloadAfterClose' = IF FIX_SCENE_GRAPH_FALLBACK_GUARD THEN sgReloadAfterClose ELSE TRUE
+    /\ UNCHANGED <<hkVars, evVars, compVars, barState, appBarReg, appBarReserved, barCfgVer, barRenderedVer, barRebuildOutcome,
+                   sgPhase, sgApi, sgReloadCount, sgSecondErrSeen, alertVars, bdVars>>
+
 AllTerminal ==
     /\ hkState = "Exited"
     /\ hkMainPhase = "Idle"
@@ -563,6 +664,7 @@ AllTerminal ==
     /\ bdPhase = "Destroyed"
     /\ gmHookState = "Stopped"
     /\ ~gmTimerPending
+    /\ sgPhase = "Closed"
 
 ResetCycle ==
     /\ AllTerminal
@@ -594,6 +696,12 @@ ResetCycle ==
     /\ barCfgVer' = 1
     /\ barRenderedVer' = 1
     /\ barRebuildOutcome' = "Idle"
+    /\ sgPhase' = "Idle"
+    /\ sgApi' = "D3D11"
+    /\ sgReloadCount' = 0
+    /\ sgSecondErrSeen' = FALSE
+    /\ sgLateErrSeen' = FALSE
+    /\ sgReloadAfterClose' = FALSE
     /\ alertGen' = 0
     /\ alertState' = "Idle"
     /\ alertCapturedGen' = 0
@@ -639,6 +747,13 @@ Next ==
     \/ GmPopupReshow
     \/ GmStop
     \/ GmTimerFire
+    \/ SgErrorHardware
+    \/ SgSecondBarError
+    \/ SgReloadSucceed
+    \/ SgReloadAbortOrFail
+    \/ SgErrorSoftware
+    \/ SgClose
+    \/ SgLateErrorAfterClose
     \/ ResetCycle
 
 Spec ==
@@ -667,6 +782,9 @@ Spec ==
     /\ WF_vars(BdDestroy)
     /\ WF_vars(GmStop)
     /\ WF_vars(GmTimerFire)
+    /\ WF_vars(SgReloadSucceed)
+    /\ WF_vars(SgReloadAbortOrFail)
+    /\ WF_vars(SgClose)
 
 (* -------------------------------------------------------------------------
    Safety Invariants
@@ -706,6 +824,12 @@ NoGraphicsReleaseAfterStopOrReshow ==
 
 BarConfigMatchesRendered ==
     barCfgVer = barRenderedVer
+
+NoDuplicateOrInfiniteSgReload ==
+    sgReloadCount <= 1
+
+NoSceneGraphReloadAfterClose ==
+    ~sgReloadAfterClose
 
 (* -------------------------------------------------------------------------
    Temporal Liveness Property

@@ -2,7 +2,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PyQt6.QtCore import QCoreApplication, QMetaObject, QObject, QProcess, Qt, pyqtSlot
 
@@ -28,6 +28,10 @@ _shutting_down = False
 def mark_shutting_down() -> None:
     global _shutting_down
     _shutting_down = True
+
+
+def is_shutting_down() -> bool:
+    return _shutting_down
 
 
 class _ReloadDispatcher(QObject):
@@ -57,11 +61,14 @@ def _reset_reload_events() -> None:
         ResetEvent(_reload_exiting_event)
 
 
-def _build_reload_args() -> list[str]:
+def _build_reload_args(extra_args: Sequence[str] = ()) -> list[str]:
     if getattr(sys, "frozen", False) or (sys.argv and sys.argv[0].lower().endswith(".exe")):
         args = list(sys.argv[1:])
     else:
         args = list(sys.argv)
+    for arg in extra_args:
+        if arg not in args:
+            args.append(arg)
     if "--restart-wait" not in args:
         args.append("--restart-wait")
     return args
@@ -97,6 +104,7 @@ def _finish_reload_exit() -> None:
 def reload_application(
     msg: str = "Reloading Application...",
     on_abort: Callable[[], None] | None = None,
+    extra_args: Sequence[str] = (),
 ) -> bool:
     """Spawn a replacement YASB process and queue exit.
 
@@ -119,7 +127,7 @@ def reload_application(
             return False
         logging.info(msg)
         _reset_reload_events()
-        args = _build_reload_args()
+        args = _build_reload_args(extra_args)
         if not QProcess.startDetached(sys.executable, args):
             logging.error("Failed to spawn replacement YASB process; keeping current instance running.")
             _reload_lock.release()

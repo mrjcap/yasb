@@ -44,3 +44,15 @@ stateDiagram-v2
         GmShown --> GmStopped : GmStop [unhook & stop timers]
         GmHidden --> GmStopped : GmStop [unhook & stop timers]
     }
+    state "SceneGraphError Fallback (window.py, env.py)" as SG {
+        [*] --> SgIdle
+        SgIdle --> SgFallbackReloading : SgErrorHardware [D3D11 -> --software-rendering]
+        SgFallbackReloading --> SgFallbackReloading : SgSecondBarError [deduped]
+        SgFallbackReloading --> SgSoftwareActive : SgReloadSucceed [Software API]
+        SgFallbackReloading --> SgAlerted : SgReloadAbortOrFail [show_alert once]
+        SgSoftwareActive --> SgAlerted : SgErrorSoftware [no reload loop]
+        SgIdle --> SgClosed : SgClose [disconnect signal]
+        SgSoftwareActive --> SgClosed : SgClose [disconnect signal]
+        SgAlerted --> SgClosed : SgClose [disconnect signal]
+        SgClosed --> SgClosed : SgLateErrorAfterClose [ignored]
+    }

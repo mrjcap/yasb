@@ -860,6 +860,26 @@ def cmd_verify_code() -> dict[str, Any]:
         "_graphics_memory: GraphicsMemory | None = None" in app_src and 0 <= gm_idx < cw_idx,
         "YASBApplication._cleanup_subsystems() must declare _graphics_memory default and stop it before close_windows()",
     )
+    bar_init_src = _find_func_source("src/core/bar/window.py", "BarWindow", "__init__")
+    bar_cleanup_src = _find_func_source("src/core/bar/window.py", "BarWindow", "cleanup")
+    bar_sg_src = _find_func_source("src/core/bar/window.py", "BarWindow", "_on_scene_graph_error")
+    env_defaults_src = _find_func_source("src/env.py", None, "set_defaults")
+    check(
+        "G-BAR-03-SCENE-GRAPH-ERROR",
+        "Win32BarComposition",
+        "src/core/bar/window.py",
+        "sceneGraphError.connect(self._on_scene_graph_error)" in bar_init_src
+        and "sceneGraphError.disconnect(self._on_scene_graph_error)" in bar_cleanup_src
+        and "self._closed" in bar_sg_src
+        and "is_shutting_down()" in bar_sg_src
+        and "_is_software_renderer(self)" in bar_sg_src
+        and "_scene_graph_fallback_requested" in bar_sg_src
+        and "SOFTWARE_RENDERING_FLAG" in bar_sg_src
+        and "on_abort" in bar_sg_src
+        and "is_software_rendering()" in env_defaults_src
+        and "QSGRendererInterface.GraphicsApi.Software" in env_defaults_src,
+        "BarWindow must handle sceneGraphError with a fenced one-shot software-renderer reload fallback and alert",
+    )
 
     all_ok = all(bool(g["passed"]) for g in guards)
     return {"gate": "verify-code", "passed": all_ok, "guards": guards}

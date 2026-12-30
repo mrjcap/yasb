@@ -243,3 +243,77 @@ def test_win32_bar_006_apply_config_rolls_back_and_disconnects_both_implicit_sig
     )
     BarWindow._disconnect_item_signals(stub2, fake_item)  # type: ignore[arg-type]
     assert set(disconnected) == {"height", "width", "radius", "shapes", "path"}
+
+
+def test_win32_bar_007_scene_graph_fallback_dedup_no_loop_and_close_fence(
+    monkeypatch: object,
+) -> None:
+    """WIN32-BAR-007: BarWindow._on_scene_graph_error reloads once, never loops, and fences close/shutdown."""
+    from types import MethodType, SimpleNamespace
+
+    import pytest
+    from PyQt6.QtQuick import QQuickWindow
+
+    from core.app import controller as ctrl_mod
+    from core.bar import window as window_mod
+    from env import SOFTWARE_RENDERING_FLAG
+
+    assert isinstance(monkeypatch, pytest.MonkeyPatch)
+    reloads: list[tuple[str, ...]] = []
+    alerts: list[str] = []
+    is_sw = {"value": False}
+
+    def _is_sw(_w: object) -> bool:
+        return is_sw["value"]
+
+    def _fake_reload(_msg: str = "", on_abort: object = None, extra_args: tuple[str, ...] = ()) -> bool:
+        reloads.append(tuple(extra_args))
+        return True
+
+    def _fake_alert(**kw: str) -> None:
+        alerts.append(kw["details"])
+
+    def _not_deleted(_obj: object) -> bool:
+        return False
+
+    monkeypatch.setattr(window_mod, "_scene_graph_fallback_requested", False)
+    monkeypatch.setattr(window_mod, "_scene_graph_alert_shown", False)
+    monkeypatch.setattr(ctrl_mod, "_shutting_down", False)
+    monkeypatch.setattr(window_mod, "_is_software_renderer", _is_sw)
+    monkeypatch.setattr(window_mod, "reload_application", _fake_reload)
+    monkeypatch.setattr(window_mod, "show_alert", _fake_alert)
+
+    def _make_stub(name: str, closed: bool = False) -> SimpleNamespace:
+        s = SimpleNamespace(name=name, _closed=closed)
+        s._on_scene_graph_error = MethodType(window_mod.BarWindow._on_scene_graph_error, s)
+        return s
+
+    # Hardware error on bar1 triggers one reload with --software-rendering; bar2 is deduped
+    bar1 = _make_stub("m0-bar")
+    bar2 = _make_stub("m1-bar")
+    monkeypatch.setattr(window_mod.sip, "isdeleted", _not_deleted)
+    bar1._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "d3d11-fail-1")
+    bar2._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "d3d11-fail-2")
+    assert reloads == [(SOFTWARE_RENDERING_FLAG,)]
+    assert alerts == []
+
+    # Software-mode error alerts once and never reloads again
+    is_sw["value"] = True
+    bar1._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "sw-fail-1")
+    bar2._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "sw-fail-2")
+    assert reloads == [(SOFTWARE_RENDERING_FLAG,)]
+    assert alerts == ["sw-fail-1"]
+
+    # Closed bar or shutdown never reloads or alerts
+    monkeypatch.setattr(window_mod, "_scene_graph_fallback_requested", False)
+    monkeypatch.setattr(window_mod, "_scene_graph_alert_shown", False)
+    is_sw["value"] = False
+    bar_closed = _make_stub("closed-bar", closed=True)
+    bar_closed._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "late-after-close")
+    assert reloads == [(SOFTWARE_RENDERING_FLAG,)]
+    assert alerts == ["sw-fail-1"]
+
+    monkeypatch.setattr(ctrl_mod, "_shutting_down", True)
+    bar1._on_scene_graph_error(QQuickWindow.SceneGraphError.ContextNotAvailable, "during-shutdown")
+    assert reloads == [(SOFTWARE_RENDERING_FLAG,)]
+    assert alerts == ["sw-fail-1"]
