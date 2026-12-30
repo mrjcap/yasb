@@ -44,7 +44,7 @@ def _query_bin_info() -> BinInfo:
     result = shell32.SHQueryRecycleBinW(None, ctypes.byref(info))
     if result != S_OK:
         raise RuntimeError(f"SHQueryRecycleBinW failed (HRESULT 0x{result & 0xFFFFFFFF:08X})")
-    return {"size_bytes": info.i64Size, "num_items": info.i64NumItems}
+    return {"size_bytes": max(0, int(info.i64Size)), "num_items": max(0, int(info.i64NumItems))}
 
 
 def _empty_bin() -> None:
@@ -239,11 +239,11 @@ class RecycleBin(QObject):
 
     @qml_property("qulonglong", notify=changed)
     def itemCount(self) -> int:
-        return self._monitor.info["num_items"]
+        return max(0, self._monitor.info["num_items"])
 
     @qml_property("qulonglong", notify=changed)
     def sizeBytes(self) -> int:
-        return self._monitor.info["size_bytes"]
+        return max(0, self._monitor.info["size_bytes"])
 
     @pyqtSlot()
     def open(self) -> None:
