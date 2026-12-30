@@ -61,7 +61,7 @@ class WindowsNotificationEventListener(QThread):
     clear_notifications = pyqtSignal(str)
     clear_app_notifications = pyqtSignal(str)
     refresh_notifications = pyqtSignal(str)
-    remove_notification = pyqtSignal(int)
+    remove_notification = pyqtSignal(object)
     activate_notification = pyqtSignal(object)
 
     def __init__(self):
